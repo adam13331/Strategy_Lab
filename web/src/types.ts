@@ -26,6 +26,15 @@ export type Gates = {
   min_return_dd: number; max_drawdown_pct: number; min_profit_factor: number;
   min_win_rate: number;
 };
+export type QuickChecks = {
+  enabled: boolean; start_bar: boolean; start_bar_offsets: number;
+  start_bar_min_shift_pct: number; max_sharpe_drop_pct: number;
+  cost_multiplier: number; cost_max_sharpe_drop_pct: number;
+  skip_trade_pct: number; skip_max_net_drop_pct: number;
+};
+export type SplitPlan = {
+  purge_days: number; oos_report_only: boolean; quick_checks: QuickChecks;
+};
 export type Config = {
   symbols: string[];
   timeframe: string;
@@ -44,8 +53,21 @@ export type Config = {
     leverage: number; balance: number; spread_pips: number;
     commission_per_lot: number; slippage_pips: number;
   };
-  acceptance: { is_gates: Gates; oos_gates: Gates };
-  autocorrelation: { enabled: boolean; threshold: number; method: "pearson" | "spearman" };
+  acceptance: {
+    is_gates: Gates; oos_gates: Gates;
+    min_oos_is_net_return: number; min_oos_is_sharpe: number;
+    min_oos_is_return_dd: number; min_oos_is_profit_factor: number;
+  };
+  split: SplitPlan;
+  precision?: string;
+  generation_precision?: string;
+  fidelity?: string;
+  generation_quality?: string;
+  quality?: string;
+  model?: number;
+  generation_model?: number;
+  backtest_quality?: number;
+  modelling_quality?: number;
   oos_pct: number;
   target_accepted: number;
   seed: number;
@@ -140,6 +162,11 @@ export type StressConfig = {
   parameter: StressParameterStage; price_cost: StressPriceCostStage;
   shuffle: StressShuffleStage; monte_carlo: StressMonteCarloStage;
   cross_market: StressCrossMarketStage;
+  skip_trades: StressStageConfig & { rounds: number; skip_pct: number; min_profitable_pct: number; max_median_sharpe_drop_pct: number };
+  block_randomize: StressStageConfig & { rounds: number; block_size: number; min_profitable_pct: number; p95_max_dd_multiple: number };
+  degrade_execution: StressStageConfig & { rounds: number; degrade_min_pct: number; degrade_max_pct: number; min_profitable_pct: number };
+  start_bar: StressStageConfig & { rounds: number; max_sharpe_drop_pct: number; min_profitable_pct: number };
+  spread_slippage: StressStageConfig & { rounds: number; spread_multiplier_max: number; slippage_multiplier_max: number; min_profitable_pct: number; min_median_profit_factor: number };
 };
 export type StressCheck = {
   name: string; value: number; threshold: number; op: string;

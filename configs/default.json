@@ -528,16 +528,6 @@
         }
       }
     },
-    "ad": {
-      "enabled": true,
-      "params": {
-        "period": {
-          "min": 5.0,
-          "max": 60.0,
-          "step": 1.0
-        }
-      }
-    },
     "cmf": {
       "enabled": true,
       "params": {

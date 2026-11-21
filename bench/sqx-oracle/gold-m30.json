@@ -1,0 +1,27 @@
+{
+  "project": "GOLD BREAKOUT M30 - Dukascopy",
+  "symbol": "XAUUSD",
+  "timeframe": "M30",
+  "pip_size": 0.1,
+  "cfx": "user/projects/GOLD BREAKOUT M30 - Dukascopy/project.cfx",
+  "task_chain": ["Build", "Retest x6", "ClearDatabanks", "GoToTask"],
+  "databanks": ["Results", "Last generation", "Initial population",
+                "Strategies to improve", "Existing portfolio", "Final strategies"],
+  "tasks": [
+    {"type": "Build", "task_xml": "Build-Task1.xml", "template": "XAUUSD.cfx"},
+    {"type": "Retest", "title": "OOS 1", "task_xml": "Retest-Task2.xml"},
+    {"type": "Retest", "title": "M15", "task_xml": "Retest-Task4.xml"},
+    {"type": "Retest", "title": "Parameters", "task_xml": "Retest-Task7.xml"}
+  ],
+  "exports": {
+    "databank": ["--project", "GOLD BREAKOUT M30 - Dukascopy", "--name", "Final strategies"],
+    "orders": {"strategy_file": "<strategy .sq4 from the databank>"}
+  },
+  "expected": {
+    "trades": "fill in from the first real export",
+    "net_profit": "fill in",
+    "max_dd_pct": "fill in",
+    "stability": "fill in"
+  },
+  "notes": "5-digit gold pricing; ATR stop/limit distances exercise the pending-order path."
+}

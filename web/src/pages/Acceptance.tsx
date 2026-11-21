@@ -1,16 +1,27 @@
 import React from "react";
-import { Num, Section } from "../components";
-import type { Config, Gates } from "../types";
+import { Field, Num, Section, Toggle } from "../components";
+import type { Config, Gates, QuickChecks, SplitPlan } from "../types";
 
-const rows: { key: keyof Gates; label: string; hint: string; step: number }[] = [
-  { key: "min_trades", label: "Minimum trades", hint: "Closed trades in the segment.", step: 1 },
-  { key: "min_sharpe", label: "Minimum Sharpe", hint: "Annualized from daily equity returns, rf = 0.", step: 0.05 },
-  { key: "min_return_dd", label: "Minimum return / max DD", hint: "Net return divided by max drawdown.", step: 0.05 },
-  { key: "max_stagnation_days", label: "Maximum stagnation", hint: "Longest calendar-day gap without a new equity high.", step: 30 },
-  { key: "max_drawdown_pct", label: "Maximum drawdown", hint: "Percent. 100 disables the gate.", step: 5 },
-  { key: "min_profit_factor", label: "Minimum profit factor", hint: "Gross wins / gross losses. 0 disables.", step: 0.05 },
-  { key: "min_win_rate", label: "Minimum win rate", hint: "Percent. 0 disables.", step: 1 },
+const ROWS: { key: keyof Gates; label: string; hint: string; step: number }[] = [
+  { key: "min_trades", label: "Minimum trades", hint: "Closed trades in the segment", step: 1 },
+  { key: "min_sharpe", label: "Minimum Sharpe", hint: "Annualised from daily equity returns, rf = 0", step: 0.05 },
+  { key: "min_return_dd", label: "Minimum return / max DD", hint: "Net return divided by max drawdown", step: 0.05 },
+  { key: "max_stagnation_days", label: "Maximum stagnation", hint: "Calendar days without a new equity high", step: 30 },
+  { key: "max_drawdown_pct", label: "Maximum drawdown", hint: "Percent · 100 disables the gate", step: 5 },
+  { key: "min_profit_factor", label: "Minimum profit factor", hint: "Gross wins divided by gross losses · 0 disables", step: 0.05 },
+  { key: "min_win_rate", label: "Minimum win rate", hint: "Percent · 0 disables", step: 1 },
 ];
+
+const DEFAULT_SPLIT: SplitPlan = {
+  purge_days: 2, oos_report_only: true,
+  quick_checks: {
+    enabled: true, start_bar: true, start_bar_offsets: 2, start_bar_min_shift_pct: 10,
+    max_sharpe_drop_pct: 40, cost_multiplier: 2, cost_max_sharpe_drop_pct: 50,
+    skip_trade_pct: 0.1, skip_max_net_drop_pct: 50,
+  },
+};
+
+const DEFAULT_QC: QuickChecks = DEFAULT_SPLIT.quick_checks;
 
 function GateEditor({ title, subtitle, gates, onChange }: {
   title: string; subtitle: string; gates: Gates; onChange: (g: Gates) => void;
@@ -18,7 +29,7 @@ function GateEditor({ title, subtitle, gates, onChange }: {
   return (
     <Section title={title} subtitle={subtitle}>
       <div className="gate-editor">
-        {rows.map((r) => (
+        {ROWS.map((r) => (
           <div className="gate-row" key={r.key}>
             <div>
               <span className="field-label">{r.label}</span>
@@ -33,49 +44,121 @@ function GateEditor({ title, subtitle, gates, onChange }: {
   );
 }
 
-export function AcceptancePage({ config, setConfig, go }: {
-  config: Config; setConfig: (c: Config) => void; go?: (p: string) => void;
+export function AcceptancePanel({ config, setConfig }: {
+  config: Config; setConfig: (c: Config) => void;
 }) {
+  const split = config.split ?? DEFAULT_SPLIT;
+  const qc: QuickChecks = split.quick_checks ?? DEFAULT_QC;
   const upd = (fn: (c: Config) => void) => {
     const c = structuredClone(config); fn(c); setConfig(c);
   };
-  return (
-    <div className="page">
-      <header className="page-head">
-        <div>
-          <h1>Acceptance</h1>
-          <p>A strategy must pass every in-sample gate and every out-of-sample gate.</p>
-        </div>
-        <div className="head-actions">
-          {go && <button className="btn" onClick={() => go("generator")}>← Back to generator</button>}
-          <div className="badge accent">OOS {config.oos_pct}%</div>
-        </div>
-      </header>
+  const setSplit = (patch: Partial<SplitPlan>) => upd((c) => {
+    c.split = { ...(c.split ?? DEFAULT_SPLIT), ...patch };
+  });
+  const setQc = (patch: Partial<QuickChecks>) => upd((c) => {
+    const base = c.split ?? DEFAULT_SPLIT;
+    c.split = { ...base, quick_checks: { ...(base.quick_checks ?? DEFAULT_QC), ...patch } };
+  });
 
+  return (
+    <>
       <div className="note-box">
-        Gates are applied after the backtest. OOS is purged at the boundary; the
-        correlation filter only looks at IS returns. Lower thresholds accept more
-        strategies and take less time. The run has no maximum attempt count.
+        A strategy is selected on in-sample only. Out-of-sample is a holdout: it is reported on every result and
+        never used to accept or reject. Ratios compare OOS to IS, so decay is visible without leaking the holdout.
       </div>
 
-      <GateEditor title="In sample" subtitle="First part of the history."
-        gates={config.acceptance.is_gates}
-        onChange={(g) => upd((c) => { c.acceptance.is_gates = g; })} />
-      <GateEditor title={`Out of sample (last ${config.oos_pct}%)`} subtitle="Never used for fitting or de-duplication."
-        gates={config.acceptance.oos_gates}
-        onChange={(g) => upd((c) => { c.acceptance.oos_gates = g; })} />
-
-      <Section title="Metrics reference">
-        <div className="metrics-doc">
-          <div><h3>Trades</h3><p>Only closed trades count. A trade belongs to the segment where it was opened.</p></div>
-          <div><h3>Sharpe</h3><p>mean / stdev of daily equity returns × √252. Marked-to-market between trades.</p></div>
-          <div><h3>Return / DD</h3><p>Net return in percent divided by max peak-to-trough drawdown in percent.</p></div>
-          <div><h3>Stagnation</h3><p>Calendar days between new equity highs, including the final open-ended period.</p></div>
-          <div><h3>OOS split</h3><p>Time ordered: last {config.oos_pct}% of each instrument. A purge blocks entries just before the split.</p></div>
-          <div><h3>Costs</h3><p>Spread and slippage are applied on both sides; commission is charged per lot on entry and exit.</p></div>
+      <Section title="Split" subtitle="History is split once by time per instrument: in-sample first, then the untouched OOS tail.">
+        <div className="form-grid">
+          <Field label="Out-of-sample share">
+            <div className="slider-row">
+              <input type="range" min={10} max={60} step={5} value={config.oos_pct}
+                onChange={(e) => upd((c) => { c.oos_pct = Number(e.target.value); })} />
+              <Num value={config.oos_pct} min={10} max={60} step={5} suffix="%"
+                onChange={(v) => upd((c) => { c.oos_pct = v; })} />
+            </div>
+          </Field>
+          <Field label="No-trade gap" hint="Days without entries before the OOS boundary.">
+            <Num value={split.purge_days} min={0} max={30} step={1} suffix="d"
+              onChange={(v) => setSplit({ purge_days: v })} />
+          </Field>
+          <Field label="Out-of-sample gating" hint="Off keeps OOS report-only. On also enforces the OOS gates.">
+            <Toggle value={!split.oos_report_only} label={split.oos_report_only ? "Report only" : "Enforced"}
+              onChange={(v) => setSplit({ oos_report_only: !v })} />
+          </Field>
         </div>
       </Section>
 
-    </div>
+      <GateEditor title="In-sample gates" subtitle="Every candidate must clear these to be kept."
+        gates={config.acceptance.is_gates}
+        onChange={(g) => upd((c) => { c.acceptance.is_gates = g; })} />
+
+      <GateEditor title="Out-of-sample gates (holdout)" subtitle="Only enforced when OOS gating is switched on."
+        gates={config.acceptance.oos_gates}
+        onChange={(g) => upd((c) => { c.acceptance.oos_gates = g; })} />
+
+      <Section title="Decay ratios" subtitle="OOS value divided by IS value. 0 disables a check; 1 asks for full retention.">
+        <div className="form-grid">
+          {([
+            ["min_oos_is_net_return", "Net return"],
+            ["min_oos_is_sharpe", "Sharpe"],
+            ["min_oos_is_return_dd", "Return / max DD"],
+            ["min_oos_is_profit_factor", "Profit factor"],
+          ] as const).map(([key, label]) => (
+            <Field key={key} label={label}>
+              <Num value={config.acceptance[key] ?? 0} min={0} max={4} step={0.05}
+                onChange={(v) => upd((c) => { c.acceptance[key] = v; })} />
+            </Field>
+          ))}
+        </div>
+      </Section>
+
+      <Section title="Cross-checks" subtitle="Cheap filters run only on candidates that already passed the gates."
+        right={<Toggle value={qc.enabled} onChange={(v) => setQc({ enabled: v })} label={qc.enabled ? "On" : "Off"} />}>
+        <div className="form-grid">
+          <Field label="Starting bar" hint="Re-run from later bars and compare Sharpe.">
+            <Toggle value={qc.start_bar} onChange={(v) => setQc({ start_bar: v })} label={qc.start_bar ? "On" : "Off"} />
+          </Field>
+          <Field label="Start offsets">
+            <Num value={qc.start_bar_offsets} min={1} max={5}
+              onChange={(v) => setQc({ start_bar_offsets: v })} />
+          </Field>
+          <Field label="Max Sharpe drop">
+            <Num value={qc.max_sharpe_drop_pct} min={0} max={100} step={5} suffix="%"
+              onChange={(v) => setQc({ max_sharpe_drop_pct: v })} />
+          </Field>
+          <Field label="Shift from start">
+            <Num value={qc.start_bar_min_shift_pct} min={1} max={60} step={1} suffix="%"
+              onChange={(v) => setQc({ start_bar_min_shift_pct: v })} />
+          </Field>
+          <Field label="Cost multiplier" hint="Spread, slippage and commission.">
+            <Num value={qc.cost_multiplier} min={1} max={10} step={0.5} suffix="×"
+              onChange={(v) => setQc({ cost_multiplier: v })} />
+          </Field>
+          <Field label="Max Sharpe drop">
+            <Num value={qc.cost_max_sharpe_drop_pct} min={0} max={100} step={5} suffix="%"
+              onChange={(v) => setQc({ cost_max_sharpe_drop_pct: v })} />
+          </Field>
+          <Field label="Trades skipped">
+            <Num value={qc.skip_trade_pct} min={0} max={0.5} step={0.05}
+              onChange={(v) => setQc({ skip_trade_pct: v })} />
+          </Field>
+          <Field label="Max net drop">
+            <Num value={qc.skip_max_net_drop_pct} min={0} max={100} step={5} suffix="%"
+              onChange={(v) => setQc({ skip_max_net_drop_pct: v })} />
+          </Field>
+        </div>
+      </Section>
+
+      <Section title="Metric reference">
+        <div className="metrics-doc">
+          <div><h3>Trades</h3><p>Only closed trades count; a trade belongs to the segment where it opened.</p></div>
+          <div><h3>Sharpe</h3><p>Mean over standard deviation of daily equity returns, times √252.</p></div>
+          <div><h3>Return / DD</h3><p>Net return percent divided by maximum peak-to-trough drawdown percent.</p></div>
+          <div><h3>Stagnation</h3><p>Calendar days between new equity highs, including the final open period.</p></div>
+          <div><h3>Split</h3><p>Time ordered per instrument: the in-sample region, then the untouched OOS tail.</p></div>
+          <div><h3>Costs</h3><p>Spread and slippage on both sides; commission per lot on entry and exit.</p></div>
+        </div>
+      </Section>
+    </>
   );
 }

@@ -174,9 +174,35 @@ export function PortfolioPage() {
   const [stages, setStages] = useState<StageMap>({});
   const [maxCorr, setMaxCorr] = useState(0.5);
   const [volTarget, setVolTarget] = useState(12);
+  const [minStrategies, setMinStrategies] = useState(1);
+  const [maxStrategies, setMaxStrategies] = useState(12);
   const [composing, setComposing] = useState(false);
   const [result, setResult] = useState<Composed | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [exportingPortfolio, setExportingPortfolio] = useState(false);
+
+  async function exportPortfolioEa() {
+    if (!result || !bankId) return;
+    setExportingPortfolio(true); setError(null);
+    try {
+      const r = await fetch("/api/portfolio/export-ea", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bank_id: bankId, strategy_ids: result.selected }),
+      });
+      if (!r.ok) throw new Error(await r.text());
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "SQX_portfolio.mq5";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) { setError(String(e)); }
+    setExportingPortfolio(false);
+  }
 
   useEffect(() => {
     (async () => {
@@ -227,6 +253,20 @@ export function PortfolioPage() {
     return out;
   }, [overrides]);
 
+  async function importStrategyFile(file: File) {
+    setError(null);
+    try {
+      const text = await file.text();
+      const data = JSON.parse(text);
+      const r = await api.post<{ bank_id: string; strategy_id: string }>(
+        "/api/strategies/import", { bank_id: bankId || null, strategy: data });
+      // reload bank list / rows
+      const b = await api.get<BankInfo[]>("/api/banks");
+      setBanks(b);
+      if (r.bank_id) setBankId(r.bank_id);
+    } catch (e) { setError(String(e)); }
+  }
+
   async function compose(profile = profileId,
                         ov: Record<string, number> = numericOverrides,
                         st: StageMap = stages) {
@@ -239,6 +279,8 @@ export function PortfolioPage() {
         strategy_ids: selected,
         max_corr: maxCorr,
         vol_target: volTarget / 100,
+        min_strategies: minStrategies,
+        max_strategies: maxStrategies,
         profile,
         profile_overrides: ov,
         stages: profile === "propfirm" ? st : {},
@@ -450,6 +492,24 @@ export function PortfolioPage() {
             <Num value={volTarget} min={1} max={100} step={1} suffix="%"
               onChange={setVolTarget} />
           </Field>
+          <Field label="Min strategies"
+            hint="Minimum number of strategies that must survive the correlation limit.">
+            <div className="slider-row">
+              <input type="range" min={1} max={50} step={1}
+                value={minStrategies} onChange={(e) => setMinStrategies(Number(e.target.value))} />
+              <Num value={minStrategies} min={1} max={50} step={1}
+                onChange={setMinStrategies} />
+            </div>
+          </Field>
+          <Field label="Max strategies"
+            hint="Cap on how many strategies can end up in the portfolio.">
+            <div className="slider-row">
+              <input type="range" min={1} max={50} step={1}
+                value={maxStrategies} onChange={(e) => setMaxStrategies(Number(e.target.value))} />
+              <Num value={maxStrategies} min={1} max={50} step={1}
+                onChange={setMaxStrategies} />
+            </div>
+          </Field>
         </div>
 
         {orderedBanks.length === 0 && (
@@ -458,6 +518,19 @@ export function PortfolioPage() {
           </div>
         )}
         {rowsLoading && <Loading what="Loading strategies" />}
+
+        <div className="head-actions" style={{ margin: "12px 0" }}>
+          <label className="btn tiny" style={{ cursor: "pointer" }}>
+            Import strategy JSON
+            <input type="file" accept="application/json,.json" style={{ display: "none" }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) importStrategyFile(f);
+                e.target.value = "";
+              }} />
+          </label>
+          <span className="muted small">Load a compact exported strategy into this bank.</span>
+        </div>
 
         {rows.length > 0 && !rowsLoading && (
           <>
@@ -499,6 +572,15 @@ export function PortfolioPage() {
 
       {result && (
         <>
+          <div className="head-actions" style={{ marginBottom: 12 }}>
+            <button className="btn primary" onClick={exportPortfolioEa}
+              disabled={exportingPortfolio || !result.selected.length}>
+              {exportingPortfolio ? "Exporting…" : "Export portfolio as master EA (MQ5)"}
+            </button>
+            <span className="muted small">
+              Combines {result.selected.length} strategies into one compilable expert.
+            </span>
+          </div>
           <Section title="Selection"
             subtitle={`Monthly P&L from ${result.window.start} to ${result.window.end} (${result.window.months} months), correlation limit ${fmt(result.max_corr, 2)}.`}
             right={<Badge tone={result.avg_corr <= result.max_corr ? "good" : "warn"}>

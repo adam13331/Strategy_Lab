@@ -225,7 +225,7 @@ def phase_attempts(ctx: engine.Context, specs: list[dict[str, Any]],
                  + sum(1 for k in ("stop_loss", "take_profit", "trailing")
                        if s["exit"][k].get("mode") != "none")
                  for s in specs]), 1),
-        "cache_entries": len(shared._d),
+        "cache_entries": engine.indicator_cache_stats()["entries"],
     }
 
 

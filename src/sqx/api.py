@@ -20,6 +20,7 @@ from .portfolio import compose as compose_portfolio
 from .runner import manager
 from .stress import StressConfig, default_stress_config
 from .stress_runner import stress_manager
+from .workflow import workflow_manager
 from .settings import WEB_DIST, bank_dir, m1_path, result_dir, tf_path
 from .store import store
 from .strategy import GenerateConfig, default_config, describe
@@ -43,13 +44,35 @@ class ResampleRequest(BaseModel):
 class RunRequest(BaseModel):
     config: GenerateConfig
     name: str | None = None
-    clear_banks: bool = False
+    clear_banks: bool = True
 
 
 class StressRequest(BaseModel):
     config: StressConfig
     name: str | None = None
-    clear_banks: bool = False
+    clear_banks: bool = True
+
+
+class WorkflowRequest(BaseModel):
+    config: GenerateConfig
+    name: str | None = None
+    parameter_rounds: int = 30
+    shuffle_rounds: int = 2000
+    mc_rounds: int = 500
+    bank_name: str | None = None
+    mt5_folder: str = ""
+    mt5_symbol: str = ""
+    mt5_from: str = ""
+    mt5_to: str = ""
+    mt5_model: int = 1
+    mt5_run_tester: bool = False
+    mt5_deposit: int = 10000
+    mt5_leverage: int = 100
+    min_generation_accepted: int = 1
+    min_stress_survivors: int = 1
+    max_cycles: int = 1
+    auto_rerun: bool = True
+    clear_banks: bool = True
 
 
 class SettingsRequest(BaseModel):
@@ -65,6 +88,15 @@ class Mt5PathRequest(BaseModel):
 
 class Mt5BuildRequest(BaseModel):
     path: str = ""
+    bank_id: str = ""
+    strategy_ids: list[str] = []
+
+class Mt5PortfolioBuildRequest(BaseModel):
+    path: str = ""
+    bank_id: str = ""
+    strategy_ids: list[str] = []
+
+class PortfolioExportRequest(BaseModel):
     bank_id: str = ""
     strategy_ids: list[str] = []
 
@@ -87,6 +119,8 @@ class Mt5CompareRequest(BaseModel):
     bank_id: str = ""
     strategy_id: str = ""
     threshold: float = 0.7
+    from_date: str = ""
+    to_date: str = ""
 
 
 class PortfolioRequest(BaseModel):
@@ -95,6 +129,8 @@ class PortfolioRequest(BaseModel):
     max_corr: float = 0.5
     vol_target: float = 0.12
     min_months: int = 6
+    min_strategies: int = 1
+    max_strategies: int = 999
     profile: str = "personal"
     profile_overrides: dict[str, float] = {}
     stages: dict[str, dict[str, Any]] = {}
@@ -552,6 +588,36 @@ def clear_banks(group: str | None = None, source_run_id: str | None = None) -> d
     return {"deleted": n}
 
 
+@app.post("/api/workflow/start")
+def workflow_start(req: WorkflowRequest) -> dict[str, Any]:
+    try:
+        return workflow_manager.start(req.config, req.model_dump())
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/workflow/{workflow_id}/stop")
+def workflow_stop(workflow_id: str) -> dict[str, Any]:
+    ok = workflow_manager.stop(workflow_id)
+    return {"ok": ok}
+
+
+@app.get("/api/workflow/{workflow_id}")
+def workflow_status(workflow_id: str) -> dict[str, Any]:
+    st = workflow_manager.get(workflow_id)
+    if not st:
+        raise HTTPException(404, "Workflow not found")
+    return st.snapshot()
+
+
+@app.get("/api/workflow/active")
+def workflow_active() -> dict[str, Any]:
+    st = workflow_manager.live()
+    if not st:
+        return {"workflow_id": None}
+    return st.snapshot()
+
+
 @app.post("/api/banks/hall-of-fame/add")
 def add_to_hall_of_fame(strategy_id: str, source: str = "run") -> dict[str, Any]:
     # source: "run" (from strategies) or "bank:<bank_id>"
@@ -719,6 +785,14 @@ def mt5_build(req: Mt5BuildRequest) -> dict[str, Any]:
         raise HTTPException(400, str(exc)) from exc
 
 
+@app.post("/api/mt5/build-portfolio")
+def mt5_build_portfolio(req: Mt5PortfolioBuildRequest) -> dict[str, Any]:
+    try:
+        return export_portfolio(req.path, req.bank_id, req.strategy_ids)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(400, str(exc)) from exc
+
+
 # --------------------------------------------------------------- portfolio
 @app.get("/api/portfolio/profiles")
 def portfolio_profiles() -> list[dict[str, Any]]:
@@ -734,6 +808,8 @@ def portfolio_compose(req: PortfolioRequest) -> dict[str, Any]:
             max_corr=min(0.99, max(-0.99, req.max_corr)),
             vol_target=min(1.0, max(0.01, req.vol_target)),
             min_months=max(2, req.min_months),
+            min_strategies=max(1, req.min_strategies),
+            max_strategies=max(1, req.max_strategies),
             profile=req.profile,
             profile_overrides=req.profile_overrides,
             stages=req.stages,
@@ -742,11 +818,37 @@ def portfolio_compose(req: PortfolioRequest) -> dict[str, Any]:
         raise HTTPException(400, str(exc)) from exc
 
 
+@app.post("/api/portfolio/export-ea")
+def portfolio_export_ea(req: PortfolioExportRequest) -> Response:
+    if not req.strategy_ids:
+        raise HTTPException(400, "Select at least one strategy")
+    recs = []
+    for sid in req.strategy_ids:
+        rec = store.get_bank_strategy(req.bank_id, sid) if req.bank_id else None
+        if rec is None:
+            rec = store.get_strategy(sid)
+        if not rec:
+            raise HTTPException(404, f"Strategy {sid} not found")
+        recs.append((rec, sid))
+    from .mql5_ea import build_portfolio_ea
+    code = build_portfolio_ea(
+        [r.get("spec") or {} for r, _ in recs],
+        [sid for _, sid in recs],
+        indicator_dir="",
+    )
+    return Response(
+        content=code,
+        media_type="text/plain",
+        headers={"Content-Disposition":
+                 'attachment; filename="SQX_portfolio.mq5"'},
+    )
+
+
 @app.post("/api/mt5/compare")
 def mt5_compare(req: Mt5CompareRequest) -> dict[str, Any]:
     try:
         return compare_with_sqx(req.path, req.bank_id, req.strategy_id,
-                               req.threshold)
+                               req.threshold, req.from_date, req.to_date)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(400, str(exc)) from exc
 
@@ -761,6 +863,95 @@ def mt5_tester(req: Mt5TesterRequest) -> dict[str, Any]:
         )
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(400, str(exc)) from exc
+
+
+# ---------------------------------------------------------------- validation
+def _validation_target(strategy_id: str, bank_id: str | None):
+    rec = store.get_bank_strategy(bank_id, strategy_id) if bank_id else None
+    if rec is None:
+        rec = store.get_strategy(strategy_id)
+    if not rec:
+        raise HTTPException(404, "Strategy not found")
+    spec = rec.get("spec") or {}
+    symbol = rec.get("symbol") or spec.get("symbol")
+    timeframe = rec.get("timeframe") or spec.get("timeframe")
+    if not spec or not symbol or not timeframe:
+        raise HTTPException(400, "Stored strategy has no runnable spec")
+    return spec, symbol, timeframe
+
+
+def _validation_context(symbol: str, timeframe: str, oos_pct: int,
+                        purge_days: int = 2):
+    from .engine import load_context
+    from .strategy import Session
+    return load_context(symbol, timeframe, oos_pct, Session().model_dump(),
+                        execution_timeframe=timeframe,
+                        purge_days=purge_days)
+
+
+@app.post("/api/strategies/{strategy_id}/whatif")
+def strategy_whatif(strategy_id: str, bank_id: str | None = None,
+                    oos_pct: int = 40, max_per_day: int = 1) -> dict[str, Any]:
+    from .engine import IndicatorCache, run_backtest
+    from .whatif import variants
+    spec, symbol, timeframe = _validation_target(strategy_id, bank_id)
+    ctx = _validation_context(symbol, timeframe, oos_pct)
+    res = run_backtest(spec, ctx, IndicatorCache())
+    balance = float((spec.get("risk") or {}).get("balance", 10_000.0) or 10_000.0)
+    out = variants(res, balance, max_trades_per_day=max(1, max_per_day))
+    out["strategy_id"] = strategy_id
+    out["metrics"] = res["metrics_all"]
+    return out
+
+
+@app.post("/api/validation/walk-forward")
+def validation_walk_forward(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    from .wfo import WalkForwardConfig, matrix, walk_forward
+    payload = payload or {}
+    sid = payload.get("strategy_id")
+    if not sid:
+        raise HTTPException(400, "strategy_id is required")
+    spec, symbol, timeframe = _validation_target(sid, payload.get("bank_id"))
+    ctx = _validation_context(symbol, timeframe, int(payload.get("oos_pct", 40)))
+    cfg = WalkForwardConfig(**(payload.get("config") or {}))
+    seed = int(payload.get("seed", 2026))
+    try:
+        report = (matrix(spec, ctx, cfg=cfg, seed=seed)
+                  if payload.get("matrix")
+                  else walk_forward(spec, ctx, cfg, seed=seed))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    report["strategy_id"] = sid
+    return report
+
+
+@app.post("/api/validation/revalidate")
+def validation_revalidate(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    from .revalidate import revalidate_bank, revalidate_strategy
+    payload = payload or {}
+    try:
+        if payload.get("bank_id") and not payload.get("strategy_id"):
+            return revalidate_bank(
+                payload["bank_id"], limit=payload.get("limit"),
+                oos_pct=int(payload.get("oos_pct", 40)),
+                with_quick_checks=bool(payload.get("quick_checks", True)))
+        sid = payload.get("strategy_id")
+        if not sid:
+            raise HTTPException(400, "bank_id or strategy_id is required")
+        res = revalidate_strategy(
+            sid, payload.get("bank_id"),
+            oos_pct=int(payload.get("oos_pct", 40)),
+            with_quick_checks=bool(payload.get("quick_checks", True)))
+        store.insert_revalidation(res)
+        return res
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.get("/api/validation/revalidations")
+def validation_revalidations(bank_id: str | None = None,
+                             limit: int = 100) -> list[dict[str, Any]]:
+    return store.list_revalidations(bank_id, limit=min(500, max(1, limit)))
 
 
 # ------------------------------------------------------------------- frontend

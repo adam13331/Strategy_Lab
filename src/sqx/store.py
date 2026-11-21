@@ -8,12 +8,14 @@ single-writer model intact.
 from __future__ import annotations
 
 import json
+import shutil
 import threading
+import uuid
 from typing import Any
 
 import duckdb
 
-from .settings import DB_PATH, ensure_dirs
+from .settings import DB_PATH, ensure_dirs, RESULTS_DIR
 
 def _json(value: Any, default: Any = None) -> Any:
     """Decode a JSON column that may be NULL/NaN when the DataFrame has gaps."""
@@ -143,6 +145,27 @@ CREATE TABLE IF NOT EXISTS bank_strategies (
 """
 
 
+_REVALIDATION_SCHEMA = """
+CREATE TABLE IF NOT EXISTS revalidations (
+    revalidation_id VARCHAR,
+    bank_id VARCHAR,
+    strategy_id VARCHAR,
+    symbol VARCHAR,
+    timeframe VARCHAR,
+    status VARCHAR,
+    accepted BOOLEAN,
+    reason VARCHAR,
+    gate_segment VARCHAR,
+    metrics_json VARCHAR,
+    previous_json VARCHAR,
+    delta_json VARCHAR,
+    ratios_json VARCHAR,
+    quick_json VARCHAR,
+    created_at TIMESTAMP
+);
+"""
+
+
 class Store:
     def __init__(self, path=DB_PATH) -> None:
         ensure_dirs()
@@ -150,6 +173,7 @@ class Store:
         self.conn = duckdb.connect(str(path))
         with self._lock:
             self.conn.execute(_SCHEMA)
+            self.conn.execute(_REVALIDATION_SCHEMA)
             # A previous process may have died mid-run. Those runs can never
             # resume, so surface them as interrupted instead of "running".
             self.conn.execute(
@@ -306,6 +330,45 @@ class Store:
                     row["trades"],
                 ],
             )
+
+    # ---------------------------------------------------------- revalidation
+    def insert_revalidation(self, row: dict[str, Any]) -> str:
+        rid = row.get("revalidation_id") or ("rev_" + uuid.uuid4().hex[:10])
+        with self._lock:
+            self.conn.execute(
+                """INSERT INTO revalidations
+                   (revalidation_id, bank_id, strategy_id, symbol, timeframe,
+                    status, accepted, reason, gate_segment, metrics_json,
+                    previous_json, delta_json, ratios_json, quick_json, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())""",
+                [rid, row.get("bank_id"), row.get("strategy_id"),
+                 row.get("symbol"), row.get("timeframe"), row.get("status"),
+                 bool(row.get("accepted")), row.get("reason"),
+                 row.get("gate_segment"),
+                 json.dumps(row.get("metrics") or {}),
+                 json.dumps(row.get("previous") or {}),
+                 json.dumps(row.get("delta") or {}),
+                 json.dumps(row.get("ratios") or {}),
+                 json.dumps(row.get("quick") or {})],
+            )
+        return rid
+
+    def list_revalidations(self, bank_id: str | None = None,
+                           limit: int = 200) -> list[dict[str, Any]]:
+        where, args = "", []
+        if bank_id:
+            where, args = "WHERE bank_id = ?", [bank_id]
+        with self._lock:
+            df = self.conn.execute(
+                f"""SELECT * FROM revalidations {where}
+                    ORDER BY created_at DESC LIMIT ?""", args + [limit]).df()
+        out: list[dict[str, Any]] = []
+        for r in df.to_dict("records"):
+            for key in ("metrics", "previous", "delta", "ratios", "quick"):
+                r[key] = _json(r.pop(f"{key}_json", None))
+            r["created_at"] = str(r.get("created_at"))
+            out.append(r)
+        return out
 
     def list_strategies(self, run_id: str | None = None, limit: int = 500,
                         offset: int = 0) -> list[dict[str, Any]]:
@@ -529,6 +592,10 @@ class Store:
             for bid in ids:
                 self.conn.execute(
                     "DELETE FROM bank_strategies WHERE bank_id = ?", [bid])
+                try:
+                    shutil.rmtree(RESULTS_DIR / "banks" / bid, ignore_errors=True)
+                except Exception:  # noqa: BLE001
+                    pass
             self.conn.execute(f"DELETE FROM banks WHERE {where}", args)
         return len(ids)
 

@@ -23,6 +23,7 @@ except Exception:  # noqa: BLE001
 from .settings import result_dir, tf_path
 from .store import store
 from .strategy import GenerateConfig, sample_strategy, spec_hash
+from .validation import evaluate as validate_result, quick_checks
 
 LIVE_STATUSES = ("queued", "running", "stopping")
 
@@ -64,7 +65,8 @@ class RunState:
         self.lock = threading.Lock()
         self.funnel = {
             "generated": 0, "structural_duplicate": 0, "error": 0,
-            "is_fail": 0, "oos_fail": 0, "correlation": 0, "accepted": 0,
+            "is_fail": 0, "oos_fail": 0, "ratio_fail": 0,
+            "quick_fail": 0, "correlation": 0, "accepted": 0,
         }
         self.recent: list[dict[str, Any]] = []
         self.current: dict[str, Any] | None = None
@@ -119,7 +121,7 @@ class RunManager:
                 "Only one generation can run at a time; stop it first.")
 
     def start(self, config: GenerateConfig, name: str | None = None,
-              clear_banks: bool = False) -> dict[str, Any]:
+              clear_banks: bool = True) -> dict[str, Any]:
         live = self.live_run()
         if live is not None:
             raise ValueError(self._busy_message(live))
@@ -174,7 +176,8 @@ class RunManager:
             for sym in cfg.symbols:
                 contexts[sym] = load_context(
                     sym, cfg.timeframe, cfg.oos_pct, cfg.session.model_dump(),
-                    execution_timeframe=cfg.timeframe)
+                    execution_timeframe=cfg.timeframe,
+                    purge_days=cfg.split.purge_days)
             rng = __import__("random").Random(cfg.seed)
             seen_hashes: set[str] = set()
             accepted: list[dict[str, Any]] = []
@@ -182,13 +185,13 @@ class RunManager:
             pending_attempts: list[tuple] = []
             import queue
             import threading
-            from concurrent.futures import ThreadPoolExecutor
+            from concurrent.futures import ThreadPoolExecutor, as_completed
             from .runtime import load_runtime
             from .engine import clear_indicator_cache
 
             rt = load_runtime()
             workers = rt.effective_workers()
-            batch_size = workers * 16
+            batch_size = workers * 4
 
             persist_q: "queue.Queue[Any]" = queue.Queue()
 
@@ -223,16 +226,26 @@ class RunManager:
                         if not dup:
                             seen_hashes.add(h)
                         batch.append((sym, spec, h, dup))
-                    todo = [(sym, spec) for (sym, spec, h, dup) in batch if not dup]
-                    futures = [pool.submit(evaluate, item) for item in todo]
-                    results = []
-                    for f in futures:
-                        try:
-                            results.append(f.result())
-                        except Exception as exc:  # noqa: BLE001
-                            results.append(exc)
-                    ri = 0
-                    for sym, spec, h, dup in batch:
+                    futures = {pool.submit(evaluate, (sym, spec)): i
+                               for i, (sym, spec, h, dup) in enumerate(batch) if not dup}
+
+                    def _completed():
+                        """Yield batch entries as their backtests finish.
+
+                        Waiting for a whole batch before recording anything made
+                        the run look frozen when one slow indicator took minutes.
+                        """
+                        for f in as_completed(futures):
+                            try:
+                                res = f.result()
+                            except Exception as exc:  # noqa: BLE001
+                                res = exc
+                            yield (*batch[futures[f]], res)
+                        for entry in batch:
+                            if entry[3]:
+                                yield (*entry, None)
+
+                    for sym, spec, h, dup, res in _completed():
                         if len(accepted) >= cfg.target_accepted:
                             break
                         attempt += 1
@@ -252,8 +265,6 @@ class RunManager:
                             with st.lock:
                                 st.funnel["structural_duplicate"] += 1
                         else:
-                            res = results[ri]
-                            ri += 1
                             if isinstance(res, Exception):
                                 reason = f"error:{type(res).__name__}: {res}"
                                 with st.lock:
@@ -262,56 +273,61 @@ class RunManager:
                                 result = res
                                 is_m = result["metrics_is"]
                                 oos_m = result["metrics_oos"]
-                                ok_is, why_is = passes(is_m, cfg.acceptance.is_gates.model_dump())
-                                if not ok_is:
-                                    reason = f"is:{why_is}"
+                                verdict = validate_result(result, cfg.acceptance, cfg.split)
+                                if not verdict["accepted"]:
+                                    reason = verdict["reason"]
+                                    bucket = ("ratio_fail" if reason.startswith("ratio:") else
+                                              "oos_fail" if reason.startswith("oos:") else
+                                              "is_fail")
+                                    with st.lock:
+                                        st.funnel[bucket] += 1
+                                elif is_m["trades"] == 0 or oos_m["trades"] == 0:
+                                    reason = "no_trades"
                                     with st.lock:
                                         st.funnel["is_fail"] += 1
                                 else:
-                                    ok_oos, why_oos = passes(oos_m, cfg.acceptance.oos_gates.model_dump())
-                                    if not ok_oos:
-                                        reason = f"oos:{why_oos}"
+                                    # Cheap builder-time cross-checks run only for
+                                    # candidates that already passed the gates.
+                                    qc = quick_checks(spec, contexts[sym], result,
+                                                      cfg.split.quick_checks,
+                                                      seed=int(h[:8], 16))
+                                    if not qc["passed"]:
+                                        failed = [c["name"] for c in qc["checks"]
+                                                  if not c.get("passed")]
+                                        reason = "quick:" + ",".join(failed)
                                         with st.lock:
-                                            st.funnel["oos_fail"] += 1
-                                    elif is_m["trades"] == 0 or oos_m["trades"] == 0:
-                                        reason = "no_trades"
-                                        with st.lock:
-                                            st.funnel["oos_fail"] += 1
+                                            st.funnel["quick_fail"] += 1
                                     else:
-                                        if cfg.autocorrelation.enabled and accepted:
-                                            corr_max, nearest = self._correlation(
-                                                result, accepted, cfg.autocorrelation.threshold,
-                                                cfg.autocorrelation.method, cfg.risk.balance)
-                                            if corr_max is not None and corr_max >= cfg.autocorrelation.threshold:
-                                                reason = "correlation"
-                                                with st.lock:
-                                                    st.funnel["correlation"] += 1
-                                        if not reason:
-                                            sid = f"{st.run_id}-{len(accepted)+1:04d}"
-                                            rets = self._returns(
-                                                result["daily_eq"], result["split_day"],
-                                                cfg.risk.balance)
-                                            accepted.append({
-                                                "id": sid,
-                                                "day_ts": result["day_ts"][:result["split_day"]],
-                                                "rets": rets,
+                                        # Correlation de-duplication is intentionally
+                                        # NOT applied during generation; it is
+                                        # handled by the portfolio composer.
+                                        sid = f"{sym}_{cfg.timeframe}_{st.run_id}_{len(accepted)+1:04d}"
+                                        rets = self._returns(
+                                            result["daily_eq"], result["split_day"],
+                                            cfg.risk.balance)
+                                        accepted.append({
+                                            "id": sid,
+                                            "day_ts": result["day_ts"][:result["split_day"]],
+                                            "rets": rets,
+                                            "symbol": sym,
+                                        })
+                                        persist_q.put((st, sid, spec, h, result,
+                                                       corr_max, nearest))
+                                        status = "accepted"
+                                        with st.lock:
+                                            st.accepted = len(accepted)
+                                            st.funnel["accepted"] = len(accepted)
+                                            st.recent.append({
+                                                "strategy_id": sid,
                                                 "symbol": sym,
+                                                "timeframe": cfg.timeframe,
+                                                "is_sharpe": is_m.get("sharpe"),
+                                                "oos_sharpe": oos_m.get("sharpe"),
+                                                "return_dd": oos_m.get("return_dd"),
+                                                "trades": oos_m.get("trades"),
+                                                "gate_segment": verdict["segment"],
+                                                "ratios": verdict["ratios"],
                                             })
-                                            persist_q.put((st, sid, spec, h, result,
-                                                           corr_max, nearest))
-                                            status = "accepted"
-                                            with st.lock:
-                                                st.accepted = len(accepted)
-                                                st.funnel["accepted"] = len(accepted)
-                                                st.recent.append({
-                                                    "strategy_id": sid,
-                                                    "symbol": sym,
-                                                    "timeframe": cfg.timeframe,
-                                                    "is_sharpe": is_m.get("sharpe"),
-                                                    "oos_sharpe": oos_m.get("sharpe"),
-                                                    "return_dd": oos_m.get("return_dd"),
-                                                    "trades": oos_m.get("trades"),
-                                                })
 
                         pending_attempts.append((
                             st.run_id, attempt, sym, cfg.timeframe, status, reason,
@@ -458,7 +474,8 @@ class RunManager:
         eq = pd.DataFrame({
             "ts": pd.to_datetime(result["day_ts"], unit="s"),
             "equity": result["daily_eq"],
-            "segment": ["IS"] * split + ["OOS"] * (len(result["daily_eq"]) - split),
+            "segment": (["IS"] * split
+                        + ["OOS"] * (len(result["daily_eq"]) - split)),
         })
         eq.to_parquet(rdir / f"{sid}_equity.parquet", index=False)
         pd.DataFrame(result["trades"]).to_parquet(rdir / f"{sid}_trades.parquet", index=False)
@@ -473,7 +490,9 @@ class RunManager:
             "direction": spec["direction"],
             "metrics_is": result["metrics_is"],
             "metrics_oos": result["metrics_oos"],
-            "score": _score(result["metrics_is"], result["metrics_oos"]),
+            # Rank on the in-sample segment only: OOS is the holdout, so
+            # scoring by it would leak it back into selection.
+            "score": _score(result["metrics_is"], result["metrics_is"]),
             "correlation_max": corr_max,
             "nearest_id": nearest,
             "trades": len(result["trades"]),

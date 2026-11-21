@@ -30,7 +30,9 @@ function RobustTable({ metrics }: { metrics: Record<string, { median: number; p0
   );
 }
 
-export function BanksPage({ initialBankId }: { initialBankId?: string }) {
+export function BanksPage({ initialBankId, openRun }: {
+  initialBankId?: string; openRun?: (runId: string) => void;
+}) {
   const [banks, setBanks] = React.useState<BankInfo[]>([]);
   const [bankId, setBankId] = React.useState<string | undefined>(initialBankId);
   const [rows, setRows] = React.useState<BankStrategy[]>([]);
@@ -56,6 +58,51 @@ export function BanksPage({ initialBankId }: { initialBankId?: string }) {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
+    } catch (e) { setError(String(e)); }
+  }
+  async function exportJson(strategyId: string) {
+    if (!bankId) return;
+    setError(null);
+    try {
+      const r = await fetch(`/api/strategies/${strategyId}/export`);
+      if (!r.ok) throw new Error(await r.text());
+      const data = await r.json();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${strategyId}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) { setError(String(e)); }
+  }
+
+  async function deleteBank() {
+    if (!bankId) return;
+    if (!window.confirm(`Delete bank ${bankId}?`)) return;
+    setError(null);
+    try {
+      await fetch(`/api/banks/${bankId}`, { method: "DELETE" });
+      const bs = await api.get<BankInfo[]>("/api/banks");
+      setBanks(bs);
+      setBankId(bs[0]?.bank_id);
+      setSelected(undefined);
+    } catch (e) { setError(String(e)); }
+  }
+
+  async function importStrategyFile(file: File) {
+    setError(null);
+    try {
+      const text = await file.text();
+      const data = JSON.parse(text);
+      const r = await api.post<any>("/api/strategies/import", { bank_id: bankId || null, strategy: data });
+      if (bankId) {
+        const b = await api.get<BankInfo & { strategies: BankStrategy[] }>(`/api/banks/${bankId}`);
+        setRows(b.strategies || []);
+      }
+      setSelected(r.strategy_id);
     } catch (e) { setError(String(e)); }
   }
 
@@ -104,6 +151,12 @@ export function BanksPage({ initialBankId }: { initialBankId?: string }) {
               <option key={b.bank_id} value={b.bank_id}>{b.bank_id} · {b.name} · {b.count}</option>
             ))}
           </select>
+          <button className="btn small danger" onClick={deleteBank} disabled={!bankId}>Delete bank</button>
+          <label className="btn small">
+            Import strategy JSON
+            <input type="file" accept="application/json" hidden
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) importStrategyFile(f); e.target.value = ""; }} />
+          </label>
         </div>
       </header>
       <ErrorBox error={error} />
@@ -131,31 +184,33 @@ export function BanksPage({ initialBankId }: { initialBankId?: string }) {
           <Section title="Surviving strategies"
             subtitle="Robustness columns show the median and 5th percentile across all stress scenarios.">
             {loading && !rows.length ? <Loading what="Loading bank" /> : (
-              <table className="table strategy-table">
-                <thead><tr>
-                  <th>Strategy</th><th>Market</th><th>Dir</th>
-                  <th>IS Sharpe</th><th>OOS Sharpe</th>
-                  <th>Rob. Sharpe</th><th>Rob. return p05</th><th>Rob. R/DD</th><th>Score</th>
-                </tr></thead>
-                <tbody>
-                  {rows.map((r) => (
-                    <tr key={r.strategy_id}
-                      className={`clickable ${selected === r.strategy_id ? "selected" : ""}`}
-                      onClick={() => setSelected(r.strategy_id)}>
-                      <td className="mono">{r.strategy_id}</td>
-                      <td>{r.symbol} {r.timeframe}</td>
-                      <td>{r.direction}</td>
-                      <td className="mono">{fmt(r.metrics_is?.sharpe ?? 0)}</td>
-                      <td className="mono">{fmt(r.metrics_oos?.sharpe ?? 0)}</td>
-                      <td className="mono">{fmt(r.metrics_all?.sharpe?.median ?? 0)}</td>
-                      <td className="mono">{pct(r.metrics_all?.net_return?.p05 ?? 0)}</td>
-                      <td className="mono">{fmt(r.metrics_all?.return_dd?.median ?? 0)}</td>
-                      <td className="mono">{fmt(r.score ?? 0)}</td>
-                    </tr>
-                  ))}
-                  {!rows.length && <tr><td colSpan={9} className="muted">This bank is empty.</td></tr>}
-                </tbody>
-              </table>
+              <div className="bank-strategies-wrap">
+                <table className="table strategy-table strategy-table-compact">
+                  <thead><tr>
+                    <th>Strategy</th><th>Market</th><th>Dir</th>
+                    <th>IS Sharpe</th><th>OOS Sharpe</th>
+                    <th>Rob. Sharpe</th><th>Rob. return p05</th><th>Rob. R/DD</th><th>Score</th>
+                  </tr></thead>
+                  <tbody>
+                    {rows.map((r) => (
+                      <tr key={r.strategy_id}
+                        className={`clickable ${selected === r.strategy_id ? "selected" : ""}`}
+                        onClick={() => setSelected(r.strategy_id)}>
+                        <td className="mono">{r.strategy_id}</td>
+                        <td>{r.symbol} {r.timeframe}</td>
+                        <td>{r.direction}</td>
+                        <td className="mono">{fmt(r.metrics_is?.sharpe ?? 0)}</td>
+                        <td className="mono">{fmt(r.metrics_oos?.sharpe ?? 0)}</td>
+                        <td className="mono">{fmt(r.metrics_all?.sharpe?.median ?? 0)}</td>
+                        <td className="mono">{pct(r.metrics_all?.net_return?.p05 ?? 0)}</td>
+                        <td className="mono">{fmt(r.metrics_all?.return_dd?.median ?? 0)}</td>
+                        <td className="mono">{fmt(r.score ?? 0)}</td>
+                      </tr>
+                    ))}
+                    {!rows.length && <tr><td colSpan={9} className="muted">This bank is empty.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
             )}
           </Section>
 
@@ -163,7 +218,10 @@ export function BanksPage({ initialBankId }: { initialBankId?: string }) {
             <div className="detail">
               <Section title={`Strategy ${detail.strategy_id}`}
                 subtitle="Full rules, scenario-robust metrics, equity and trades."
-                right={<button className="btn small" onClick={() => exportEa(detail.strategy_id)}>Export EA</button>}>
+                right={<div className="head-actions">
+                  <button className="btn small" onClick={() => exportEa(detail.strategy_id)}>Export MQ5</button>
+                  <button className="btn small" onClick={() => exportJson(detail.strategy_id)}>Export JSON</button>
+                </div>}>
                 <div className="two-col">
                   <div>
                     <h3 className="subhead">Rules</h3>

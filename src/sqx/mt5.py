@@ -12,14 +12,15 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from collections import Counter
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
 from .indicators import INDICATORS
-from .mql5_ea import TF_ENUM, build_ea
+from .mql5_ea import TF_ENUM, build_ea, build_portfolio_ea
 from .store import store
 
 TERMINAL_NAMES = ("terminal64.exe", "terminal.exe")
@@ -134,12 +135,15 @@ def _scan_symbols(mql5: Path | None) -> list[str]:
 
 def _scan_indicators(mql5: Path | None) -> dict[str, Any]:
     expected = sorted(INDICATORS)
+    # File names are matched case-insensitively (Windows), while catalogue ids
+    # keep their MQL5 casing (SqADX, iHigh, ...).
+    lookup = {ind.lower(): ind for ind in expected}
     base = (mql5 / "Indicators") if mql5 else None
     found: dict[str, Path] = {}
     if base is not None and base.is_dir():
         for path in base.rglob("*.mq5"):
             stem = path.stem.lower()
-            if stem in INDICATORS and stem not in found:
+            if stem in lookup and stem not in found:
                 found[stem] = path
     rel = []
     if base is not None:
@@ -155,7 +159,7 @@ def _scan_indicators(mql5: Path | None) -> dict[str, Any]:
         "folder": folder,
         "expected": len(expected),
         "found": len(found),
-        "missing": [i for i in expected if i not in found],
+        "missing": [i for i in expected if i.lower() not in found],
     }
 
 
@@ -232,7 +236,59 @@ def _cfg_path(p: Path, windows: bool) -> str:
     return _win_path(p) if windows else str(p)
 
 
+def _tool_path(p: Path, exe_dir: Path) -> str:
+    """MetaEditor only accepts paths inside its own drive mapping (C:\\ or
+    relative); the Z: drive Wine adds for / is rejected and the compile then
+    exits silently without producing anything."""
+    try:
+        rel = p.resolve().relative_to(exe_dir.resolve())
+    except (OSError, ValueError):
+        return str(p)
+    return str(rel).replace("/", "\\")
+
+
+def _wine_prefix(exe: Path) -> str | None:
+    """WINEPREFIX that owns this executable (…/prefix/drive_c/…)."""
+    for parent in exe.parents:
+        if parent.name.lower() == "drive_c":
+            return str(parent.parent)
+    return None
+
+
+def _wine_env(exe: Path) -> dict[str, str]:
+    env = os.environ.copy()
+    prefix = _wine_prefix(exe)
+    if prefix:
+        env["WINEPREFIX"] = prefix
+    return env
+
+
+def _short_win_path(exe: Path, path: Path) -> str | None:
+    """8.3 path for a Wine executable: MetaEditor's command line silently
+    ignores /compile targets that contain spaces."""
+    wine = shutil.which("wine64") or shutil.which("wine")
+    if not wine:
+        return None
+    env = _wine_env(exe)
+    try:
+        # Shorten only the directory: an 8.3 *file* alias such as SQWA~ESD.MQ5
+        # is not accepted by MetaEditor. Keeping the real file name works.
+        wide = subprocess.run([wine, "winepath", "-w", str(path.parent)],
+                              capture_output=True, text=True, timeout=30, env=env)
+        if wide.returncode != 0 or not wide.stdout.strip():
+            return None
+        short = subprocess.run([wine, "winepath", "-s", wide.stdout.strip()],
+                               capture_output=True, text=True, timeout=30, env=env)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    directory = short.stdout.strip()
+    if not directory or " " in directory:
+        return None
+    return directory.rstrip("\\") + "\\" + path.name
+
+
 def _run_tool(exe: Path, args: list[str], timeout: int = 240) -> dict[str, Any]:
+    env = _wine_env(exe)
     if os.name == "nt" or exe.suffix.lower() != ".exe":
         cmd = [str(exe), *args]
     else:
@@ -244,7 +300,7 @@ def _run_tool(exe: Path, args: list[str], timeout: int = 240) -> dict[str, Any]:
         cmd = [wine, str(exe), *args]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True,
-                              timeout=timeout, cwd=str(exe.parent))
+                              timeout=timeout, cwd=str(exe.parent), env=env)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {"ran": False, "returncode": None,
                 "error": f"{type(exc).__name__}: {exc}"}
@@ -290,30 +346,77 @@ def compile_ea(metaeditor_path: str | None, source: Path,
         log_path.unlink()
     except OSError:
         pass
+    try:
+        source.with_suffix(".ex5").unlink()
+    except OSError:
+        pass
     windows = os.name == "nt" or exe.suffix.lower() == ".exe"
-    args = [
-        f"/compile:{_cfg_path(source, windows)}",
-        f"/log:{_cfg_path(log_path, windows)}",
-        f"/inc:{_cfg_path(mql5, windows)}",
-    ]
+    if windows:
+        target = _tool_path(source, exe.parent)
+        if " " in target:
+            target = _short_win_path(exe, source) or target
+        args = [f"/compile:{target}", "/log"]
+    else:
+        args = [f"/compile:{source}", f"/log:{log_path}"]
     run = _run_tool(exe, args)
+    if windows:
+        for _ in range(20):
+            if source.with_suffix(".ex5").exists() or log_path.exists():
+                break
+            time.sleep(0.25)
     text = _read_text(log_path) or ((run.get("stdout") or "")
                                     + (run.get("stderr") or ""))
     errors = _count(text, "error")
     warnings = _count(text, "warning")
-    compiled = bool(run.get("ran")) and run.get("returncode") == 0 and errors in (0, None)
+    # MetaEditor can exit 0 without compiling anything (for example when it
+    # hands off to a running instance or cannot start its GUI), so require the
+    # produced .ex5 as well as a clean log.
+    target = source.with_suffix(".ex5")
+    produced = target.exists() and target.stat().st_mtime >= source.stat().st_mtime - 2
+    # Wine sometimes returns a non-zero exit code for a successful compile, so
+    # success is judged by the fresh .ex5 plus the error count in the log.
+    compiled = bool(run.get("ran")) and errors in (0, None) and produced
+    error = run.get("error")
+    if not compiled and error is None and not produced:
+        error = "MetaEditor ran but produced no .ex5 (compile did not take effect)"
     return {
         "compiled": compiled,
         "errors": errors,
         "warnings": warnings,
         "log": text.strip()[-4000:],
-        "error": run.get("error"),
+        "error": error,
     }
 
 
 def _file_stem(strategy_id: str) -> str:
     out = "".join(ch if (ch.isalnum() or ch in "._-") else "_" for ch in strategy_id)
     return out or "sqx_strategy"
+
+
+def journal_name(strategy_id: str) -> str:
+    """Name of the EA trade journal written by OnTester (semicolon CSV)."""
+    return f"sqx_{_file_stem(strategy_id)}_trades.csv"
+
+
+def find_journal(mql5: Path, strategy_id: str) -> Path | None:
+    """Locate the newest journal for a strategy across tester/common folders."""
+    name = journal_name(strategy_id)
+    data_dir = mql5.parent
+    candidates: list[Path] = [
+        data_dir / "Common" / "Files" / name,
+        mql5 / "Files" / name,
+    ]
+    for pattern in (f"Tester/*/MQL5/Files/{name}",
+                    f"Tester/*/Files/{name}",
+                    f"Tester/**/{name}"):
+        try:
+            candidates.extend(data_dir.glob(pattern))
+        except OSError:
+            pass
+    found = [p for p in candidates if p.is_file()]
+    if not found:
+        return None
+    return max(found, key=lambda p: p.stat().st_mtime)
 
 
 def export_strategies(raw_path: str, bank_id: str,
@@ -355,6 +458,46 @@ def export_strategies(raw_path: str, bank_id: str,
         })
 
     return {"check": chk, "results": results}
+
+
+def export_portfolio(raw_path: str, bank_id: str,
+                     strategy_ids: list[str]) -> dict[str, Any]:
+    if not strategy_ids:
+        raise ValueError("Select at least one strategy from the bank")
+    chk = check_terminal(raw_path)
+    if not chk["mql5"]["ok"] or not chk["experts"]["path"]:
+        raise ValueError(
+            "The MQL5 data folder was not found, so the EA cannot be installed. "
+            "Start MetaTrader once and check the folder again.")
+
+    mql5 = Path(chk["mql5"]["path"])
+    experts_dir = Path(chk["experts"]["path"]) / "SQX"
+    experts_dir.mkdir(parents=True, exist_ok=True)
+    indicator_dir = chk["indicators"].get("folder") or ""
+    metaeditor = chk["metaeditor"]["path"]
+
+    recs = []
+    for sid in strategy_ids:
+        rec = store.get_bank_strategy(bank_id, sid)
+        if not rec:
+            raise ValueError(f"Strategy {sid} not found in bank {bank_id}")
+        recs.append((rec, sid))
+
+    code = build_portfolio_ea(
+        [r.get("spec") or {} for r, _ in recs],
+        [sid for _, sid in recs],
+        indicator_dir=indicator_dir,
+    )
+    target = experts_dir / "SQX_portfolio.mq5"
+    target.write_text(code)
+    comp = compile_ea(metaeditor, target, mql5)
+    return {
+        "check": chk,
+        "file": str(target),
+        "expert": "SQX\\SQX_portfolio",
+        "strategies": [sid for _, sid in recs],
+        **comp,
+    }
 
 
 # ---------------------------------------------------------- tester report
@@ -495,9 +638,36 @@ def _similarity(sqx: float | None, mt5: float | None) -> tuple[float | None, flo
     return round(ratio, 4), round(min(ratio, 1.0 / ratio), 4)
 
 
+def _epoch_utc(value: str, default: date | None = None,
+               end_of_day: bool = False) -> int | None:
+    text = (value or "").strip()
+    if not text:
+        if default is None:
+            return None
+        d = default
+    else:
+        try:
+            d = datetime.strptime(text.replace(".", "-"), "%Y-%m-%d").date()
+        except ValueError as exc:
+            raise ValueError(f"Invalid date: {value}") from exc
+    dt = datetime(d.year, d.month, d.day, tzinfo=timezone.utc)
+    if end_of_day:
+        dt = dt.replace(hour=23, minute=59, second=59)
+    return int(dt.timestamp())
+
+
 def compare_with_sqx(raw_path: str, bank_id: str, strategy_id: str,
-                     threshold: float = 0.7) -> dict[str, Any]:
-    """Compare the last MT5 tester report with the strategy's SQX metrics."""
+                     threshold: float = 0.7, from_date: str = "",
+                     to_date: str = "") -> dict[str, Any]:
+    """Compare the last MT5 tester report with the strategy's SQX metrics.
+
+    The SQX baseline is recomputed from the bank's daily equity over the same
+    window as the tester run.  Comparing a full-history MT5 run against stored
+    OOS-only metrics (the old behaviour) made correct EAs look wrong.
+    """
+    from .parity import equity_metrics, window_trade_count
+    from .settings import bank_dir
+
     chk = check_terminal(raw_path)
     if not chk["mql5"]["ok"]:
         raise ValueError("The MQL5 data folder was not found; check the folder first")
@@ -523,15 +693,26 @@ def compare_with_sqx(raw_path: str, bank_id: str, strategy_id: str,
             "mt5": {},
         }
 
-    oos = rec.get("metrics_oos") or {}
-    baseline = "oos" if (oos.get("trades") or 0) > 0 else "is"
-    sqx = oos if baseline == "oos" else (rec.get("metrics_is") or {})
+    eq_path = bank_dir(bank_id) / f"{strategy_id}_equity.parquet"
+    tr_path = bank_dir(bank_id) / f"{strategy_id}_trades.parquet"
+    if eq_path.is_file():
+        start = _epoch_utc(from_date)
+        end = _epoch_utc(to_date, end_of_day=True)
+        n = (window_trade_count(tr_path, start, end)
+             if tr_path.is_file() else None)
+        sqx = equity_metrics(eq_path, start, end, trades=n)
+        baseline = "window"
+    else:
+        oos = rec.get("metrics_oos") or {}
+        baseline = "oos" if (oos.get("trades") or 0) > 0 else "is"
+        sqx = oos if baseline == "oos" else (rec.get("metrics_is") or {})
 
     rows: list[dict[str, Any]] = []
     for key, label in (
         ("trades", "Trades"),
         ("sharpe", "Sharpe ratio"),
         ("net_return", "Net return %"),
+        ("max_dd", "Max drawdown %"),
         ("return_dd", "Return / drawdown"),
     ):
         a = sqx.get(key)
@@ -651,7 +832,10 @@ def run_in_tester(raw_path: str, bank_id: str, strategy_id: str, symbol: str,
 
     recompiled = None
     ex5 = source.with_suffix(".ex5")
-    if not ex5.exists() and chk["metaeditor"]["path"]:
+    stale = not ex5.exists()
+    if ex5.exists() and source.stat().st_mtime > ex5.stat().st_mtime:
+        stale = True
+    if stale and chk["metaeditor"]["path"]:
         recompiled = compile_ea(chk["metaeditor"]["path"], source, mql5)
     if not ex5.exists():
         detail = ""
@@ -676,6 +860,8 @@ def run_in_tester(raw_path: str, bank_id: str, strategy_id: str, symbol: str,
     set_path.write_text(
         f"InpSymbol={symbol}\n"
         f"InpTimeframe={TF_ENUM_VALUE[timeframe]}\n"
+        f"InpTradesFile={journal_name(strategy_id)}\n"
+        "InpJournal=true\n"
     )
 
     start = _mt5_date(from_date, date(2015, 1, 1))
@@ -693,7 +879,9 @@ def run_in_tester(raw_path: str, bank_id: str, strategy_id: str, symbol: str,
         f"Expert=SQX\\{stem}",
         f"ExpertParameters={stem}.set",
         f"Symbol={symbol}",
-        f"Period={timeframe}",
+        # Always test on M1. The EA reads signals from InpTimeframe but walks
+        # M1 bars for entries/exits so it can mirror engine._simulate.
+        "Period=M1",
         f"Model={int(model)}",
         "ExecutionMode=0",
         "Optimization=0",

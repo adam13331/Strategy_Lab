@@ -162,22 +162,6 @@ export function DataPage({ symbols, refresh }: {
         {message && <div className="ok-box">{message}</div>}
       </Section>
 
-      <Section title="Import by path" subtitle="For CSVs outside the folder. Date,Time,Open,High,Low,Close,Volume.">
-        <div className="form-row">
-          <Field label="CSV path" hint="Absolute path, or relative to data/raw or the project root">
-            <input value={path} onChange={(e) => setPath(e.target.value)} placeholder="/path/to/USDJPY-M1.csv" />
-          </Field>
-          <Field label="Symbol override" hint="Optional if the filename starts with SYMBOL-">
-            <input value={symbol} onChange={(e) => setSymbol(e.target.value.toUpperCase())} placeholder="USDJPY" />
-          </Field>
-          <div className="form-action">
-            <button className="btn primary" onClick={doImport} disabled={busy || !path}>
-              {busy ? "Working…" : "Import"}
-            </button>
-          </div>
-        </div>
-      </Section>
-
       {symbols.length === 0 ? (
         <div className="empty">No instruments yet. Import a CSV from the folder to begin.</div>
       ) : (

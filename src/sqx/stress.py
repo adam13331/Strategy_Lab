@@ -35,13 +35,27 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from .engine import Context, IndicatorCache, run_backtest
 from .indicators import INDICATORS
 
-STAGES = [
+# The five stages every pipeline always reports (disabled ones show as
+# "skipped").  Optional retest/manipulation stages live in ``OPTIONAL_STAGES``:
+# they keep their slot in ``STAGES`` (so scenario seeds never shift) but only
+# appear in a report when they are enabled.
+BASE_STAGES = (
     "parameter_sensitivity",
     "price_cost_sensitivity",
     "trade_shuffling",
     "monte_carlo",
     "cross_market_validation",
-]
+)
+
+OPTIONAL_STAGES = (
+    "trade_skipping",
+    "block_randomization",
+    "execution_degradation",
+    "starting_bar",
+    "spread_slippage",
+)
+
+STAGES = [*BASE_STAGES, *OPTIONAL_STAGES]
 
 STAGE_LABELS = {
     "parameter_sensitivity": "Parameter sensitivity",
@@ -49,6 +63,11 @@ STAGE_LABELS = {
     "trade_shuffling": "Trade shuffling",
     "monte_carlo": "Monte Carlo price permutation",
     "cross_market_validation": "Cross-market validation",
+    "trade_skipping": "Randomly skip trades",
+    "block_randomization": "Block trade randomization",
+    "execution_degradation": "Randomly degrade execution",
+    "starting_bar": "Randomize starting bar",
+    "spread_slippage": "Randomize spread & slippage",
 }
 
 
@@ -119,6 +138,62 @@ class CrossMarketStage(BaseModel):
         return sorted(set(v)) if v else None
 
 
+class SkipTradesStage(BaseModel):
+    """MC manipulation: lose a random share of the trades."""
+
+    enabled: bool = False
+    rounds: int = Field(1000, ge=100, le=5000)
+    skip_pct: float = Field(0.10, ge=0.01, le=0.5)
+    min_profitable_pct: float = Field(75.0, ge=0, le=100)
+    max_median_sharpe_drop_pct: float = Field(50.0, ge=0, le=100)
+
+
+class BlockRandomizeStage(BaseModel):
+    """MC manipulation: permute blocks of consecutive trades."""
+
+    enabled: bool = False
+    rounds: int = Field(1000, ge=100, le=5000)
+    block_size: int = Field(20, ge=2, le=500)
+    min_profitable_pct: float = Field(75.0, ge=0, le=100)
+    p95_max_dd_multiple: float = Field(1.5, ge=1.0, le=10.0)
+
+
+class DegradeExecutionStage(BaseModel):
+    """MC manipulation: shave winners and deepen losers by a random share."""
+
+    enabled: bool = False
+    rounds: int = Field(500, ge=100, le=2000)
+    degrade_min_pct: float = Field(10.0, ge=0, le=100)
+    degrade_max_pct: float = Field(30.0, ge=0, le=100)
+    min_profitable_pct: float = Field(75.0, ge=0, le=100)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> "DegradeExecutionStage":
+        if self.degrade_max_pct < self.degrade_min_pct:
+            raise ValueError("degrade_max_pct must be >= degrade_min_pct")
+        return self
+
+
+class StartBarStage(BaseModel):
+    """MC retest: start the backtest from a later, random bar."""
+
+    enabled: bool = False
+    rounds: int = Field(10, ge=3, le=50)
+    max_sharpe_drop_pct: float = Field(40.0, ge=0, le=100)
+    min_profitable_pct: float = Field(60.0, ge=0, le=100)
+
+
+class SpreadSlippageStage(BaseModel):
+    """MC retest: random spread/slippage/commission multipliers."""
+
+    enabled: bool = False
+    rounds: int = Field(50, ge=10, le=200)
+    spread_multiplier_max: float = Field(3.0, ge=1.0, le=10.0)
+    slippage_multiplier_max: float = Field(3.0, ge=1.0, le=10.0)
+    min_profitable_pct: float = Field(75.0, ge=0, le=100)
+    min_median_profit_factor: float = Field(1.0, ge=0.0)
+
+
 class StressConfig(BaseModel):
     source_run_id: str
     bank_name: str | None = None
@@ -129,6 +204,12 @@ class StressConfig(BaseModel):
     shuffle: ShuffleStage = Field(default_factory=ShuffleStage)
     monte_carlo: MonteCarloStage = Field(default_factory=MonteCarloStage)
     cross_market: CrossMarketStage = Field(default_factory=CrossMarketStage)
+    skip_trades: SkipTradesStage = Field(default_factory=SkipTradesStage)
+    block_randomize: BlockRandomizeStage = Field(default_factory=BlockRandomizeStage)
+    degrade_execution: DegradeExecutionStage = Field(
+        default_factory=DegradeExecutionStage)
+    start_bar: StartBarStage = Field(default_factory=StartBarStage)
+    spread_slippage: SpreadSlippageStage = Field(default_factory=SpreadSlippageStage)
 
     @field_validator("strategy_ids")
     @classmethod
@@ -142,6 +223,11 @@ class StressConfig(BaseModel):
             "trade_shuffling": self.shuffle,
             "monte_carlo": self.monte_carlo,
             "cross_market_validation": self.cross_market,
+            "trade_skipping": self.skip_trades,
+            "block_randomization": self.block_randomize,
+            "execution_degradation": self.degrade_execution,
+            "starting_bar": self.start_bar,
+            "spread_slippage": self.spread_slippage,
         }[key]
 
     def enabled_stages(self) -> list[str]:
@@ -294,7 +380,7 @@ def _jitter_condition(c: dict[str, Any], pct: float,
     params = c.get("params") or {}
     ind_id = c.get("indicator", "")
     ind = INDICATORS.get(ind_id)
-    fixed = {p.name for p in ind.params if p.choices} if ind else set()
+    fixed = {p.name for p in ind.params if p.choices or p.text} if ind else set()
     for name, value in list(params.items()):
         if name in fixed or not isinstance(value, (int, float)):
             continue
@@ -826,13 +912,215 @@ def run_cross_market_stage(spec, alternates: list[tuple[str, Context]],
         status="stopped" if stopped else None)
 
 
+def _trade_metrics(pnls: np.ndarray, balance: float) -> dict[str, Any]:
+    """Metrics of a trade list with no bar context.
+
+    Net return, drawdown and profit factor follow the same arithmetic as the
+    engine.  ``sharpe`` is a per-trade approximation (mean/stdev of trade
+    returns, scaled by sqrt(252)); it is only used to compare a stressed trade
+    list against the baseline of the same kind, never reported to users as the
+    backtest Sharpe.
+    """
+    n = int(len(pnls))
+    if n == 0:
+        return {"trades": 0, "net_return": 0.0, "max_dd": 0.0,
+                "profit_factor": 0.0, "sharpe": 0.0, "win_rate": 0.0}
+    curve = np.concatenate(([balance], balance + np.cumsum(pnls)))
+    peak = np.maximum.accumulate(curve)
+    dd = float(np.max((peak - curve) / np.where(peak == 0, np.nan, peak))) * 100.0
+    wins = float(pnls[pnls > 0].sum())
+    losses = float(abs(pnls[pnls < 0].sum()))
+    pf = wins / losses if losses > 0 else (99.0 if wins > 0 else 0.0)
+    rets = pnls / balance
+    sd = float(rets.std(ddof=1)) if n > 1 else 0.0
+    sharpe = float(rets.mean() / sd * np.sqrt(252)) if sd > 0 else 0.0
+    return {"trades": n,
+            "net_return": round((float(curve[-1]) / balance - 1.0) * 100.0, 4),
+            "max_dd": round(dd, 4), "profit_factor": round(pf, 4),
+            "sharpe": round(sharpe, 4),
+            "win_rate": round(100.0 * float((pnls > 0).sum()) / n, 4)}
+
+
+def run_skip_trades_stage(base, stage: SkipTradesStage, cfg: StressConfig,
+                          progress=None, stop_event=None) -> dict[str, Any]:
+    key = "trade_skipping"
+    pnls = np.asarray(base.get("_pnls", []), dtype=np.float64)
+    balance = float(base.get("_balance", 10_000.0))
+    base_sharpe = float(base["metrics_all"].get("sharpe", 0.0))
+    if stop_event is not None and stop_event.is_set():
+        return _stage_record(key, False, [], stage.rounds, [], status="stopped")
+    if len(pnls) < 5:
+        return _stage_record(key, False, [_check("closed_trades", len(pnls), 5, ">=")],
+                             stage.rounds, [], {"skip_pct": stage.skip_pct})
+
+    def one(k: int) -> dict[str, Any]:
+        local = np.random.default_rng(scenario_seed(cfg.seed, key, k + 1))
+        keep = local.random(len(pnls)) >= stage.skip_pct
+        return _trade_metrics(pnls[keep], balance)
+
+    metrics = _run_batch(one, list(range(stage.rounds)), None, stage.rounds,
+                         key, progress, stop_event)
+    stopped = stop_event is not None and stop_event.is_set()
+    profitable = _profitable_share(metrics)
+    med_sharpe = _pct([float(m["sharpe"]) for m in metrics], 50)
+    checks = [
+        _check("profitable_paths_pct", profitable, stage.min_profitable_pct, ">=", "%"),
+        _check("median_sharpe_drop_pct", _drop_pct(base_sharpe, med_sharpe),
+               stage.max_median_sharpe_drop_pct, "<=", "%"),
+    ]
+    passed = all(c["passed"] for c in checks) and len(metrics) == stage.rounds
+    extra = {"skip_pct": stage.skip_pct, "closed_trades": len(pnls),
+             "median_net_return": _pct([m["net_return"] for m in metrics], 50)}
+    return _stage_record(key, passed, checks, stage.rounds, metrics, extra,
+                         status="stopped" if stopped else None)
+
+
+def run_block_randomize_stage(base, stage: BlockRandomizeStage, cfg: StressConfig,
+                              progress=None, stop_event=None) -> dict[str, Any]:
+    key = "block_randomization"
+    pnls = np.asarray(base.get("_pnls", []), dtype=np.float64)
+    balance = float(base.get("_balance", 10_000.0))
+    base_dd = max(float(base["metrics_all"].get("max_dd", 0.0)), 1e-6)
+    if stop_event is not None and stop_event.is_set():
+        return _stage_record(key, False, [], stage.rounds, [], status="stopped")
+    if len(pnls) < stage.block_size:
+        return _stage_record(
+            key, False,
+            [_check("closed_trades", len(pnls), stage.block_size, ">=")],
+            stage.rounds, [], {"block_size": stage.block_size})
+    blocks = [pnls[i:i + stage.block_size]
+              for i in range(0, len(pnls), stage.block_size)]
+
+    def one(k: int) -> dict[str, Any]:
+        local = np.random.default_rng(scenario_seed(cfg.seed, key, k + 1))
+        order = local.permutation(len(blocks))
+        return _trade_metrics(np.concatenate([blocks[i] for i in order]), balance)
+
+    metrics = _run_batch(one, list(range(stage.rounds)), None, stage.rounds,
+                         key, progress, stop_event)
+    stopped = stop_event is not None and stop_event.is_set()
+    p95_dd = _pct([float(m["max_dd"]) for m in metrics], 95)
+    checks = [_check("p95_max_dd_multiple", p95_dd / base_dd,
+                     stage.p95_max_dd_multiple, "<=", "x"),
+              _check("profitable_paths_pct", _profitable_share(metrics),
+                     stage.min_profitable_pct, ">=", "%")]
+    passed = all(c["passed"] for c in checks) and len(metrics) == stage.rounds
+    extra = {"block_size": stage.block_size, "p95_max_dd": round(p95_dd, 4),
+             "blocks": len(blocks)}
+    return _stage_record(key, passed, checks, stage.rounds, metrics, extra,
+                         status="stopped" if stopped else None)
+
+
+def run_degrade_execution_stage(base, stage: DegradeExecutionStage,
+                                cfg: StressConfig, progress=None,
+                                stop_event=None) -> dict[str, Any]:
+    key = "execution_degradation"
+    pnls = np.asarray(base.get("_pnls", []), dtype=np.float64)
+    balance = float(base.get("_balance", 10_000.0))
+    if stop_event is not None and stop_event.is_set():
+        return _stage_record(key, False, [], stage.rounds, [], status="stopped")
+    if len(pnls) < 5:
+        return _stage_record(key, False, [_check("closed_trades", len(pnls), 5, ">=")],
+                             stage.rounds, [])
+
+    def one(k: int) -> dict[str, Any]:
+        local = np.random.default_rng(scenario_seed(cfg.seed, key, k + 1))
+        share = float(local.uniform(stage.degrade_min_pct,
+                                    stage.degrade_max_pct)) / 100.0
+        degraded = np.where(pnls > 0, pnls * (1.0 - share), pnls * (1.0 + share))
+        return _trade_metrics(degraded, balance)
+
+    metrics = _run_batch(one, list(range(stage.rounds)), None, stage.rounds,
+                         key, progress, stop_event)
+    stopped = stop_event is not None and stop_event.is_set()
+    checks = [_check("profitable_paths_pct", _profitable_share(metrics),
+                     stage.min_profitable_pct, ">=", "%")]
+    passed = all(c["passed"] for c in checks) and len(metrics) == stage.rounds
+    extra = {"degrade_pct": [stage.degrade_min_pct, stage.degrade_max_pct]}
+    return _stage_record(key, passed, checks, stage.rounds, metrics, extra,
+                         status="stopped" if stopped else None)
+
+
+def run_start_bar_stage(spec, ctx, base, stage: StartBarStage,
+                        cfg: StressConfig, pool=None, progress=None,
+                        stop_event=None) -> dict[str, Any]:
+    key = "starting_bar"
+    n = len(ctx.m1_ts)
+    is_end = int(ctx.split_idx)
+    span = max(1, int(max(is_end, 1) * 0.5))
+    base_sharpe = float(base.get("sharpe", 0.0))
+
+    def one(k: int) -> dict[str, Any]:
+        offset = min(int(span * (k + 1) / (stage.rounds + 1)), max(0, n - 1))
+        m = run_backtest(spec, ctx, IndicatorCache(),
+                         {"start_bar": offset})["metrics_all"]
+        return {**m, "offset": offset}
+
+    metrics = _run_batch(one, list(range(stage.rounds)), pool, 2, key,
+                         progress, stop_event)
+    stopped = stop_event is not None and stop_event.is_set()
+    worst = min((float(m.get("sharpe", 0.0)) for m in metrics), default=0.0)
+    checks = [
+        _check("worst_sharpe_drop_pct", _drop_pct(base_sharpe, worst),
+               stage.max_sharpe_drop_pct, "<=", "%"),
+        _check("profitable_starts_pct", _profitable_share(metrics),
+               stage.min_profitable_pct, ">=", "%"),
+    ]
+    passed = all(c["passed"] for c in checks) and len(metrics) == stage.rounds
+    extra = {"offsets": [int(m["offset"]) for m in metrics],
+             "worst_sharpe": round(worst, 4)}
+    return _stage_record(key, passed, checks, stage.rounds, metrics, extra,
+                         status="stopped" if stopped else None)
+
+
+def run_spread_slippage_stage(spec, ctx, stage: SpreadSlippageStage,
+                              cfg: StressConfig, pool=None, progress=None,
+                              stop_event=None) -> dict[str, Any]:
+    key = "spread_slippage"
+    risk = spec.get("risk") or {}
+    spread = float(risk.get("spread_pips", 0.0) or 0.0)
+    slippage = float(risk.get("slippage_pips", 0.0) or 0.0)
+    commission = float(risk.get("commission_per_lot", 0.0) or 0.0)
+    base_spread = spread if spread > 0 else 0.3
+    base_slippage = slippage if slippage > 0 else base_spread / 2.0
+
+    def one(k: int) -> dict[str, Any]:
+        local = np.random.default_rng(scenario_seed(cfg.seed, key, k + 1))
+        sm = float(local.uniform(1.0, stage.spread_multiplier_max))
+        lm = float(local.uniform(1.0, stage.slippage_multiplier_max))
+        m = run_backtest(spec, ctx, IndicatorCache(), {
+            "spread_pips": base_spread * sm,
+            "slippage_pips": base_slippage * lm,
+            "commission_per_lot": commission * sm,
+        })["metrics_all"]
+        return {**m, "spread_multiplier": round(sm, 4),
+                "slippage_multiplier": round(lm, 4)}
+
+    metrics = _run_batch(one, list(range(stage.rounds)), pool, 2, key,
+                         progress, stop_event)
+    stopped = stop_event is not None and stop_event.is_set()
+    med_pf = _pct([float(m.get("profit_factor", 0.0)) for m in metrics], 50)
+    checks = [
+        _check("profitable_paths_pct", _profitable_share(metrics),
+               stage.min_profitable_pct, ">=", "%"),
+        _check("median_profit_factor", med_pf,
+               stage.min_median_profit_factor, ">=", ""),
+    ]
+    passed = all(c["passed"] for c in checks) and len(metrics) == stage.rounds
+    extra = {"baseline_spread_pips": base_spread,
+             "baseline_slippage_pips": base_slippage,
+             "baseline_commission_per_lot": commission}
+    return _stage_record(key, passed, checks, stage.rounds, metrics, extra,
+                         status="stopped" if stopped else None)
+
+
 # ------------------------------------------------------------------- pipeline
 def run_pipeline(spec: dict[str, Any], ctx: Context, cfg: StressConfig,
                  alternates: list[tuple[str, Context]] | None = None,
                  pool=None,
                  progress: Callable[[str, int], None] | None = None,
                  stop_event=None) -> dict[str, Any]:
-    """Run the five stages in order, stopping at the first failed stage."""
+    """Run the enabled stages in order, stopping at the first failed stage."""
     alternates = alternates or []
     baseline = _baseline(spec, ctx)
     base = {
@@ -862,12 +1150,25 @@ def run_pipeline(spec: dict[str, Any], ctx: Context, cfg: StressConfig,
         "cross_market_validation": lambda: run_cross_market_stage(
             spec, alternates, cfg.cross_market, cfg, pool, progress,
             stop_event),
+        "trade_skipping": lambda: run_skip_trades_stage(
+            base, cfg.skip_trades, cfg, progress, stop_event),
+        "block_randomization": lambda: run_block_randomize_stage(
+            base, cfg.block_randomize, cfg, progress, stop_event),
+        "execution_degradation": lambda: run_degrade_execution_stage(
+            base, cfg.degrade_execution, cfg, progress, stop_event),
+        "starting_bar": lambda: run_start_bar_stage(
+            spec, ctx, base["metrics_all"], cfg.start_bar, cfg, pool,
+            progress, stop_event),
+        "spread_slippage": lambda: run_spread_slippage_stage(
+            spec, ctx, cfg.spread_slippage, cfg, pool, progress, stop_event),
     }
 
     stopped = False
     for key in STAGES:
         stage_cfg = cfg.stage_config(key)
         if not stage_cfg.enabled:
+            if key in OPTIONAL_STAGES:
+                continue
             stages[key] = {
                 "stage": key, "label": STAGE_LABELS[key], "status": "skipped",
                 "passed": False, "tests_requested": 0, "tests_run": 0,

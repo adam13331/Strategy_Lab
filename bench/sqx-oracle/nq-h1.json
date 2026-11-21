@@ -1,0 +1,18 @@
+{
+  "project": "NQ CFD H1 - Dukascopy",
+  "symbol": "NQ",
+  "timeframe": "H1",
+  "pip_size": 1.0,
+  "cfx": "user/projects/NQ CFD H1 - Dukascopy/project.cfx",
+  "task_chain": ["Build", "Retest x6", "ClearDatabanks", "GoToTask"],
+  "exports": {
+    "databank": ["--project", "NQ CFD H1 - Dukascopy", "--name", "Final strategies"],
+    "orders": {"strategy_file": "<strategy .sq4 from the databank>"}
+  },
+  "expected": {
+    "trades": "fill in from the first real export",
+    "net_profit": "fill in",
+    "max_dd_pct": "fill in"
+  },
+  "notes": "Index CFD: point-value and spread model differ most from FX, so money metrics are the interesting part."
+}

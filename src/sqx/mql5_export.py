@@ -24,7 +24,7 @@ def _safe_ident(name: str) -> str:
 
 def _mql5_param(p) -> str:
     name = _safe_ident(p.name)
-    if p.choices:
+    if p.choices or p.text:
         return f'input string {name} = "{p.default}";  // {p.label}'
     if p.integer:
         default = int(round(float(p.default)))
@@ -52,10 +52,9 @@ def _code_for(ind) -> str:
     init_extra = mql5_code.INIT_EXTRA.get(ind.id, "")
     calc = mql5_code.CALC.get(ind.id)
     if calc is None:
-        calc = "\n".join(f"      buf{i}[i] = close[i];" for i in range(nbuf))
-        calc = "   for (int i = 0; i < rates_total; i++)\n   {\n" + calc + "\n   }\n"
-    else:
-        calc = calc.strip("\n") + "\n"
+        raise NotImplementedError(
+            f"No validated MQL5 implementation for indicator '{ind.id}'")
+    calc = calc.strip("\n") + "\n"
     return f"""//+------------------------------------------------------------------+
 //| {ind.label} - SQX exported indicator (MQL5)                      |
 //+------------------------------------------------------------------+
@@ -105,5 +104,11 @@ def build_indicator_zip() -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for ind in INDICATORS.values():
+            if not mql5_code.is_validated(ind.id):
+                continue
+            if not mql5_code.has_source(ind.id):
+                # StrategyQuant MT5 indicators are installed from the SQX
+                # package; exported EAs attach them with iCustom.
+                continue
             zf.writestr(f"SQX indicators/{ind.id}.mq5", _code_for(ind))
     return buf.getvalue()

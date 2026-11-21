@@ -62,7 +62,8 @@ def _secs(index: pd.Series | pd.DatetimeIndex) -> np.ndarray:
 
 def load_context(symbol: str, timeframe: str, oos_pct: int,
                  session: dict[str, Any],
-                 execution_timeframe: str = "M1") -> Context:
+                 execution_timeframe: str = "M1",
+                 purge_days: int = 0) -> Context:
     tf = timeframe.upper()
     base_tf = execution_timeframe.upper()
     src = m1_path(symbol) if tf == "M1" else tf_path(symbol, tf)
@@ -118,7 +119,10 @@ def load_context(symbol: str, timeframe: str, oos_pct: int,
     else:
         tf_to_base = np.searchsorted(base_ts, tf_close_ts, side="left").astype(np.int64)
         prev = np.searchsorted(tf_close_ts, base_ts, side="right") - 1
-        prev[prev < 0] = 0
+        # Bars before the first completed signal-TF bar have no completed ATR
+        # yet; map them to -1 so _atr_m1 yields 0 instead of borrowing the
+        # (not-yet-closed) first bar's ATR (which would be lookahead).
+        prev[prev < 0] = -1
         base_prev_tf = prev.astype(np.int64)
 
         day_int = base_ts // 86400
@@ -157,6 +161,14 @@ def load_context(symbol: str, timeframe: str, oos_pct: int,
         base_tf_idx = np.searchsorted(tf_ts, base_ts, side="right") - 1
         base_tf_idx = np.clip(base_tf_idx, 0, max(0, len(tf_ts) - 1)).astype(np.int64)
 
+    # ``purge_days`` blanks entries in the last days before OOS: the no-trade
+    # gap that keeps the in-sample/out-of-sample boundary from leaking.
+    if purge_days > 0:
+        purge_start = int(np.searchsorted(
+            base_ts, base_ts[split_idx] - int(purge_days) * 86400, side="left"))
+        purge_start = max(0, min(purge_start, split_idx))
+        entry_ok[purge_start:split_idx] = 0
+
     return Context(
         symbol=symbol, timeframe=tf, tf_seconds=tf_seconds, tf_df=tf_df,
         tf_ts=tf_ts, tf_close_ts=tf_close_ts, tf_to_m1=tf_to_base,
@@ -168,10 +180,78 @@ def load_context(symbol: str, timeframe: str, oos_pct: int,
     )
 
 
+# ----------------------------------------------------------- condition mask cache
+# Caches the boolean condition mask for a (indicator, params, output, operator,
+# operand) over a given dataframe, so repeated strategies sharing a condition
+# skip the operator evaluation.
+_COND_MASK_CACHE: dict[tuple, np.ndarray] = {}
+_COND_MASK_LOCK = threading.Lock()
+
+
+def _cond_key(c: dict[str, Any], df: pd.DataFrame, ts=None) -> tuple:
+    op = c["operator"]
+    operand = c["operand"]
+    keyval = operand.get("value") if operand.get("kind") == "level" else operand.get("kind")
+    params = tuple(sorted((k, (float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else str(v))) for k, v in c["params"].items()))
+    fp = (len(df), float(df["close"].iloc[0]) if len(df) else 0.0, float(df["close"].iloc[-1]) if len(df) else 0.0)
+    tsp = (len(ts) if ts is not None else 0,
+           int(ts[0]) if (ts is not None and len(ts)) else 0,
+           int(ts[-1]) if (ts is not None and len(ts)) else 0)
+    return (c["indicator"], params, c["output"], op, operand.get("kind"), keyval, id(df), fp, tsp)
+
+
+def _eval_condition(c: dict[str, Any], cache: IndicatorCache,
+                    ctx: Context) -> np.ndarray:
+    key = _cond_key(c, ctx.tf_df, ctx.tf_ts)
+    with _COND_MASK_LOCK:
+        cached = _COND_MASK_CACHE.get(key)
+    if cached is not None and len(cached) == len(ctx.tf_df):
+        return cached.copy()
+    arr = cache.get(c["indicator"], c["params"], ctx.tf_df,
+                    ts=ctx.tf_ts)[c["output"]]
+    a = arr.astype(np.float64, copy=False)
+    op = c["operator"]
+    if op == "is_true":
+        res = np.nan_to_num(a, nan=0.0) > 0.5
+    else:
+        kind = c["operand"]["kind"]
+        if kind == "price":
+            b = ctx.tf_df["close"].to_numpy(dtype=np.float64)
+        elif kind == "level":
+            b = np.full(len(a), float(c["operand"]["value"]), dtype=np.float64)
+        else:
+            res = np.zeros(len(a), dtype=bool)
+            with _COND_MASK_LOCK:
+                _COND_MASK_CACHE[key] = res
+            return res
+        if op in ("gt",):
+            sig = a > b
+        elif op in ("ge", "gte"):
+            sig = a >= b
+        elif op in ("lt",):
+            sig = a < b
+        elif op in ("le", "lte"):
+            sig = a <= b
+        elif op == "cross_above":
+            sig = np.zeros(len(a), dtype=bool)
+            sig[1:] = (a[1:] > b[1:]) & (a[:-1] <= b[:-1])
+        elif op == "cross_below":
+            sig = np.zeros(len(a), dtype=bool)
+            sig[1:] = (a[1:] < b[1:]) & (a[:-1] >= b[:-1])
+        else:
+            sig = np.zeros(len(a), dtype=bool)
+        res = sig & np.isfinite(a) & np.isfinite(b)
+    with _COND_MASK_LOCK:
+        _COND_MASK_CACHE[key] = res
+    return res.copy()
+
 # --------------------------------------------------------------- indicator cache
 # Process-wide, thread-safe indicator cache. Shared across all attempts/runs so
 # identical (indicator, params, dataframe) computations are never repeated.
-_GLOBAL_INDICATOR_CACHE: dict[tuple, dict[str, np.ndarray]] = {}
+from collections import OrderedDict
+_GLOBAL_INDICATOR_CACHE: "OrderedDict[tuple, dict[str, np.ndarray]]" = OrderedDict()
+_GLOBAL_CACHE_HITS = 0
+_GLOBAL_CACHE_MISSES = 0
 _GLOBAL_INDICATOR_LOCK = threading.Lock()
 _GLOBAL_INDICATOR_BYTES = 0
 _CACHE_BUDGET_STATE: dict[str, float] = {"at": 0.0, "budget": 0.0}
@@ -215,7 +295,9 @@ def indicator_cache_stats() -> dict[str, int]:
     with _GLOBAL_INDICATOR_LOCK:
         return {"entries": len(_GLOBAL_INDICATOR_CACHE),
                 "bytes": _GLOBAL_INDICATOR_BYTES,
-                "budget": _cache_budget()}
+                "budget": _cache_budget(),
+                "hits": _GLOBAL_CACHE_HITS,
+                "misses": _GLOBAL_CACHE_MISSES}
 
 
 def _store_cached(key: tuple, val: dict[str, np.ndarray]) -> None:
@@ -228,6 +310,7 @@ def _store_cached(key: tuple, val: dict[str, np.ndarray]) -> None:
         if old is not None:
             _GLOBAL_INDICATOR_BYTES -= _entry_bytes(old)
         _GLOBAL_INDICATOR_CACHE[key] = val
+        _GLOBAL_INDICATOR_CACHE.move_to_end(key)
         _GLOBAL_INDICATOR_BYTES += size
         # Never let a single oversized entry blow the budget; still allow it
         # as the only entry so it can be reused within the current batch.
@@ -239,13 +322,16 @@ def _store_cached(key: tuple, val: dict[str, np.ndarray]) -> None:
             _GLOBAL_INDICATOR_BYTES -= _entry_bytes(evicted)
 
 
-def _indicator_key(ind_id: str, params: dict[str, Any], df: pd.DataFrame):
+def _indicator_key(ind_id: str, params: dict[str, Any], df: pd.DataFrame, ts=None):
     fp = (len(df), float(df["close"].iloc[0]) if len(df) else 0.0,
           float(df["close"].iloc[-1]) if len(df) else 0.0)
+    tsp = (len(ts) if ts is not None else 0,
+           int(ts[0]) if (ts is not None and len(ts)) else 0,
+           int(ts[-1]) if (ts is not None and len(ts)) else 0)
     return (ind_id, tuple(sorted(
         (k, float(v) if isinstance(v, (int, float)) and not isinstance(v, bool)
          else str(v))
-        for k, v in params.items())), id(df), fp)
+        for k, v in params.items())), id(df), fp, tsp)
 
 
 class IndicatorCache:
@@ -254,48 +340,19 @@ class IndicatorCache:
 
     def get(self, ind_id: str, params: dict[str, Any], df: pd.DataFrame,
             ts=None):
-        key = _indicator_key(ind_id, params, df)
+        global _GLOBAL_CACHE_HITS, _GLOBAL_CACHE_MISSES
+        key = _indicator_key(ind_id, params, df, ts)
         with _GLOBAL_INDICATOR_LOCK:
             val = _GLOBAL_INDICATOR_CACHE.get(key)
+            if val is not None:
+                _GLOBAL_INDICATOR_CACHE.move_to_end(key)
+                _GLOBAL_CACHE_HITS += 1
+            else:
+                _GLOBAL_CACHE_MISSES += 1
         if val is None:
             val = indicators.compute(ind_id, df, params, ts=ts)
             _store_cached(key, val)
         return val
-
-
-# ---------------------------------------------------------------- signal building
-def _eval_condition(c: dict[str, Any], cache: IndicatorCache,
-                    ctx: Context) -> np.ndarray:
-    arr = cache.get(c["indicator"], c["params"], ctx.tf_df,
-                    ts=ctx.tf_ts)[c["output"]]
-    a = arr.astype(np.float64, copy=False)
-    op = c["operator"]
-    if op == "is_true":
-        return np.nan_to_num(a, nan=0.0) > 0.5
-    kind = c["operand"]["kind"]
-    if kind == "price":
-        b = ctx.tf_df["close"].to_numpy(dtype=np.float64)
-    elif kind == "level":
-        b = np.full(len(a), float(c["operand"]["value"]), dtype=np.float64)
-    else:
-        return np.zeros(len(a), dtype=bool)
-    if op in ("gt",):
-        sig = a > b
-    elif op in ("ge", "gte"):
-        sig = a >= b
-    elif op in ("lt",):
-        sig = a < b
-    elif op in ("le", "lte"):
-        sig = a <= b
-    elif op == "cross_above":
-        sig = np.zeros(len(a), dtype=bool)
-        sig[1:] = (a[1:] > b[1:]) & (a[:-1] <= b[:-1])
-    elif op == "cross_below":
-        sig = np.zeros(len(a), dtype=bool)
-        sig[1:] = (a[1:] < b[1:]) & (a[:-1] >= b[:-1])
-    else:
-        sig = np.zeros(len(a), dtype=bool)
-    return sig & np.isfinite(a) & np.isfinite(b)
 
 
 def build_tf_signal(conditions: list[dict[str, Any]], cache: IndicatorCache,
@@ -320,9 +377,14 @@ def _to_m1(tf_sig: np.ndarray, ctx: Context) -> np.ndarray:
 def _atr_m1(period: int, cache: IndicatorCache, ctx: Context) -> np.ndarray:
     pct = cache.get("atr", {"period": period}, ctx.tf_df)["atr_pct"]
     price_atr = pct / 100.0 * ctx.tf_df["close"].to_numpy(dtype=np.float64)
-    mapped = price_atr[ctx.m1_prev_tf]
-    mapped = np.nan_to_num(mapped, nan=0.0, posinf=0.0, neginf=0.0)
-    return mapped.astype(np.float64)
+    mapped_idx = np.asarray(ctx.m1_prev_tf, dtype=np.int64)
+    out = np.zeros(len(mapped_idx), dtype=np.float64)
+    valid = mapped_idx >= 0
+    if valid.any():
+        clipped = np.clip(mapped_idx[valid], 0, len(price_atr) - 1)
+        out[valid] = price_atr[clipped]
+    out = np.nan_to_num(out, nan=0.0, posinf=0.0, neginf=0.0)
+    return out.astype(np.float64)
 
 
 # -------------------------------------------------------------------- simulation
@@ -725,24 +787,23 @@ def segment_metrics(eq_segment: np.ndarray, base: float, day_ts: np.ndarray,
     mdd = _max_dd(eq)
     net = float(eq[-1] / base - 1) if base > 0 else 0.0
     retdd = (net * 100 / (mdd * 100)) if mdd > 0 else (999.0 if net > 0 else 0.0)
-    # stagnation: longest calendar-day gap without a new equity high
-    peak = eq[0]
-    last_high_ts = None
-    stag = 0
-    for k in range(1, len(eq)):
-        day = int(day_ts[k - 1])
-        if eq[k] > peak:
-            peak = eq[k]
-            if last_high_ts is not None:
-                gap = (day - last_high_ts) / 86400
-                if gap > stag:
-                    stag = int(gap)
-            last_high_ts = day
+    # stagnation: longest calendar-day gap without a new equity high (vectorized)
+    day_arr = np.asarray(day_ts, dtype=np.int64)
+    running_peak = np.maximum.accumulate(eq)
+    high_mask = np.zeros(len(eq), dtype=bool)
+    high_mask[0] = True
     if len(eq) > 1:
-        if last_high_ts is None:
-            stag = int((day_ts[-1] - day_ts[0]) / 86400)
-        else:
-            stag = max(stag, int((day_ts[-1] - last_high_ts) / 86400))
+        high_mask[1:] = eq[1:] > running_peak[:-1]
+    post = np.nonzero(high_mask)[0]
+    post = post[post >= 1]
+    if len(post) == 0:
+        stag = int((day_arr[-1] - day_arr[0]) / 86400) if len(day_arr) else 0
+    else:
+        high_days = day_arr[post - 1]
+        gaps = np.diff(high_days)
+        stag = int(gaps.max() / 86400) if gaps.size else 0
+        trail = int((day_arr[-1] - high_days[-1]) / 86400)
+        stag = max(stag, trail)
     pnl = trade_pnls
     wins = pnl[pnl > 0]
     losses = pnl[pnl < 0]
@@ -855,10 +916,19 @@ def run_backtest(spec: dict[str, Any], ctx: Context, cache: IndicatorCache,
     t_pnl = np.zeros(max_trades, dtype=np.float64)
     t_reason = np.zeros(max_trades, dtype=np.int64)
 
+    # ``start_bar`` suppresses entries before an M1 bar, so a strategy can be
+    # re-run from a later start (the starting-bar cross-check).  Entries are only
+    # suppressed; fills and exits keep their normal semantics.
+    entry_ok = ctx.entry_ok
+    start_bar = int(opts.get("start_bar", 0) or 0)
+    if start_bar > 0:
+        entry_ok = np.array(ctx.entry_ok, dtype=np.uint8, copy=True)
+        entry_ok[:min(start_bar, len(entry_ok))] = 0
+
     final_eq, maxdd, trade_n = _simulate_dispatch(
         ctx.m1_open, ctx.m1_high, ctx.m1_low, ctx.m1_close, ctx.m1_day_id,
         len(ctx.day_ts), long_sig, short_sig, exit_long, exit_short,
-        ctx.entry_ok, ctx.force_close, ctx.split_idx,
+        entry_ok, ctx.force_close, ctx.split_idx,
         sl_arr, tp_arr, trail_arr,
         sl_mode, sl_fixed, tp_mode, tp_fixed, trail_mode,
         float(risk["fixed_lot"]), 1 if risk["sizing"] == "risk_percent" else 0,

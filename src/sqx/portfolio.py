@@ -366,6 +366,7 @@ def _simulate_challenge(returns: pd.Series, stages: dict[str, dict[str, Any]],
 def compose(bank_id: str, strategy_ids: list[str] | None = None,
             max_corr: float = 0.5, vol_target: float = 0.12,
             min_months: int = 6,
+            min_strategies: int = 1, max_strategies: int = 999,
             profile: str = DEFAULT_PROFILE,
             profile_overrides: dict[str, Any] | None = None,
             stages: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -439,6 +440,9 @@ def compose(bank_id: str, strategy_ids: list[str] | None = None,
 
     selected: list[str] = []
     for sid in sorted(ids_all, key=_strength, reverse=True):
+        if max_strategies and len(selected) >= max_strategies:
+            info[sid]["reason"] = "max strategies reached"
+            continue
         conflict = None
         for other in selected:
             c = _corr(sid, other)
@@ -455,6 +459,9 @@ def compose(bank_id: str, strategy_ids: list[str] | None = None,
 
     if not selected:
         raise ValueError("No strategy survived the correlation limit")
+    if min_strategies and len(selected) < min_strategies:
+        raise ValueError(
+            f"Only {len(selected)} strategies selected, need at least {min_strategies}")
 
     ddf = pd.concat({sid: daily[sid] for sid in selected}, axis=1).fillna(0.0)
     selected_corr = mdf[selected].corr(min_periods=min_months)

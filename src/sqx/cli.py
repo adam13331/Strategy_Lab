@@ -64,7 +64,8 @@ def run(config: str, name: Optional[str] = None) -> None:
 def stress(source_run_id: str, config: Optional[str] = None,
            parameter_rounds: int = 30, shuffle_rounds: int = 2000,
            mc_rounds: int = 500, name: Optional[str] = None) -> None:
-    """Run the sequential five-stage robustness pipeline."""
+    """Run the sequential robustness pipeline (base stages, plus any optional
+    retest/manipulation stages enabled in the config)."""
     from .stress import StressConfig, default_stress_config
     from .stress_runner import stress_manager
     if config:
@@ -116,6 +117,73 @@ def defaults(out: str = typer.Argument("configs/default.json")) -> None:
 @app.command("serve")
 def serve(host: str = "127.0.0.1", port: int = 8000, reload: bool = False) -> None:
     uvicorn.run("sqx.api:app", host=host, port=port, reload=reload)
+
+
+@app.command("whatif")
+def whatif(strategy_id: str, bank_id: Optional[str] = None,
+           oos_pct: int = 40, max_per_day: int = 1) -> None:
+    """Run the What-If variants on one stored strategy."""
+    from .engine import IndicatorCache, load_context, run_backtest
+    from .strategy import Session
+    from .store import store
+    from .whatif import summarize, variants
+    rec = store.get_bank_strategy(bank_id, strategy_id) if bank_id else None
+    rec = rec or store.get_strategy(strategy_id)
+    if not rec:
+        raise typer.BadParameter(f"Unknown strategy: {strategy_id}")
+    spec = rec.get("spec") or {}
+    symbol = rec.get("symbol") or spec["symbol"]
+    timeframe = rec.get("timeframe") or spec["timeframe"]
+    ctx = load_context(symbol, timeframe, oos_pct, Session().model_dump(),
+                       execution_timeframe=timeframe)
+    res = run_backtest(spec, ctx, IndicatorCache())
+    balance = float((spec.get("risk") or {}).get("balance", 10_000.0) or 10_000.0)
+    report = variants(res, balance, max_trades_per_day=max(1, max_per_day))
+    typer.echo(summarize(report))
+
+
+@app.command("walkforward")
+def walkforward(strategy_id: str, bank_id: Optional[str] = None,
+                is_days: int = 252, oos_days: int = 63,
+                candidates: int = 8, oos_pct: int = 40) -> None:
+    """Rolling walk-forward over the in-sample region of a stored strategy."""
+    from .engine import load_context
+    from .store import store
+    from .strategy import Session
+    from .wfo import WalkForwardConfig, summarize, walk_forward
+    rec = store.get_bank_strategy(bank_id, strategy_id) if bank_id else None
+    rec = rec or store.get_strategy(strategy_id)
+    if not rec:
+        raise typer.BadParameter(f"Unknown strategy: {strategy_id}")
+    spec = rec.get("spec") or {}
+    symbol = rec.get("symbol") or spec["symbol"]
+    timeframe = rec.get("timeframe") or spec["timeframe"]
+    ctx = load_context(symbol, timeframe, oos_pct, Session().model_dump(),
+                       execution_timeframe=timeframe)
+    cfg = WalkForwardConfig(is_days=is_days, oos_days=oos_days,
+                            candidates=max(1, candidates))
+    report = walk_forward(spec, ctx, cfg)
+    typer.echo(summarize(report))
+    for w in report["windows"]:
+        oos = w.get("oos") or {}
+        typer.echo(f"  window {w['index']:>2}  {w['status']:>13}  "
+                   f"is_trades={((w.get('is') or {}).get('trades')):<5} "
+                   f"oos_trades={oos.get('trades', 0):<5} "
+                   f"oos_net={oos.get('net_return')} eff={w.get('efficiency')}")
+
+
+@app.command("revalidate")
+def revalidate(bank_id: str, limit: Optional[int] = None,
+               oos_pct: int = 40, no_quick_checks: bool = False) -> None:
+    """Re-run every strategy of a bank on current data."""
+    from .revalidate import revalidate_bank
+    res = revalidate_bank(bank_id, limit=limit, oos_pct=oos_pct,
+                          with_quick_checks=not no_quick_checks)
+    typer.echo(f"bank {bank_id}: {res['passed']}/{res['total']} passed "
+               f"({res['pass_rate'] * 100:.1f}%)")
+    for r in res["results"]:
+        typer.echo(f"  {r.get('strategy_id'):>22}  {r.get('status'):>7}  "
+                   f"{r.get('gate_segment') or '':>4}  {r.get('reason') or ''}")
 
 
 if __name__ == "__main__":

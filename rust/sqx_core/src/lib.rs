@@ -646,7 +646,8 @@ fn build_context(
             }
         }
         let mut idx = lo - 1;
-        if idx < 0 { idx = 0; }
+        // No completed TF bar yet -> -1 (see Python fallback); _atr_m1 yields 0.
+        if idx < 0 { idx = -1; }
         base_prev_tf[i] = idx;
     }
 

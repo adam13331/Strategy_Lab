@@ -21,6 +21,8 @@ then the one module you actually need.
 | `bench/` | Python speedtest, Rust port plan + report, record/parity/bench harness |
 | `rust/sqx-gen/` | the Rust engine (`cargo build --release`) |
 | `docs/PHASE1_PLAN.md` | original design notes |
+| `docs/sqx-parity/` | evidence base for cloning SQX 145 (inventory, settings, plugins, data model, open questions) |
+| `tools/sqx_oracle.py` | drives the installed `sqcli` and diffs its exports against our trades |
 
 ## Backend modules
 
@@ -37,6 +39,7 @@ then the one module you actually need.
 | `stress_runner.py` | 335 | orchestration + banking for the stress pipeline | `StressManager._run` |
 | `api.py` | 508 | FastAPI routes, SSE streams, static SPA serving | endpoint table below |
 | `cli.py` | 122 | Typer commands: `data`, `run`, `stress`, `defaults`, `serve` | top |
+| `metrics.py` | 470 | SQX `Columns/Databanks` port: registry, `round2`, `Segment`/`TradeSet`, `compute`, `legacy` aliases | `compute` bottom half |
 
 ## The generation loop
 

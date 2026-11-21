@@ -59,6 +59,8 @@ def test_catalogue_defaults_match_ranges():
             if p["choices"]:
                 assert p["default"] in p["choices"], (ind["id"], p["name"])
                 continue
+            if p.get("text"):
+                continue
             assert p["min"] <= p["default"] <= p["max"], (ind["id"], p["name"])
 
 

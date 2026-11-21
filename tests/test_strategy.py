@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import random
 
-from sqx.strategy import default_config, describe, sample_strategy, spec_hash
+from sqx import indicators
+from sqx.strategy import (EntryOrders, default_config, describe, sample_strategy,
+                          spec_hash)
 
 
 def test_defaults():
@@ -11,10 +13,8 @@ def test_defaults():
     assert cfg.oos_pct == 40
     assert cfg.risk.sizing == "fixed_lot"
     assert cfg.risk.fixed_lot == 0.10
-    assert cfg.autocorrelation.enabled is True
-    assert cfg.autocorrelation.threshold == 0.95
     assert cfg.target_accepted == 200
-    assert len(cfg.indicators) == 53
+    assert len(cfg.indicators) == len(indicators.INDICATORS)
     assert all(v.enabled for v in cfg.indicators.values())
 
 
@@ -62,41 +62,46 @@ def test_guaranteed_exit_path():
         assert ex["stop_loss"]["mode"] != "none" or ex["take_profit"]["mode"] != "none"
 
 
-def test_default_orders_allow_market_limit_and_stop():
+def test_default_order_type_is_market_only():
     cfg = default_config(["USDJPY"])
-    assert cfg.orders.types == ["market", "limit", "stop"]
-    seen = set()
-    for seed in range(30):
+    assert cfg.orders.types == ["market"]
+    for seed in range(10):
         spec = sample_strategy(random.Random(seed), cfg, "USDJPY")
-        orders = spec["execution"]["orders"]
-        assert 1 <= len(orders) <= cfg.orders.max_orders
-        seen.update(o["type"] for o in orders)
+        assert [o["type"] for o in spec["execution"]["orders"]] == ["market"]
+        assert spec["execution"]["expiry_bars"] == 0
         assert isinstance(describe(spec)["orders"], str)
-    assert seen == {"market", "limit", "stop"}
 
 
-def test_pending_order_sampling_multiple_orders():
+def test_only_one_order_type_can_be_selected():
+    assert EntryOrders().types == ["market"]
+    assert EntryOrders(types=[]).types == ["market"]
+    assert EntryOrders(types=["limit", "stop"]).types == ["limit"]
+    assert EntryOrders(types=["stop", "market"]).types == ["market"]
+
+
+def test_pending_orders_are_all_the_selected_type():
+    for typ in ("limit", "stop"):
+        cfg = default_config(["USDJPY"])
+        cfg.orders.types = [typ]
+        cfg.orders.max_orders = 3
+        cfg.orders.distance_type = "fixed"
+        for seed in range(20):
+            spec = sample_strategy(random.Random(seed), cfg, "USDJPY")
+            orders = spec["execution"]["orders"]
+            assert 1 <= len(orders) <= 3
+            assert all(o["type"] == typ for o in orders)
+            assert len({o["pips"] for o in orders}) == len(orders)
+            assert all(o["pips"] > 0 for o in orders)
+            assert spec["execution"]["expiry_bars"] >= 1
+
+
+def test_market_never_mixes_with_pending_orders():
     cfg = default_config(["USDJPY"])
-    cfg.orders.types = ["limit", "stop"]
+    cfg.orders.types = ["market"]
     cfg.orders.max_orders = 3
-    cfg.orders.distance_type = "fixed"
     for seed in range(20):
         spec = sample_strategy(random.Random(seed), cfg, "USDJPY")
-        orders = spec["execution"]["orders"]
-        assert 1 <= len(orders) <= 3
-        assert all(o["type"] in ("limit", "stop") for o in orders)
-        assert all(o["pips"] > 0 for o in orders)
-        assert spec["execution"]["expiry_bars"] >= 1
-
-
-def test_market_does_not_mix_with_pending_orders():
-    cfg = default_config(["USDJPY"])
-    cfg.orders.types = ["market", "limit", "stop"]
-    cfg.orders.max_orders = 3
-    for seed in range(40):
-        spec = sample_strategy(random.Random(seed), cfg, "USDJPY")
-        types = [o["type"] for o in spec["execution"]["orders"]]
-        assert not ("market" in types and len(types) > 1)
+        assert len({o["type"] for o in spec["execution"]["orders"]}) == 1
 
 
 def test_htf_indicator_timeframes_are_sampled_as_choices():

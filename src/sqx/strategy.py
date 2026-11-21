@@ -7,7 +7,16 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from .indicators import INDICATORS, catalogue, default_indicator_config
+from .indicators import (INDICATORS, catalogue, default_indicator_config,
+    STRATEGY_PROFILES, STRATEGY_TYPE_INDICATORS, INDICATOR_PROFILES,
+    INDICATOR_GROUPS, STRATEGY_TYPES, TREND_FOLLOWING_INDICATORS,
+    MEAN_REVERSION_INDICATORS, BREAKOUT_INDICATORS,
+    ALL_STRATEGY_TYPES, strategy_type_indicators)
+try:
+    from . import mql5_code as _mql5_code
+    _VALIDATED = getattr(_mql5_code, "VALIDATED", set(INDICATORS))
+except Exception:  # noqa: BLE001
+    _VALIDATED = set(INDICATORS)
 
 OPERATORS = ["gt", "lt", "ge", "le", "cross_above", "cross_below"]
 
@@ -40,15 +49,15 @@ class Policy(BaseModel):
 class EntryOrders(BaseModel):
     """How entry signals are turned into fills.
 
-    ``types`` is the pool the generator samples from.  ``market`` fills on the
-    next M1 bar; ``limit`` and ``stop`` become pending orders at a sampled
+    Exactly one entry order type is used per strategy: ``market`` fills on the
+    next M1 bar, ``limit`` and ``stop`` become pending orders at a sampled
     distance from the signal price.  When ``max_orders`` is greater than one,
-    several pending orders are placed together and the first one to trigger
-    wins (the rest are cancelled).
+    several pending orders of that type are placed together and the first one
+    to trigger wins (the rest are cancelled).
     """
 
     types: list[Literal["market", "limit", "stop"]] = Field(
-        default_factory=lambda: ["market", "limit", "stop"])
+        default_factory=lambda: ["market"])
     max_orders: int = 2
     distance_type: Literal["fixed", "atr"] = "atr"
     pips_min: float = 5.0
@@ -67,8 +76,9 @@ class EntryOrders(BaseModel):
     @field_validator("types")
     @classmethod
     def _types(cls, v: list[str]) -> list[str]:
+        """Keep a single order type; legacy multi-type configs keep the first."""
         out = [t for t in ("market", "limit", "stop") if t in set(v)]
-        return out or ["market"]
+        return out[:1] or ["market"]
 
     @field_validator("max_orders")
     @classmethod
@@ -120,14 +130,60 @@ class Gates(BaseModel):
 
 
 class Acceptance(BaseModel):
+    """Which segment gates a strategy, and how its decay is bounded.
+
+    ``is_gates`` applies to the in-sample region.  ``oos_gates`` is kept for
+    projects that opt back into gating on out-of-sample data
+    (``SplitPlan.oos_report_only``), but by default OOS is a report-only
+    holdout: using it for selection is what makes an "out-of-sample" number
+    meaningless.
+    """
+
     is_gates: Gates = Field(default_factory=lambda: Gates(
         min_trades=20, min_sharpe=0.1, max_stagnation_days=1500, min_return_dd=0.2))
     oos_gates: Gates = Field(default_factory=lambda: Gates(
         min_trades=10, min_sharpe=0.05, max_stagnation_days=1700, min_return_dd=0.1))
+    # Decay gates: OOS metric / IS metric.  0 disables the check.
+    min_oos_is_net_return: float = 0.0
+    min_oos_is_sharpe: float = 0.0
+    min_oos_is_return_dd: float = 0.0
+    min_oos_is_profit_factor: float = 0.0
+
+
+class QuickChecks(BaseModel):
+    """Cheap cross-checks applied to a candidate before it is persisted.
+
+    These are the build-time filters StrategyQuant X runs inside the builder:
+    a strategy that only works from one start bar, or that dies when costs
+    double, is dropped before it can occupy a result slot.  They run on
+    candidates that already passed the gates, so the cost stays negligible.
+    """
+
+    enabled: bool = True
+    start_bar: bool = True
+    start_bar_offsets: int = Field(2, ge=1, le=5)
+    start_bar_min_shift_pct: float = Field(10.0, ge=1.0, le=60.0)
+    max_sharpe_drop_pct: float = Field(40.0, ge=0.0, le=100.0)
+    cost_multiplier: float = Field(2.0, ge=1.0, le=10.0)
+    cost_max_sharpe_drop_pct: float = Field(50.0, ge=0.0, le=100.0)
+    skip_trade_pct: float = Field(0.10, ge=0.0, le=0.5)
+    skip_max_net_drop_pct: float = Field(50.0, ge=0.0, le=100.0)
+
+
+class SplitPlan(BaseModel):
+    """In-sample / out-of-sample layout (the no-trade gap is ``purge_days``).
+
+    ``oos_report_only`` keeps OOS out of selection; with it off the OOS gates
+    are enforced in addition to the in-sample gates.
+    """
+
+    purge_days: int = Field(2, ge=0, le=30)
+    oos_report_only: bool = True
+    quick_checks: QuickChecks = Field(default_factory=QuickChecks)
 
 
 class AutoCorrelation(BaseModel):
-    enabled: bool = True
+    enabled: bool = False
     threshold: float = 0.95
     method: Literal["pearson", "spearman"] = "pearson"
 
@@ -144,10 +200,19 @@ class GenerateConfig(BaseModel):
     max_entry_indicators: int = 3
     max_exit_indicators: int = 1
     indicators: dict[str, IndicatorSetting] = Field(default_factory=dict)
+    precision: str = "m1_ohlc"
+    generation_precision: str = "m1_ohlc"
+    fidelity: str = "m1_ohlc"
+    generation_quality: str = "1min_ohlc"
+    quality: str = "1min_ohlc"
+    model: int = 1
+    generation_model: int = 1
+    backtest_quality: int = 1
+    modelling_quality: int = 1
     session: Session = Field(default_factory=Session)
     risk: Risk = Field(default_factory=Risk)
     acceptance: Acceptance = Field(default_factory=Acceptance)
-    autocorrelation: AutoCorrelation = Field(default_factory=AutoCorrelation)
+    split: SplitPlan = Field(default_factory=SplitPlan)
     oos_pct: int = 40
     target_accepted: int = 200
     seed: int = 42
@@ -184,6 +249,9 @@ def sample_params(rng: random.Random, ind_id: str,
     cfg = settings.get(ind_id)
     out: dict[str, float] = {}
     for p in ind.params:
+        if p.text:
+            out[p.name] = p.default
+            continue
         if p.choices:
             out[p.name] = rng.choice(p.choices)
             continue
@@ -219,10 +287,49 @@ def _condition(rng: random.Random, ind_id: str,
     }
 
 
+def _normalize_strategy_type(value: Any) -> str:
+    key = str(value or "").strip().lower().replace(" ", "_").replace("-", "_")
+    if key in ("", "all", "mixed", "any", "default"):
+        return "all"
+    return key
+
+
+def _selected_strategy_types(cfg: GenerateConfig) -> list[str]:
+    out: list[str] = []
+    for attr in ("strategy_type", "strategy_profile", "indicator_profile",
+                 "generation_profile"):
+        v = getattr(cfg, attr, None)
+        key = _normalize_strategy_type(v)
+        if key != "all":
+            out.append(key)
+    # de-duplicate while preserving order
+    seen: set[str] = set()
+    uniq: list[str] = []
+    for k in out:
+        if k not in seen:
+            seen.add(k)
+            uniq.append(k)
+    return uniq
+
+
+def _profile_indicator_ids(cfg: GenerateConfig) -> set[str] | None:
+    types = _selected_strategy_types(cfg)
+    if not types:
+        return None
+    ids: set[str] = set()
+    for t in types:
+        got = strategy_type_indicators(t)
+        if got:
+            ids.update(got)
+    if not ids:
+        return None
+    return ids
+
+
 def _enabled_rule_indicators(cfg: GenerateConfig) -> list[str]:
     ids = []
     for ind_id, setting in cfg.indicators.items():
-        if setting.enabled and ind_id in INDICATORS:
+        if setting.enabled and ind_id in INDICATORS and ind_id in _VALIDATED:
             ids.append(ind_id)
     if not ids:
         raise ValueError("No indicators enabled")
@@ -246,46 +353,42 @@ def _resolve_policy(rng: random.Random, policy: Policy, kind: str) -> dict[str, 
     return {"mode": kind, "type": "atr", "atr_period": period, "atr_mult": mult}
 
 
+def _pending_order(rng: random.Random, policy: EntryOrders, typ: str) -> dict[str, Any]:
+    if policy.distance_type == "fixed":
+        return {"type": typ, "distance_type": "fixed",
+                "pips": _grid(rng, policy.pips_min, policy.pips_max,
+                              policy.pips_step, False)}
+    return {"type": typ, "distance_type": "atr",
+            "atr_period": _grid(rng, policy.atr_period_min,
+                                policy.atr_period_max,
+                                policy.atr_period_step, True),
+            "atr_mult": _grid(rng, policy.atr_mult_min,
+                              policy.atr_mult_max,
+                              policy.atr_mult_step, False)}
+
+
 def _resolve_orders(rng: random.Random, cfg: GenerateConfig) -> dict[str, Any]:
     policy = cfg.orders
-    types = list(policy.types) or ["market"]
-    if types == ["market"]:
+    # One entry order type per strategy: market, limit or stop.
+    typ = (list(policy.types) or ["market"])[0]
+    if typ == "market":
         return {"orders": [{"type": "market"}],
                 "expiry_bars": 0, "oco": True}
 
-    max_n = min(3, policy.max_orders, len(types))
-    n = rng.randint(1, max_n)
-    chosen = rng.sample(types, n)
-    if "market" in chosen and len(chosen) > 1:
-        # A market fill always wins immediately, so pairing it with pending
-        # orders would be pointless.  Fall back to the pending types.
-        chosen = [t for t in chosen if t != "market"] or ["market"]
-
+    count = rng.randint(1, min(3, policy.max_orders))
     orders: list[dict[str, Any]] = []
-    for typ in chosen:
-        if typ == "market":
-            orders.append({"type": "market"})
+    seen: set[tuple[Any, ...]] = set()
+    for _ in range(count):
+        order = _pending_order(rng, policy, typ)
+        key = (order.get("pips"), order.get("atr_period"), order.get("atr_mult"))
+        if key in seen:
             continue
-        if policy.distance_type == "fixed":
-            orders.append({
-                "type": typ, "distance_type": "fixed",
-                "pips": _grid(rng, policy.pips_min, policy.pips_max,
-                              policy.pips_step, False),
-            })
-        else:
-            orders.append({
-                "type": typ, "distance_type": "atr",
-                "atr_period": _grid(rng, policy.atr_period_min,
-                                    policy.atr_period_max,
-                                    policy.atr_period_step, True),
-                "atr_mult": _grid(rng, policy.atr_mult_min,
-                                  policy.atr_mult_max,
-                                  policy.atr_mult_step, False),
-            })
+        seen.add(key)
+        orders.append(order)
+    if not orders:
+        orders.append(_pending_order(rng, policy, typ))
     expiry = _grid(rng, policy.expiry_bars_min, policy.expiry_bars_max,
                    policy.expiry_bars_step, True)
-    if all(o["type"] == "market" for o in orders):
-        expiry = 0
     return {"orders": orders, "expiry_bars": int(expiry), "oco": True}
 
 
@@ -370,7 +473,8 @@ def sample_strategy(rng: random.Random, cfg: GenerateConfig,
         },
         "session": cfg.session.model_dump(),
         "risk": cfg.risk.model_dump(),
-        "meta": {"seed_source": "run", "generator": "1.0.0"},
+        "meta": {"seed_source": "run", "generator": "1.0.0",
+                "precision": cfg.precision if hasattr(cfg, "precision") else "m1_ohlc"},
     }
     return spec
 
@@ -443,3 +547,15 @@ def describe(spec: dict[str, Any]) -> dict[str, Any]:
         "opposite_signal": e["opposite_signal"],
         "max_bars": e["max_bars_in_trade"],
     }
+
+
+# Re-export indicator strategy-type groupings under a few common names.
+STRATEGY_PROFILES = STRATEGY_PROFILES
+STRATEGY_TYPE_INDICATORS = STRATEGY_TYPE_INDICATORS
+INDICATOR_PROFILES = INDICATOR_PROFILES
+INDICATOR_GROUPS = INDICATOR_GROUPS
+STRATEGY_TYPES = STRATEGY_TYPES
+TREND_FOLLOWING_INDICATORS = TREND_FOLLOWING_INDICATORS
+MEAN_REVERSION_INDICATORS = MEAN_REVERSION_INDICATORS
+BREAKOUT_INDICATORS = BREAKOUT_INDICATORS
+ALL_STRATEGY_TYPES = ALL_STRATEGY_TYPES

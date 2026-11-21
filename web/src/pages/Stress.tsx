@@ -7,10 +7,17 @@ import type {
 
 const head = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 0 });
 
-const STAGE_KEYS = [
+const BASE_STAGE_KEYS = [
   "parameter_sensitivity", "price_cost_sensitivity", "trade_shuffling",
   "monte_carlo", "cross_market_validation",
 ] as const;
+
+const OPTIONAL_STAGE_KEYS = [
+  "trade_skipping", "block_randomization", "execution_degradation",
+  "starting_bar", "spread_slippage",
+] as const;
+
+const STAGE_KEYS = [...BASE_STAGE_KEYS, ...OPTIONAL_STAGE_KEYS];
 
 const STAGE_SHORT: Record<string, string> = {
   parameter_sensitivity: "Params",
@@ -18,6 +25,11 @@ const STAGE_SHORT: Record<string, string> = {
   trade_shuffling: "Sequence",
   monte_carlo: "Monte Carlo",
   cross_market_validation: "Cross-market",
+  trade_skipping: "Skip trades",
+  block_randomization: "Blocks",
+  execution_degradation: "Degrade",
+  starting_bar: "Start bar",
+  spread_slippage: "Spread/slip",
 };
 
 function stageTone(status?: string): "good" | "bad" | "warn" | "neutral" | "accent" {
@@ -28,8 +40,8 @@ function stageTone(status?: string): "good" | "bad" | "warn" | "neutral" | "acce
   return "neutral";
 }
 
-export function StressPage({ runs, goBanks }: {
-  runs: RunInfo[]; goBanks: (bankId?: string) => void;
+export function StressPanel({ runs, goBanks }: {
+  runs: RunInfo[]; goBanks?: (bankId?: string) => void;
 }) {
   const withAccepted = runs.filter((r) => (r.stats?.accepted ?? 0) > 0);
   const initialSource = (withAccepted.find((r) => r.status === "completed")
@@ -89,6 +101,11 @@ export function StressPage({ runs, goBanks }: {
     + (config.shuffle.enabled ? config.shuffle.rounds : 0)
     + (config.monte_carlo.enabled ? config.monte_carlo.rounds : 0)
     + (config.cross_market.enabled ? altCount : 0)
+    + (config.skip_trades?.enabled ? config.skip_trades.rounds : 0)
+    + (config.block_randomize?.enabled ? config.block_randomize.rounds : 0)
+    + (config.degrade_execution?.enabled ? config.degrade_execution.rounds : 0)
+    + (config.start_bar?.enabled ? config.start_bar.rounds : 0)
+    + (config.spread_slippage?.enabled ? config.spread_slippage.rounds : 0)
   ) : 0;
   const totalTests = strategies * perStrategy;
 
@@ -105,7 +122,7 @@ export function StressPage({ runs, goBanks }: {
     setStarting(true); setError(null);
     try {
       const r = await api.post<{ stress_id: string }>("/api/stress",
-        { config, name: config.bank_name || undefined });
+        { config, name: config.bank_name || undefined, clear_banks: true });
       setStressId(r.stress_id);
       await refreshList();
     } catch (e) { setError(String(e)); }
@@ -124,17 +141,12 @@ export function StressPage({ runs, goBanks }: {
   const progress = total ? Math.min(100, (done / total) * 100) : 0;
 
   return (
-    <div className="page">
-      <header className="page-head">
-        <div>
-          <h1>Stress test</h1>
-          <p>Sequential five-stage robustness validation. A strategy must clear every stage before the next one runs.</p>
+    <>
+      {live && (
+        <div className="head-actions" style={{ justifyContent: "flex-end", marginBottom: 12 }}>
+          <button className="btn danger" onClick={stop}>Stop</button>
         </div>
-        <div className="head-actions">
-          <button className="btn" onClick={() => goBanks(current?.bank_id || undefined)}>Strategy banks</button>
-          {live && <button className="btn danger" onClick={stop}>Stop</button>}
-        </div>
-      </header>
+      )}
       <ErrorBox error={error} />
 
       {!config ? (
@@ -301,6 +313,43 @@ export function StressPage({ runs, goBanks }: {
             </article>
           </div>
 
+          <div className="recap">
+            <div className="section-head" style={{ marginBottom: 12 }}>
+              <div><h2>Retest and manipulation</h2>
+                <p className="muted">Off by default. Each is the StrategyQuant cross-check of the same name.</p></div>
+            </div>
+            <div className="form-grid">
+              {([
+                ["skip_trades", "Skip trades", ["rounds", "skip_pct", "min_profitable_pct"]],
+                ["block_randomize", "Block randomization", ["rounds", "block_size", "p95_max_dd_multiple"]],
+                ["degrade_execution", "Degrade execution", ["rounds", "degrade_min_pct", "degrade_max_pct"]],
+                ["start_bar", "Random start bar", ["rounds", "max_sharpe_drop_pct", "min_profitable_pct"]],
+                ["spread_slippage", "Spread and slippage", ["rounds", "spread_multiplier_max", "slippage_multiplier_max"]],
+              ] as const).map(([key, label, fields]) => {
+                const stage = (config as any)[key];
+                if (!stage) return null;
+                return (
+                  <article className="section inner" key={key}>
+                    <div className="section-head">
+                      <div><h2>{label}</h2></div>
+                      <Toggle value={stage.enabled}
+                        onChange={(v) => patchStage(key as keyof StressConfig, "enabled", v)} />
+                    </div>
+                    <div className="form-grid">
+                      {fields.map((f) => (
+                        <label className="field" key={f}>
+                          <span className="field-label">{f.replace(/_/g, " ")}</span>
+                          <Num value={stage[f] ?? 0}
+                            onChange={(v) => patchStage(key as keyof StressConfig, f, v)} />
+                        </label>
+                      ))}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="callout" style={{ marginTop: 20 }}>
             <strong>{head(totalTests)}</strong> scenarios up front
             <span className="muted"> · {perStrategy} per strategy × {strategies} strategies.
@@ -381,8 +430,10 @@ export function StressPage({ runs, goBanks }: {
           {current.bank_id && (
             <div className="callout" style={{ marginBottom: 18 }}>
               Survivors were written to bank <span className="mono">{current.bank_id}</span>
-              <button className="btn small" style={{ marginLeft: 12 }}
-                onClick={() => goBanks(current.bank_id || undefined)}>Open bank</button>
+              {goBanks && (
+                <button className="btn small" style={{ marginLeft: 12 }}
+                  onClick={() => goBanks(current.bank_id || undefined)}>Open bank</button>
+              )}
             </div>
           )}
 
@@ -391,31 +442,33 @@ export function StressPage({ runs, goBanks }: {
             <table className="table">
               <thead><tr>
                 <th>Strategy</th><th>Verdict</th><th>Checks</th>
-                {STAGE_KEYS.map((k) => <th key={k}>{STAGE_SHORT[k]}</th>)}
+                {STAGE_KEYS.filter((k) => (current.results || []).some((r) => r.stages?.[k]))
+                  .map((k) => <th key={k}>{STAGE_SHORT[k]}</th>)}
               </tr></thead>
               <tbody>
-                {(current.results || []).slice(0, 30).map((r: StressResult) => (
+                {(current.results || []).map((r: StressResult) => (
                   <tr key={r.strategy_id}>
                     <td className="mono">{r.strategy_id}</td>
                     <td><Badge tone={r.survival ? "good" : "bad"}>
                       {r.survival ? "survived" : "failed"}</Badge></td>
                     <td className="mono">{pct(r.pass_rate * 100, 0)}</td>
-                    {STAGE_KEYS.map((k) => {
-                      const s: StressStageResult | undefined = r.stages?.[k];
-                      return <td key={k}>{s ? (
-                        <Badge tone={stageTone(s.status)}>{s.status.replace("_", " ")}</Badge>
-                      ) : <span className="muted">—</span>}</td>;
-                    })}
-                  </tr>
-                ))}
-                {!(current.results || []).length && (
-                  <tr><td colSpan={8} className="muted">Waiting for the first verdict…</td></tr>
-                )}
+                                        {STAGE_KEYS.filter((k) => (current.results || []).some((r) => r.stages?.[k]))
+                      .map((k) => {
+                        const s: StressStageResult | undefined = r.stages?.[k];
+                        return <td key={k}>{s ? (
+                          <Badge tone={stageTone(s.status)}>{s.status.replace("_", " ")}</Badge>
+                        ) : <span className="muted">—</span>}</td>;
+                      })}
+                </tr>
+              ))}
+              {!(current.results || []).length && (
+                <tr><td colSpan={12} className="muted">Waiting for the first verdict…</td></tr>
+              )}
               </tbody>
             </table>
           </Section>
         </>
       )}
-    </div>
+    </>
   );
 }

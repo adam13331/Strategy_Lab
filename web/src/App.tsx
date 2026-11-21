@@ -1,31 +1,41 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
-import { ErrorBox } from "./components";
+import { ErrorBox, Icon } from "./components";
 import type { Config, IndicatorDef, RunInfo, SymbolInfo } from "./types";
 import { Overview } from "./pages/Overview";
 import { DataPage } from "./pages/Data";
-import { IndicatorsPage } from "./pages/Indicators";
-import { GeneratorPage } from "./pages/Generator";
-import { AcceptancePage } from "./pages/Acceptance";
-import { RunPage } from "./pages/Run";
-import { ResultsPage } from "./pages/Results";
-import { StressPage } from "./pages/Stress";
-import { MT5BacktesterPage } from "./pages/MT5Backtester";
+import { GeneratePage } from "./pages/Generate";
+import { RunsPage } from "./pages/Runs";
+import { ValidatePage } from "./pages/Validate";
 import { PortfolioPage } from "./pages/Portfolio";
 import { BanksPage } from "./pages/Banks";
+import { MT5BacktesterPage } from "./pages/MT5Backtester";
 import { SettingsPage } from "./pages/Settings";
 
-type Page = "overview" | "data" | "indicators" | "generator" | "acceptance" | "run" | "results" | "stress" | "mt5" | "portfolio" | "banks" | "settings";
+type Page =
+  | "overview" | "data" | "generate" | "runs" | "validate"
+  | "portfolio" | "library" | "mt5" | "settings";
 
-const NAV: { id: Page; label: string; icon: string }[] = [
-  { id: "overview", label: "Overview", icon: "◈" },
-  { id: "data", label: "Data", icon: "▤" },
-  { id: "generator", label: "Generation", icon: "⌁" },
-  { id: "stress", label: "Stress test", icon: "⌾" },
-  { id: "mt5", label: "MT5 Backtester", icon: " “" },
-  { id: "portfolio", label: "Portfolio Composer", icon: "▦" },
-  { id: "banks", label: "Strategy Banks", icon: "▣" },
-  { id: "settings", label: "Settings", icon: "⚙" },
+const NAV: { label: string; items: { id: Page; label: string; icon: "overview" | "data" | "generate" | "runs" | "validate" | "portfolio" | "library" | "terminal" | "settings" }[] }[] = [
+  { label: "Work", items: [
+    { id: "overview", label: "Overview", icon: "overview" },
+    { id: "data", label: "Data", icon: "data" },
+  ] },
+  { label: "Build", items: [
+    { id: "generate", label: "Generate", icon: "generate" },
+    { id: "runs", label: "Runs", icon: "runs" },
+  ] },
+  { label: "Prove", items: [
+    { id: "validate", label: "Validate", icon: "validate" },
+  ] },
+  { label: "Ship", items: [
+    { id: "portfolio", label: "Portfolio", icon: "portfolio" },
+    { id: "library", label: "Library", icon: "library" },
+    { id: "mt5", label: "MT5", icon: "terminal" },
+  ] },
+  { label: "System", items: [
+    { id: "settings", label: "Settings", icon: "settings" },
+  ] },
 ];
 
 export default function App() {
@@ -78,14 +88,20 @@ export default function App() {
       const d = await api.get<any>(`/api/strategies/${id}`);
       setRunId(d.run_id);
       setSelectedId(id);
-      setPage("results");
+      setPage("runs");
     } catch (e) { setError(String(e)); }
+  }
+
+  function openRun(id: string) {
+    setRunId(id);
+    setSelectedId(undefined);
+    setPage("runs");
   }
 
   function startRun(id: string) {
     setRunId(id);
     setSelectedId(undefined);
-    setPage("run");
+    setPage("runs");
     refreshRuns();
   }
 
@@ -102,27 +118,40 @@ export default function App() {
   }
   if (!config) return null;
 
+  const liveRun = runs.find((r) => ["running", "queued", "stopping"].includes(r.status));
+
   return (
     <div className="app">
       <aside className="sidebar">
-        <div className="brand" onClick={() => setPage("overview")}>
-          <div className="brand-mark">SQX</div>
-          <div>
+        <button className="brand" onClick={() => setPage("overview")}>
+          <span className="brand-mark">SQX</span>
+          <span>
             <strong>Strategy Lab</strong>
-            <span>phase 1 · local</span>
+            <span>local workbench</span>
+          </span>
+        </button>
+        {NAV.map((group) => (
+          <div className="nav-group" key={group.label}>
+            <span className="nav-label">{group.label}</span>
+            <nav>
+              {group.items.map((n) => (
+                <button key={n.id} className={page === n.id ? "active" : ""}
+                  aria-current={page === n.id ? "page" : undefined}
+                  onClick={() => setPage(n.id)}>
+                  <span className="nav-icon"><Icon name={n.icon as any} /></span>
+                  {n.label}
+                  {n.id === "runs" && runs.length > 0 && <span className="nav-count">{runs.length}</span>}
+                </button>
+              ))}
+            </nav>
           </div>
-        </div>
-        <nav>
-          {NAV.map((n) => (
-            <button key={n.id} className={page === n.id ? "active" : ""}
-              onClick={() => setPage(n.id)}>
-              <span className="nav-icon">{n.icon}</span>{n.label}
-            </button>
-          ))}
-        </nav>
+        ))}
         <div className="sidebar-foot">
-          <div className="dot-row"><span className="live-dot" /> engine connected</div>
-          <div className="muted">{symbols.length} instruments</div>
+          <div className="dot-row">
+            <span className={`live-dot ${liveRun ? "busy" : ""}`} />
+            {liveRun ? `run ${liveRun.run_id} live` : "engine connected"}
+          </div>
+          <div>{symbols.length} instrument{symbols.length === 1 ? "" : "s"} · {runs.length} run{runs.length === 1 ? "" : "s"}</div>
         </div>
       </aside>
 
@@ -130,34 +159,31 @@ export default function App() {
         {error && <div className="global-error"><ErrorBox error={error} /></div>}
 
         {page === "overview" && (
-          <Overview symbols={symbols} runs={runs} go={go} openRun={(id) => { setRunId(id); setPage("run"); }} />
+          <Overview symbols={symbols} runs={runs} go={go} openRun={openRun} />
         )}
-        {page === "data" && <DataPage symbols={symbols} refresh={async () => { await refreshSymbols(); }} />}
-        {page === "indicators" && (
-          <IndicatorsPage config={config} setConfig={setConfig} catalogue={catalogue} />
+        {page === "data" && (
+          <DataPage symbols={symbols} refresh={async () => { await refreshSymbols(); }} />
         )}
-        {page === "generator" && (
-          <GeneratorPage config={config} setConfig={setConfig} catalogue={catalogue}
+        {page === "generate" && (
+          <GeneratePage config={config} setConfig={setConfig} catalogue={catalogue}
             symbols={symbols} refresh={async () => { await refreshSymbols(); }}
             onStarted={startRun} go={go} />
         )}
-        {page === "acceptance" && <AcceptancePage config={config} setConfig={setConfig} go={go} />}
-        {page === "run" && (
-          <RunPage runId={runId} setRunId={(id) => { setRunId(id); setSelectedId(undefined); }}
-            runs={runs} refreshRuns={refreshRuns}
-            goResults={() => { setSelectedId(undefined); setPage("results"); }}
-            openStrategy={openStrategy} />
+        {page === "runs" && (
+          <RunsPage runs={runs} runId={runId} setRunId={(id) => { setRunId(id); setSelectedId(undefined); }}
+            selectedId={selectedId} setSelectedId={setSelectedId}
+            refreshRuns={refreshRuns} openStrategy={openStrategy} goGenerate={() => setPage("generate")} />
         )}
-        {page === "results" && (
-          <ResultsPage runs={runs} runId={runId} setRunId={setRunId}
-            selectedId={selectedId} setSelectedId={setSelectedId} />
+        {page === "validate" && (
+          <ValidatePage runs={runs}
+            goBanks={(id) => { setBankId(id); setPage("library"); }} />
         )}
-        {page === "stress" && (
-          <StressPage runs={runs} goBanks={(id) => { setBankId(id); setPage("banks"); }} />
+        {page === "portfolio" && <PortfolioPage />}
+        {page === "library" && (
+          <BanksPage key={bankId} initialBankId={bankId}
+            openRun={(id) => { setBankId(undefined); openRun(id); }} />
         )}
         {page === "mt5" && <MT5BacktesterPage />}
-        {page === "portfolio" && <PortfolioPage />}
-        {page === "banks" && <BanksPage key={bankId} initialBankId={bankId} />}
         {page === "settings" && <SettingsPage key="settings" />}
       </main>
     </div>

@@ -46,7 +46,7 @@ type CompareRow = {
 };
 type Compare = {
   ready: boolean; message?: string | null; report: string;
-  baseline: "is" | "oos";
+  baseline: "is" | "oos" | "window";
   rows: CompareRow[]; similar_count: number; compared: number; threshold: number;
   mt5: Record<string, number | null>;
 };
@@ -94,6 +94,7 @@ export function MT5BacktesterPage() {
   const [model, setModel] = useState(0);
 
   const [building, setBuilding] = useState(false);
+  const [buildingPortfolio, setBuildingPortfolio] = useState(false);
   const [results, setResults] = useState<BuildResult[]>([]);
   const [running, setRunning] = useState<string | null>(null);
   const [tester, setTester] = useState<TesterResult | null>(null);
@@ -213,6 +214,7 @@ export function MT5BacktesterPage() {
     try {
       const r = await api.post<Compare>("/api/mt5/compare", {
         path: folder, bank_id: bankId, strategy_id: tester.strategy_id,
+        from_date: tester.from, to_date: tester.to,
       });
       setComparison(r);
       if (!r.ready && r.message) setNote(r.message);

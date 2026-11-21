@@ -30,12 +30,14 @@ class Param:
     step: float = 1
     integer: bool = True
     choices: list[str] | None = None
+    text: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         return {
             "name": self.name, "label": self.label, "default": self.default,
             "min": self.min, "max": self.max, "step": self.step,
             "integer": self.integer, "choices": self.choices or [],
+            "text": self.text,
         }
 
 
@@ -45,10 +47,13 @@ class Output:
     label: str
     kind: str  # level | price | bool
     levels: list[float] = field(default_factory=list)
+    # MT5 buffer index when it differs from the position in ``outputs``
+    # (e.g. an indicator whose data buffers are 0,1,2,4).
+    buffer: int | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {"key": self.key, "label": self.label, "kind": self.kind,
-                "levels": self.levels}
+                "levels": self.levels, "buffer": self.buffer}
 
 
 @dataclass
@@ -73,12 +78,12 @@ class Indicator:
 
 
 def P(name, label, default, lo, hi, step=1, integer=True,
-      choices=None) -> Param:
-    return Param(name, label, default, lo, hi, step, integer, choices)
+      choices=None, text=False) -> Param:
+    return Param(name, label, default, lo, hi, step, integer, choices, text)
 
 
-def O(key, label, kind, levels=None) -> Output:
-    return Output(key, label, kind, levels or [])
+def O(key, label, kind, levels=None, buffer=None) -> Output:
+    return Output(key, label, kind, levels or [], buffer)
 
 
 def _f(df: pd.DataFrame, col: str) -> pd.Series:
@@ -452,14 +457,6 @@ def _obv(df, period=20, **_):
     return {"obv_slope": _arr(slope)}
 
 
-def _ad(df, period=20, **_):
-    h, l, c, v = _f(df, "high"), _f(df, "low"), _f(df, "close"), _f(df, "volume")
-    hl = (h - l).replace(0, np.nan)
-    ad = (((c - l) - (h - c)) / hl * v).cumsum()
-    slope = (ad - ad.shift(period)) / v.rolling(period).sum().replace(0, np.nan)
-    return {"ad_slope": _arr(slope)}
-
-
 def _cmf(df, period=20, **_):
     h, l, c, v = _f(df, "high"), _f(df, "low"), _f(df, "close"), _f(df, "volume")
     mfv = (((c - l) - (h - c)) / (h - l).replace(0, np.nan)) * v
@@ -830,9 +827,6 @@ add(Indicator("histvol", "Historical Vol", "Volatility", "Annualized close-to-cl
 add(Indicator("obv", "OBV", "Volume", "On-balance volume slope.",
               [P("period", "Period", 20, 5, 60, 1)],
               [O("obv_slope", "OBV slope", "level", [-0.1, 0, 0.1])], 100, True), _obv)
-add(Indicator("ad", "A/D Line", "Volume", "Accumulation/distribution slope.",
-              [P("period", "Period", 20, 5, 60, 1)],
-              [O("ad_slope", "A/D slope", "level", [-0.1, 0, 0.1])], 100, True), _ad)
 add(Indicator("cmf", "Chaikin MF", "Volume", "Chaikin money flow.",
               [P("period", "Period", 20, 5, 60, 1)],
               [O("cmf", "CMF", "level", [-0.1, 0, 0.1])], 100, True), _cmf)
@@ -898,6 +892,84 @@ add(Indicator("iMonthlyLow", "Monthly Low", "Price Action",
               [O("value", "Monthly low", "price")], 60), _i_monthly_low)
 
 
+
+# ------------------------------------- StrategyQuant MT5 custom indicators
+# Ports of the Sq*.mq5 files shipped with StrategyQuant (exact MQL5 loops).
+# Ids are the MQL5 file names so exported EAs can attach them with iCustom.
+from .mt5_indicators import register as _register_mt5  # noqa: E402
+
+_register_mt5(add, Indicator, P, O)
+
+
+# ---------------------------------------------------------------- strategy types
+# Groupings of indicators by the style of strategy they naturally support.
+# Used by the generator when a strategy type / profile is selected: only the
+# indicators in the chosen group are eligible for sampling.  "all" keeps every
+# indicator enabled (the historical default).
+_TREND_FOLLOWING = [
+    "sma", "ema", "wma", "hma", "dema", "tema", "kama", "vwma", "macd", "adx",
+    "aroon", "supertrend", "psar", "ichimoku", "alligator", "vortex", "tsi",
+    "trix", "momentum", "roc", "obv", "force", "iHigh", "iLow",
+    "SqADX", "SqAroon", "SqLinReg", "SqParabolicSAR",
+    "SqSuperTrend", "SqGannHiLo", "SqVortex", "SqEfficiencyRatio", "SqAnchoredVWAP",
+]
+_MEAN_REVERSION = [
+    "rsi", "stochastic", "stochrsi", "cci", "williams_r", "mfi", "ultimate",
+    "awesome", "fisher", "demarker", "tsi", "trix", "macd", "bbands", "keltner",
+    "atr", "stddev", "histvol", "patterns", "body", "gap", "range", "roc",
+    "momentum", "volume",
+    "SqStochastic", "SqCCI", "SqROC", "SqBullsPower",
+    "SqBearsPower", "SqBBWidthRatio", "SqKeltnerChannel", "SqMTKeltnerChannel",
+    "SqATR", "SqPivots", "SqFibo",
+]
+_BREAKOUT = [
+    "breakout", "donchian", "higher", "range", "gap", "body", "volume", "atr",
+    "stddev", "histvol", "bbands", "keltner", "iHigh", "iLow", "iDailyHigh",
+    "iDailyLow", "iMonthlyHigh", "iMonthlyLow", "obv", "force", "volume",
+    "SqSuperTrend", "SqGannHiLo", "SqATR", "SqTrueRange", "SqBBWidthRatio",
+    "SqKeltnerChannel", "SqMTKeltnerChannel", "SqAvgVolume", "SqVWAP",
+    "SqParabolicSAR", "SqPivots", "SqSessionOHLC",
+    "SqHighestInRange", "SqLowestInRange", "SqAnchoredVWAP", "SqVolumeProfile",
+    "SqVolumeProfileCustomHours", "SqVolumeProfileMultiSession", "SqTPOProfile",
+]
+
+STRATEGY_PROFILES: dict[str, list[str]] = {
+    "trend_following": sorted(set(_TREND_FOLLOWING)),
+    "mean_reversion": sorted(set(_MEAN_REVERSION)),
+    "breakout": sorted(set(_BREAKOUT)),
+}
+STRATEGY_TYPE_INDICATORS = STRATEGY_PROFILES
+INDICATOR_PROFILES = STRATEGY_PROFILES
+INDICATOR_GROUPS = STRATEGY_PROFILES
+STRATEGY_TYPES = STRATEGY_PROFILES
+
+TREND_FOLLOWING_INDICATORS = STRATEGY_PROFILES["trend_following"]
+MEAN_REVERSION_INDICATORS = STRATEGY_PROFILES["mean_reversion"]
+BREAKOUT_INDICATORS = STRATEGY_PROFILES["breakout"]
+
+ALL_STRATEGY_TYPES = ["all", "trend_following", "mean_reversion", "breakout"]
+
+_STRATEGY_TYPE_ALIASES = {
+    "trend": "trend_following",
+    "trending": "trend_following",
+    "trendfollowing": "trend_following",
+    "meanreversion": "mean_reversion",
+    "meanrev": "mean_reversion",
+    "mean_revert": "mean_reversion",
+    "reversion": "mean_reversion",
+    "mr": "mean_reversion",
+    "break": "breakout",
+    "bo": "breakout",
+}
+
+def strategy_type_indicators(name: str) -> list[str]:
+    key = str(name or "").strip().lower().replace(" ", "_").replace("-", "_")
+    key = _STRATEGY_TYPE_ALIASES.get(key, key)
+    if key in ("all", "mixed", "any", ""):
+        return list(INDICATORS.keys())
+    return list(STRATEGY_PROFILES.get(key, []))
+
+
 def default_indicator_config() -> dict[str, Any]:
     """All indicators enabled with their catalogue min/max as the sample range."""
     out: dict[str, Any] = {}
@@ -924,7 +996,9 @@ def compute(indicator_id: str, df: pd.DataFrame, params: dict[str, Any],
     clean = {}
     for p in ind.params:
         v = params.get(p.name, p.default)
-        if p.choices:
+        if p.text:
+            clean[p.name] = str(v)
+        elif p.choices:
             value = str(v) if v is not None else str(p.default)
             if value not in p.choices:
                 # Accept a numeric index for compact/legacy configs.
