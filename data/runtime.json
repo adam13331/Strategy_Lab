@@ -1,6 +1,6 @@
 {
-  "max_ram_mb": 0,
-  "performance": "balanced",
+  "max_ram_mb": 5873,
+  "performance": "high_throughput",
   "workers": 0,
   "clear_cache_after_run": true
 }

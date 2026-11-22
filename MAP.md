@@ -29,17 +29,18 @@ then the one module you actually need.
 | File | Lines | Owns | Start reading at |
 | --- | ---: | --- | --- |
 | `settings.py` | 64 | paths, `TIMEFRAMES`, `TF_SECONDS`, `TF_PANDAS` (resample rules) | top |
-| `store.py` | 518 | DuckDB schema and every read/write; `store` singleton | `_SCHEMA`, `class Store` |
-| `data.py` | 243 | CSV import (DuckDB `read_csv`), quality report, resampling to parquet | `import_csv`, `resample` |
-| `indicators.py` | 940 | `Param`/`Output`/`Indicator` types, 53 implementations, catalogue | `INDICATORS` (681), `compute` (919), `catalogue` (915) |
-| `strategy.py` | 443 | `GenerateConfig` (pydantic), sampler, `spec_hash`, rule text | `sample_strategy` (304), `_condition`, `_resolve_policy` |
-| `engine.py` | 808 | `load_context`, signal building, numba `_simulate`, metrics, gates | `load_context` (55), `_simulate` (213), `run_backtest` (667) |
-| `runner.py` | 356 | generation loop, thread pool, funnel, de-dupe, persistence | `RunManager._run` |
-| `stress.py` | 918 | five-stage sequential pipeline (params, price/cost, shuffle, MC, cross-market) | `run_pipeline` (753) |
-| `stress_runner.py` | 335 | orchestration + banking for the stress pipeline | `StressManager._run` |
-| `api.py` | 508 | FastAPI routes, SSE streams, static SPA serving | endpoint table below |
-| `cli.py` | 122 | Typer commands: `data`, `run`, `stress`, `defaults`, `serve` | top |
-| `metrics.py` | 470 | SQX `Columns/Databanks` port: registry, `round2`, `Segment`/`TradeSet`, `compute`, `legacy` aliases | `compute` bottom half |
+| `store.py` | 712 | DuckDB schema and every read/write; `store` singleton. Writes take `_lock`; reads use `_read()` (per-thread cursor) and return plain dicts | `_SCHEMA`, `class Store`, `_rows` |
+| `data.py` | 242 | CSV import (DuckDB `read_csv`), quality report, resampling to parquet | `import_csv`, `resample` |
+| `indicators.py` | 185 | `Param`/`Output`/`Indicator` types, 53 implementations, catalogue | `INDICATORS` (681), `compute` (919), `catalogue` (915) |
+| `strategy.py` | 521 | `GenerateConfig` (pydantic), sampler, `spec_hash`, rule text | `sample_strategy` (304), `_condition`, `_resolve_policy` |
+| `engine.py` | 1028 | `load_context`, signal building, numba `_simulate`, metrics, gates | `load_context` (55), `_simulate` (213), `run_backtest` (667) |
+| `runner.py` | 550 | generation loop, thread pool, funnel, de-dupe, persistence | `RunManager._run` |
+| `stress.py` | 1289 | five-stage sequential pipeline (params, price/cost, shuffle, MC, cross-market) | `run_pipeline` (753) |
+| `stress_runner.py` | 664 | orchestration + banking for the stress pipeline | `StressManager._run` |
+| `schemas.py` | 102 | pydantic request models for the HTTP API (no FastAPI import) | top |
+| `api.py` | 833 | FastAPI routes, SSE stream (stress), static SPA serving | endpoint table below |
+| `cli.py` | 190 | Typer commands: `data`, `run`, `stress`, `defaults`, `serve` | top |
+| `metrics.py` | 711 | SQX `Columns/Databanks` port: registry, `round2`, `Segment`/`TradeSet`, `compute`, `legacy` aliases | `compute` bottom half |
 
 ## The generation loop
 

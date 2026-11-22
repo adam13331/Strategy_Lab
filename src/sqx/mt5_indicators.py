@@ -22,6 +22,8 @@ from typing import Any, Callable
 import numpy as np
 import pandas as pd
 
+from . import sq_kernels as _k
+
 Array = np.ndarray
 
 
@@ -73,51 +75,11 @@ def _nan(n: int) -> Array:
 
 def _ema_series(values: Array, period: int) -> Array:
     """MQL5 ExponentialMA seeded with the first value (no warm-up window)."""
-    n = len(values)
-    out = np.empty(n, dtype=np.float64)
-    if n == 0:
-        return out
-    alpha = 2.0 / (period + 1.0)
-    out[0] = values[0]
-    for i in range(1, n):
-        out[i] = out[i - 1] + alpha * (values[i] - out[i - 1])
-    return out
+    return _k.ema_seed(np.ascontiguousarray(values, dtype=np.float64), int(period))
 
 
 def _sma_series(values: Array, period: int) -> Array:
-    n = len(values)
-    out = _nan(n)
-    if period <= 0:
-        return out
-    for i in range(period - 1, n):
-        window = values[i - period + 1:i + 1]
-        if np.isnan(window).any():
-            continue
-        out[i] = float(window.mean())
-    return out
-
-
-def _sma_at(values: Array, i: int, period: int) -> float:
-    """MovingAverages.mqh SimpleMA: 0 until ``period`` values exist."""
-    if period <= 0 or i < period - 1:
-        return 0.0
-    return float(values[i - period + 1:i + 1].mean())
-
-
-def _smma_at(values: Array, i: int, period: int, prev: float) -> float:
-    return (prev * (period - 1) + values[i]) / period
-
-
-def _lwma_at(values: Array, i: int, period: int) -> float:
-    if period <= 0 or i < period - 1:
-        return 0.0
-    window = values[i - period + 1:i + 1]
-    weights = np.arange(1, period + 1, dtype=np.float64)
-    return float(np.dot(window, weights) / weights.sum())
-
-
-def _ema_at(values: Array, i: int, period: int, prev: float) -> float:
-    return prev + 2.0 / (period + 1.0) * (values[i] - prev)
+    return _k.sma_full(np.ascontiguousarray(values, dtype=np.float64), int(period))
 
 
 def _shift_causal(values: Array, shift: int) -> Array:
@@ -132,192 +94,45 @@ def _shift_causal(values: Array, shift: int) -> Array:
 
 def _atr_sqx(df: pd.DataFrame, period: int) -> Array:
     """SqATR: progressive mean while i < period, then Wilder smoothing."""
-    h, l, c = _high(df), _low(df), _close(df)
-    n = len(df)
-    out = _nan(n)
-    if n == 0:
-        return out
-    out[0] = h[0] - l[0]
-    for i in range(1, n):
-        tr = max(abs(l[i] - c[i - 1]), h[i] - l[i], abs(h[i] - c[i - 1]))
-        prev = out[i - 1] if np.isfinite(out[i - 1]) else 0.0
-        denom = min(i + 1, period)
-        out[i] = (((denom - 1) * prev) + tr) / denom
-    return out
+    return _k.atr_sqx(_high(df), _low(df), _close(df), int(period))
 
 
 def _atr_mt5(df: pd.DataFrame, period: int) -> Array:
     """MetaTrader's built-in ATR: seeded with TR[0], Wilder thereafter."""
-    h, l, c = _high(df), _low(df), _close(df)
-    n = len(df)
-    out = _nan(n)
-    if n == 0:
-        return out
-    out[0] = h[0] - l[0]
-    for i in range(1, n):
-        tr = max(abs(l[i] - c[i - 1]), h[i] - l[i], abs(h[i] - c[i - 1]))
-        out[i] = out[i - 1] + (tr - out[i - 1]) / period
-    return out
+    return _k.atr_mt5(_high(df), _low(df), _close(df), int(period))
 
 
 # --------------------------------------------------------------------- trend
 def _sq_adx(df: pd.DataFrame, period: int = 14, **_):
-    h, l, c = _high(df), _low(df), _close(df)
-    n = len(df)
-    adx, pdi, ndi = np.zeros(n), np.zeros(n), np.zeros(n)
-    sum_tr = np.zeros(n)
-    sum_p = np.zeros(n)
-    sum_m = np.zeros(n)
-    if n == 0:
-        return {"adx": adx, "plus_di": pdi, "minus_di": ndi}
-    period = max(1, int(period))
-    sum_tr[0] = h[0] - l[0]
-    for i in range(1, n):
-        d_hh = np.round(h[i] - h[i - 1], 8)
-        d_ll = np.round(l[i - 1] - l[i], 8)
-        d_hc = np.round(h[i] - c[i - 1], 8)
-        d_lc = np.round(l[i] - c[i - 1], 8)
-        tr = max(abs(d_lc), max(h[i] - l[i], abs(d_hc)))
-        dm_p = max(d_hh, 0.0) if d_hh > d_ll else 0.0
-        dm_m = max(d_ll, 0.0) if d_ll > d_hh else 0.0
-        if i < period:
-            sum_tr[i] = np.round(sum_tr[i - 1] + tr, 8)
-            sum_p[i] = sum_p[i - 1] + dm_p
-            sum_m[i] = sum_m[i - 1] + dm_m
-        else:
-            sum_tr[i] = np.round(sum_tr[i - 1] - sum_tr[i - 1] / period + tr, 8)
-            sum_p[i] = sum_p[i - 1] - sum_p[i - 1] / period + dm_p
-            sum_m[i] = sum_m[i - 1] - sum_m[i - 1] / period + dm_m
-        pdi[i] = 100.0 * (0.0 if sum_tr[i] == 0 else sum_p[i] / sum_tr[i])
-        ndi[i] = 100.0 * (0.0 if sum_tr[i] == 0 else sum_m[i] / sum_tr[i])
-        diff = abs(pdi[i] - ndi[i])
-        denom = np.round(pdi[i] + ndi[i], 8)
-        adx[i] = 50.0 if denom == 0 else ((period - 1) * adx[i - 1] + 100.0 * diff / denom) / period
-    return {"adx": adx, "plus_di": pdi, "minus_di": ndi}
+    a, p, m = _k.adx(_high(df), _low(df), _close(df), int(period))
+    return {"adx": a, "plus_di": p, "minus_di": m}
 
 
 def _sq_aroon(df: pd.DataFrame, period: int = 9, shift: int = 0, **_):
-    h, l = _high(df), _low(df)
-    n = len(df)
-    bulls, bears = _nan(n), _nan(n)
-    period = max(1, int(period))
-    for i in range(period - 1, n):
-        hi_idx, hi_val = 0, -1.0
-        for a in range(i - period + 1, i + 1):
-            if h[a] > hi_val:
-                hi_idx, hi_val = i - a, h[a]
-        lo_idx, lo_val = 0, 1e7
-        for a in range(i - period + 1, i + 1):
-            if l[a] < lo_val:
-                lo_idx, lo_val = i - a, l[a]
-        bulls[i] = 100.0 - hi_idx * 100.0 / period
-        bears[i] = 100.0 - lo_idx * 100.0 / period
+    bulls, bears = _k.aroon(_high(df), _low(df), int(period))
     return {"aroon_up": _shift_causal(bulls, shift),
             "aroon_down": _shift_causal(bears, shift)}
 
 
 def _sq_linreg(df: pd.DataFrame, period: int = 14, price: int = 1, **_):
-    p = _price(df, price)
-    n = len(p)
-    out = _nan(n)
-    period = max(1, int(period))
-    sum_bars = period * (period - 1) * 0.5
-    sum_sqr = (period - 1) * period * (2 * period - 1) / 6.0
-    for i in range(period - 1, n):
-        window = p[i - period + 1:i + 1]
-        if np.isnan(window).any():
-            continue
-        # x = 0 at the current bar, increasing towards older bars (SQX order)
-        sum_y = float(window.sum())
-        sum_1 = float(np.dot(np.arange(period, dtype=np.float64), window[::-1]))
-        num1 = period * sum_1 - sum_bars * sum_y
-        num2 = sum_bars * sum_bars - period * sum_sqr
-        slope = num1 / num2 if num2 != 0 else 0.0
-        intercept = (sum_y - slope * sum_bars) / period
-        out[i] = intercept + slope * (period - 1)
-    return {"value": out}
+    return {"value": _k.linreg(_price(df, price), int(period))}
 
 
 def _sq_psar(df: pd.DataFrame, step: float = 0.02, maximum: float = 0.2, **_):
     """SqParabolicSAR: first pass seeds SHORT at bar 1, then the SQX recurrence."""
-    h, l = _high(df), _low(df)
-    n = len(h)
-    sar = _nan(n)
-    if n < 3:
-        return {"sar": sar}
-    af = np.zeros(n)
-    ep = np.zeros(n)
-    sar[0] = h[0]
-    sar[1] = float(h[0:2].max())
-    af[0] = af[1] = step
-    ep[0] = ep[1] = l[1]
-    long = False
-    last_rev = 0
-    for i in range(1, n - 1):
-        if long and sar[i] > l[i]:
-            long = False
-            sar[i] = float(h[last_rev:i + 1].max())
-            ep[i] = l[i]
-            last_rev = i
-            af[i] = step
-        elif not long and sar[i] < h[i]:
-            long = True
-            sar[i] = float(l[last_rev:i + 1].min())
-            ep[i] = h[i]
-            last_rev = i
-            af[i] = step
-        if long:
-            if h[i] > ep[i - 1] and i != last_rev:
-                ep[i] = h[i]
-                af[i] = min(maximum, af[i - 1] + step)
-            elif i != last_rev:
-                af[i] = af[i - 1]
-                ep[i] = ep[i - 1]
-            sar[i + 1] = sar[i] + af[i] * (ep[i] - sar[i])
-            if sar[i + 1] > l[i] or sar[i + 1] > l[i - 1]:
-                sar[i + 1] = min(l[i], l[i - 1])
-        else:
-            if l[i] < ep[i - 1] and i != last_rev:
-                ep[i] = l[i]
-                af[i] = min(maximum, af[i - 1] + step)
-            elif i != last_rev:
-                af[i] = af[i - 1]
-                ep[i] = ep[i - 1]
-            sar[i + 1] = sar[i] + af[i] * (ep[i] - sar[i])
-            if sar[i + 1] < h[i] or sar[i + 1] < h[i - 1]:
-                sar[i + 1] = max(h[i], h[i - 1])
-    return {"sar": sar}
+    return {"sar": _k.psar(_high(df), _low(df), float(step), float(maximum))}
 
 
 def _sq_supertrend(df: pd.DataFrame, st_mode: int = 1, atr_period: int = 24,
                    atr_mult: float = 3.0, **_):
     """SqSuperTrend (mode 1): the line chases the band, flipping only when close
     crosses the previous line value."""
-    h, l, c = _high(df), _low(df), _close(df)
-    n = len(c)
-    raw = np.zeros(n)  # MQL5 leaves the buffer at 0 before the loop
+    n = len(df)
     if n == 0 or int(st_mode) != 1:
         return {"line": _nan(n)}
     atr = _atr_mt5(df, max(2, int(atr_period)))
-    period = max(1, int(atr_period))
-    for i in range(period, n):
-        mid = (h[i] + l[i]) / 2.0
-        upper = mid + atr_mult * atr[i]
-        lower = mid - atr_mult * atr[i]
-        prev = raw[i - 1]
-        if c[i] > prev and c[i - 1] <= prev:
-            raw[i] = lower
-        elif c[i] < prev and c[i - 1] >= prev:
-            raw[i] = upper
-        elif prev < lower:
-            raw[i] = lower
-        elif prev > upper:
-            raw[i] = upper
-        else:
-            raw[i] = prev
-    line = raw.astype(np.float64)
-    line[:period] = np.nan
-    return {"line": line}
+    return {"line": _k.supertrend(_high(df), _low(df), _close(df), atr,
+                                  max(1, int(atr_period)), float(atr_mult))}
 
 
 def _sq_gann_hilo(df: pd.DataFrame, period: int = 10, **_):
@@ -344,94 +159,22 @@ def _sq_gann_hilo(df: pd.DataFrame, period: int = 10, **_):
 # ---------------------------------------------------------------- momentum
 def _sq_stochastic(df: pd.DataFrame, k: int = 5, d: int = 3, slowing: int = 3,
                    ma_method: int = 0, applied_price: int = 0, **_):
-    h, l, c = _high(df), _low(df), _close(df)
-    n = len(c)
-    use_close = int(applied_price) == 1
-    low_src, high_src = (c, c) if use_close else (l, h)
-    raw = np.zeros(n)
-    for i in range(n):
-        if i < k + 1:
-            hi = lo = 50.0
-        else:
-            hi = float(high_src[i - k + 1:i + 1].max())
-            lo = float(low_src[i - k + 1:i + 1].min())
-        nom = c[i] - lo
-        den = hi - lo
-        if abs(den) < 1e-8:
-            raw[i] = 50.0 if i == 0 else raw[i - 1]
-        else:
-            raw[i] = min(100.0, max(0.0, 100.0 * nom / den))
-    method = int(ma_method)
-    main = np.zeros(n)
-    signal = np.zeros(n)
-    for i in range(n):
-        if method == 1:
-            main[i] = _ema_at(raw, i, slowing, 50.0 if i == 0 else main[i - 1])
-        elif method == 2:
-            main[i] = _smma_at(raw, i, slowing, 50.0 if i == 0 else main[i - 1])
-        elif method == 3:
-            main[i] = _lwma_at(raw, i, slowing)
-        else:
-            main[i] = _sma_at(raw, i, slowing)
-        if method == 1:
-            signal[i] = _ema_at(main, i, d, 50.0 if i == 0 else signal[i - 1])
-        elif method == 2:
-            signal[i] = _smma_at(main, i, d, 50.0 if i == 0 else signal[i - 1])
-        elif method == 3:
-            signal[i] = _lwma_at(main, i, d)
-        else:
-            signal[i] = _sma_at(main, i, d)
+    main, signal = _k.stochastic(_high(df), _low(df), _close(df), int(k), int(d),
+                                 int(slowing), int(ma_method),
+                                 int(applied_price) == 1)
     return {"k": main, "d": signal}
 
 
 def _sq_cci(df: pd.DataFrame, period: int = 14, price: int = 6, **_):
-    p = _price(df, price)
-    n = len(p)
-    out = _nan(n)
-    period = max(1, int(period))
-    mul = 0.015 / period
-    for i in range(period - 1, n):
-        window = p[i - period + 1:i + 1]
-        sma = float(window.mean())
-        dev = float(np.abs(window - sma).sum()) * mul
-        out[i] = 0.0 if dev < 1e-10 else (p[i] - sma) / dev
-    return {"cci": out}
+    return {"cci": _k.cci(_price(df, price), int(period))}
 
 
 def _sq_roc(df: pd.DataFrame, period: int = 5, **_):
-    c = _close(df)
-    n = len(c)
-    out = np.zeros(n)
-    period = max(1, int(period))
-    for i in range(1, n):
-        prev = c[i - period] if i >= period else 0.0
-        out[i] = 0.0 if prev == 0 else (c[i] - prev) / prev * 100.0
-    return {"roc": out}
+    return {"roc": _k.roc(_close(df), int(period))}
 
 
 def _sq_vortex(df: pd.DataFrame, period: int = 32, **_):
-    h, l, c = _high(df), _low(df), _close(df)
-    n = len(c)
-    rng = np.zeros(n)
-    vmp = np.zeros(n)
-    vmm = np.zeros(n)
-    for i in range(n):
-        if i == 0:
-            rng[i] = h[i] - l[i]
-            vmp[i] = abs(h[i] - l[i])
-            vmm[i] = abs(l[i] - h[i])
-        else:
-            rng[i] = max(h[i], c[i - 1]) - min(l[i], c[i - 1])
-            vmp[i] = abs(h[i] - l[i - 1])
-            vmm[i] = abs(l[i] - h[i - 1])
-    plus, minus = _nan(n), _nan(n)
-    period = max(1, int(period))
-    for i in range(n):
-        r_sum = float(rng[max(0, i - period + 1):i + 1].sum())
-        if r_sum == 0:
-            continue
-        plus[i] = float(vmp[max(0, i - period + 1):i + 1].sum()) / r_sum
-        minus[i] = float(vmm[max(0, i - period + 1):i + 1].sum()) / r_sum
+    plus, minus = _k.vortex(_high(df), _low(df), _close(df), int(period))
     return {"vi_plus": plus, "vi_minus": minus}
 
 
@@ -450,15 +193,7 @@ def _sq_bears(df: pd.DataFrame, period: int = 13, price: int = 1, **_):
 
 
 def _sq_efficiency(df: pd.DataFrame, period: int = 10, **_):
-    c = _close(df)
-    n = len(c)
-    out = _nan(n)
-    period = max(1, int(period))
-    for i in range(period, n):
-        direction = abs(c[i] - c[i - period])
-        noise = float(np.abs(np.diff(c[i - period:i + 1])).sum())
-        out[i] = direction / (noise if noise != 0 else 1e-9)
-    return {"er": out}
+    return {"er": _k.efficiency(_close(df), int(period))}
 
 
 # --------------------------------------------------------------------- volume
@@ -471,14 +206,7 @@ def _sq_avg_volume(df: pd.DataFrame, period: int = 14, **_):
 def _sq_vwap(df: pd.DataFrame, period: int = 10, **_):
     o, h, l, c, v = _open(df), _high(df), _low(df), _close(df), _volume(df)
     typical = (o + h + l + c) / 4.0
-    n = len(c)
-    out = _nan(n)
-    period = max(1, int(period))
-    for i in range(period - 1, n):
-        vol = v[i - period + 1:i + 1]
-        total = float(vol.sum())
-        out[i] = 0.0 if total == 0 else float((typical[i - period + 1:i + 1] * vol).sum()) / total
-    return {"value": out}
+    return {"value": _k.vwap(typical, v, int(period))}
 
 
 # ---------------------------------------------------------------- volatility
@@ -488,32 +216,12 @@ def _atr_outputs(df: pd.DataFrame, period: int):
 
 
 def _sq_true_range(df: pd.DataFrame, **_):
-    h, l, c = _high(df), _low(df), _close(df)
-    n = len(c)
-    tr = np.zeros(n)
-    if n:
-        tr[0] = h[0] - l[0]
-    for i in range(1, n):
-        true_high = max(c[i - 1], h[i])
-        true_low = min(c[i - 1], l[i])
-        tr[i] = true_high - true_low
-    return {"tr": tr}
+    return {"tr": _k.true_range(_high(df), _low(df), _close(df))}
 
 
 def _sq_bbwidth(df: pd.DataFrame, period: int = 20, deviations: float = 2.0,
                 price: int = 1, **_):
-    p = _price(df, price)
-    n = len(p)
-    out = _nan(n)
-    period = max(2, int(period))
-    for i in range(period - 1, n):
-        window = p[i - period + 1:i + 1]
-        if np.isnan(window).any():
-            continue
-        mean = float(window.mean())
-        std = float(window.std(ddof=0))
-        out[i] = 0.0 if mean == 0 else 2.0 * deviations * std / mean
-    return {"value": out}
+    return {"value": _k.bbwidth(_price(df, price), int(period), float(deviations))}
 
 
 def _sq_keltner(df: pd.DataFrame, period: int = 20, mult: float = 1.5, **_):
@@ -536,52 +244,17 @@ def _sq_mtkeltner(df: pd.DataFrame, period: int = 20, mult: float = 1.5, **_):
 
 
 def _sq_heiken_ashi(df: pd.DataFrame, **_):
-    o, h, l, c = _open(df), _high(df), _low(df), _close(df)
-    n = len(c)
-    ha_o, ha_h, ha_l, ha_c = (_nan(n), _nan(n), _nan(n), _nan(n))
-    if n == 0:
-        return {"open": ha_o, "high": ha_h, "low": ha_l, "close": ha_c}
-    ha_o[0], ha_h[0], ha_l[0], ha_c[0] = o[0], h[0], l[0], c[0]
-    for i in range(1, n):
-        ha_o[i] = (ha_o[i - 1] + ha_c[i - 1]) / 2.0
-        ha_c[i] = (o[i] + h[i] + l[i] + c[i]) / 4.0
-        ha_h[i] = max(h[i], max(ha_o[i], ha_c[i]))
-        ha_l[i] = min(l[i], min(ha_o[i], ha_c[i]))
+    ha_o, ha_h, ha_l, ha_c = _k.heiken_ashi(_open(df), _high(df), _low(df), _close(df))
     return {"open": ha_o, "high": ha_h, "low": ha_l, "close": ha_c}
 
 
 def _sq_fractal(df: pd.DataFrame, bars: int = 3, **_):
-    h, l = _high(df), _low(df)
-    n = len(h)
-    up = np.zeros(n)
-    down = np.zeros(n)
-    used = max(3, int(bars))
-    side = (used - 1) // 2
-    for i in range(used, n):
-        middle = i - side - 1
-        cur_h, cur_l = h[middle], l[middle]
-        found_h = found_l = True
-        for a in range(i - used, i):
-            if a == middle:
-                continue
-            if h[a] >= cur_h:
-                found_h = False
-            if l[a] <= cur_l:
-                found_l = False
-        up[i] = cur_h if found_h else 0.0
-        down[i] = cur_l if found_l else 0.0
+    up, down = _k.fractal(_high(df), _low(df), int(bars))
     return {"up": up, "down": down}
 
 
 def _extremum(df: pd.DataFrame, period: int, price: int, mode: str) -> Array:
-    values = _price(df, price)
-    n = len(values)
-    out = np.zeros(n)
-    period = max(1, int(period))
-    for i in range(period - 1, n):
-        window = values[i - period + 1:i + 1]
-        out[i] = float(window.max() if mode == "max" else window.min())
-    return out
+    return _k.extremum(_price(df, price), int(period), mode == "max")
 
 
 def _sq_highest(df: pd.DataFrame, period: int = 14, price: int = 2, **_):
@@ -593,20 +266,7 @@ def _sq_lowest(df: pd.DataFrame, period: int = 14, price: int = 2, **_):
 
 
 def _extremum_index(df: pd.DataFrame, period: int, price: int, mode: str) -> Array:
-    values = _price(df, price)
-    n = len(values)
-    out = np.zeros(n)
-    period = max(1, int(period))
-    for i in range(period - 1, n):
-        best_idx = 0
-        best = -1.0 if mode == "max" else 1e7
-        for a in range(i - period + 1, i + 1):
-            v = values[a]
-            better = (v - best > 1e-8) if mode == "max" else (best - v > 1e-8)
-            if better:
-                best_idx, best = i - a, v
-        out[i] = float(best_idx)
-    return out
+    return _k.extremum_index(_price(df, price), int(period), mode == "max")
 
 
 def _sq_highest_index(df: pd.DataFrame, period: int = 14, price: int = 2, **_):
@@ -617,216 +277,40 @@ def _sq_lowest_index(df: pd.DataFrame, period: int = 14, price: int = 2, **_):
     return {"value": _extremum_index(df, period, price, "min")}
 
 
-def _rsi_wilder(close: Array, period: int) -> Array:
-    """MetaTrader iRSI: SMA seed over the first period, Wilder afterwards."""
-    n = len(close)
-    out = np.zeros(n)
-    period = max(1, int(period))
-    if n <= period:
-        return out
-    delta = np.diff(close)
-    gain = np.where(delta > 0, delta, 0.0)
-    loss = np.where(delta < 0, -delta, 0.0)
-    avg_gain = float(gain[:period].mean())
-    avg_loss = float(loss[:period].mean())
-    for i in range(period, n):
-        if i > period:
-            avg_gain = (avg_gain * (period - 1) + gain[i - 1]) / period
-            avg_loss = (avg_loss * (period - 1) + loss[i - 1]) / period
-        if avg_loss == 0:
-            out[i] = 100.0
-        else:
-            rs = avg_gain / avg_loss
-            out[i] = 100.0 - 100.0 / (1.0 + rs)
-    return out
-
-
-def _ema_vec(values: Array, period: int) -> Array:
-    alpha = 2.0 / (period + 1.0)
-    out = np.zeros(len(values))
-    for i in range(len(values)):
-        out[i] = values[i] if i == 0 else out[i - 1] + alpha * (values[i] - out[i - 1])
-    return out
-
-
 def _sq_qqe(df: pd.DataFrame, rsi_period: int = 14, sf: int = 5,
             wf: float = 4.236, **_):
-    close = _close(df)
-    n = len(close)
-    wilders = max(1, int(rsi_period) * 2 - 1)
-    rsi = _rsi_wilder(close, rsi_period)
-    rsi_ma = _ema_vec(rsi, max(1, int(sf)))
-    atr_rsi = np.abs(np.diff(rsi_ma, prepend=rsi_ma[0]))
-    ma_atr = _ema_vec(atr_rsi, wilders)
-    ma_atr_wp = _ema_vec(ma_atr, wilders)
-    tr = 0.0
-    rsi_prev = rsi_ma[0]
-    level = np.zeros(n)
-    for i in range(n):
-        dar = ma_atr_wp[i] * wf
-        dv = tr
-        if rsi_ma[i] < tr:
-            tr = rsi_ma[i] + dar
-            if rsi_prev < dv and tr > dv:
-                tr = dv
-        elif rsi_ma[i] > tr:
-            tr = rsi_ma[i] - dar
-            if rsi_prev > dv and tr < dv:
-                tr = dv
-        level[i] = tr
-        rsi_prev = rsi_ma[i]
+    rsi_ma, level, rsi = _k.qqe(_close(df), int(rsi_period), int(sf), float(wf))
     return {"fast": rsi_ma, "slow": level, "rsi": rsi}
 
 
 def _sq_wave_trend(df: pd.DataFrame, channel: int = 10, average: int = 21, **_):
-    h, l, c = _high(df), _low(df), _close(df)
-    n = len(c)
-    esa = np.zeros(n)
-    dev = np.zeros(n)
-    wt1 = np.zeros(n)
-    wt2 = np.zeros(n)
-    ci = np.zeros(n)
-    esa_m = 2.0 / (channel + 1.0)
-    d_m = esa_m
-    tci_m = 2.0 / (average + 1.0)
-    wt2_m = 2.0 / 5.0
-    ap0 = (h[0] + l[0] + c[0]) / 3.0
-    esa[0] = ap0
-    for i in range(1, n):
-        ap = (h[i] + l[i] + c[i]) / 3.0
-        esa[i] = esa_m * ap + (1.0 - esa_m) * esa[i - 1]
-        dev[i] = d_m * abs(ap - esa[i]) + (1.0 - d_m) * dev[i - 1]
-        if dev[i] != 0.0:
-            ci[i] = (ap - esa[i]) / (0.015 * dev[i])
-            wt1[i] = tci_m * ci[i] + (1.0 - tci_m) * wt1[i - 1]
-            wt2[i] = wt2_m * wt1[i] + (1.0 - wt2_m) * wt2[i - 1]
-        else:
-            ci[i] = 0.0
-            wt1[i] = wt1[i - 1]
-            wt2[i] = wt2[i - 1]
+    wt1, wt2 = _k.wave_trend(_high(df), _low(df), _close(df), int(channel),
+                             int(average))
     return {"wt1": wt1, "wt2": wt2}
 
 
 def _sq_stc(df: pd.DataFrame, schaff: int = 10, fast: int = 20, slow: int = 50, **_):
-    p = _close(df)
-    n = len(p)
-    macd = _ema_vec(p, max(1, int(fast))) - _ema_vec(p, max(1, int(slow)))
-    k1 = np.zeros(n)
-    d1 = np.zeros(n)
-    k2 = np.zeros(n)
-    val = np.zeros(n)
-    for i in range(n):
-        start = max(i - schaff + 1, 0)
-        window = macd[start:i + 1]
-        lo, hi = float(window.min()), float(window.max()) - float(window.min())
-        k1[i] = 100.0 * ((macd[i] - lo) / hi) if hi > 0 else (k1[i - 1] if i > 0 else 0.0)
-        d1[i] = d1[i - 1] + 0.5 * (k1[i] - d1[i - 1]) if i > 0 else k1[i]
-        window2 = d1[start:i + 1]
-        lo2, hi2 = float(window2.min()), float(window2.max()) - float(window2.min())
-        k2[i] = 100.0 * ((d1[i] - lo2) / hi2) if hi2 > 0 else (k2[i - 1] if i > 0 else 0.0)
-        val[i] = val[i - 1] + 0.5 * (k2[i] - val[i - 1]) if i > 0 else k2[i]
-    return {"value": val}
+    return {"value": _k.stc(_close(df), int(schaff), int(fast), int(slow))}
 
 
 def _sq_laguerre(df: pd.DataFrame, gamma: float = 0.7, **_):
-    p = _close(df)
-    n = len(p)
-    out = np.zeros(n)
-    if n == 0:
-        return {"value": out}
-    l0 = l1 = l2 = l3 = p[0]
-    for i in range(n):
-        l0a, l1a, l2a, l3a = l0, l1, l2, l3
-        l0 = (1 - gamma) * p[i] + gamma * l0a
-        l1 = -gamma * l0 + l0a + gamma * l1a
-        l2 = -gamma * l1 + l1a + gamma * l2a
-        l3 = -gamma * l2 + l2a + gamma * l3a
-        cu = max(l0 - l1, 0.0) + max(l1 - l2, 0.0) + max(l2 - l3, 0.0)
-        cd = max(l1 - l0, 0.0) + max(l2 - l1, 0.0) + max(l3 - l2, 0.0)
-        if cu + cd != 0:
-            out[i] = cu / (cu + cd)
-    return {"value": out}
+    return {"value": _k.laguerre(_close(df), float(gamma))}
 
 
 def _sq_reflex(df: pd.DataFrame, period: int = 24, **_):
-    v = _close(df)
-    n = len(v)
-    period = max(2, int(period))
-    a1 = np.exp(-1.414 * np.pi / (period * 0.5))
-    b1 = 2.0 * a1 * np.cos(np.cos((1.414 * 180) / (period * 0.5)) * np.pi / 180.0)
-    c2 = b1
-    c3 = -a1 * a1
-    c1 = 1.0 - c2 - c3
-    ssm = np.zeros(n)
-    acc = np.zeros(n)
-    ms = np.zeros(n)
-    out = np.zeros(n)
-    for i in range(n):
-        ssm[i] = (c1 * (v[i] + v[i - 1]) / 2.0 + c2 * ssm[i - 1] + c3 * ssm[i - 2]) if i > 1 else v[i]
-        if i > period:
-            acc[i] = acc[i - 1] + ssm[i] - ssm[i - period]
-        else:
-            acc[i] = ssm[i] + sum(ssm[i - k] for k in range(1, period) if i - k >= 0)
-        slope = (ssm[i - period] - ssm[i]) / period if i >= period else 0.0
-        total = 0.0
-        if i > period:
-            total = sum(ssm[i] + a * slope - ssm[i - a] for a in range(1, period + 1))
-        total /= period
-        ms[i] = 0.04 * total * total + 0.96 * ms[i - 1] if i > 0 else 0.0
-        out[i] = total / np.sqrt(ms[i]) if ms[i] != 0 else 0.0
-    return {"value": out}
+    return {"value": _k.reflex(_close(df), int(period))}
 
 
 def _sq_sr_percent_rank(df: pd.DataFrame, mode: int = 2, length: int = 120,
                         atr_period: int = 12, **_):
     h, l, c = _high(df), _low(df), _close(df)
-    n = len(c)
-    out = np.zeros(n)
-    length = max(1, int(length))
-    if n == 0:
-        return {"value": out}
-    atr = _atr_mt5(df, max(1, int(atr_period))) if int(mode) == 2 else None
-    # Counting the window with a Python loop was O(n * length): on M30 data
-    # (150k bars) one call took over two minutes and stalled generation.
-    offsets = np.arange(1, length + 1)
-    step = max(1, 2_000_000 // length)
-    for start in range(0, n, step):
-        stop = min(n, start + step)
-        idx = np.arange(start, stop)[:, None] - offsets[None, :]
-        valid = idx >= 0
-        np.clip(idx, 0, n - 1, out=idx)
-        close_now = c[start:stop][:, None]
-        if int(mode) == 1:
-            hit = (close_now > l[idx]) & (close_now < h[idx])
-        else:
-            av = np.round(atr[start:stop], 6)[:, None]
-            hit = (close_now > (l[idx] - av)) & (close_now < (h[idx] + av))
-        out[start:stop] = (hit & valid).sum(axis=1) / length * 100.0
-    return {"value": out}
+    ln = max(1, int(length))
+    atr = _atr_mt5(df, max(1, int(atr_period))) if int(mode) == 2 else np.zeros(len(c))
+    return {"value": _k.sr_percent_rank(h, l, c, atr, ln, int(mode))}
 
 
 def _sq_ulcer(df: pd.DataFrame, ui_mode: int = 1, period: int = 24, **_):
-    c = _close(df)
-    n = len(c)
-    period = max(1, int(period))
-    ma = _sma_series(c, period)
-    pd = np.zeros(n)
-    for i in range(period - 1, n):
-        window = ma[i - period + 1:i + 1]
-        if np.isnan(window).any():
-            continue
-        if int(ui_mode) == 2:
-            ref = 1.0 / float(window.min())
-            pr = 1.0 / ma[i]
-        else:
-            ref = float(window.max())
-            pr = ma[i]
-        pd[i] = ((pr - ref) / (ref if ref != 0 else np.finfo(float).tiny)) ** 2
-    out = _nan(n)
-    for i in range(2 * period - 2, n):
-        window = pd[i - period + 1:i + 1]
-        out[i] = np.sqrt(float(window.mean())) * 100.0
-    return {"value": out}
+    return {"value": _k.ulcer(_close(df), int(period), int(ui_mode))}
 
 
 # ------------------------------------------------------- session-based ports
@@ -1099,147 +583,17 @@ def _profile_block(h: Array, l: Array, o: Array, c: Array, vol: Array,
                    lvn_thr: float, enable_lvn: bool,
                    start_time: float, end_time: float, ib_seconds: int) -> dict[str, float] | None:
     """One session of SqVolumeProfile: bins, POC, value area, HVN/LVN, totals."""
-    if len(bars) == 0:
+    vals = _k.profile_block(
+        h, l, o, c, vol, _PROFILE_CLOCK,
+        np.asarray(bars, dtype=np.int64), int(rows), int(bin_mode),
+        int(ticks_per_bin), float(tick), float(va_pct), int(hvn_count),
+        float(hvn_thr), float(lvn_thr), bool(enable_lvn),
+        float(start_time), float(end_time), int(ib_seconds))
+    if vals[31] < 0.5:
         return None
-    hi = float(np.max(h[bars]))
-    lo = float(np.min(l[bars]))
-    if not np.isfinite(hi) or not np.isfinite(lo) or hi <= lo:
-        return None
-
-    span = hi - lo
-    if int(bin_mode) == 2:
-        bin_size = max(int(ticks_per_bin), 1) * tick
-        num_bins = int(np.ceil(span / bin_size))
-        num_bins = max(1, min(1000, num_bins))
-    else:
-        num_bins = max(10, min(500, int(rows)))
-        bin_size = span / num_bins
-
-    vol_bins = np.zeros(num_bins)
-    bull_bins = np.zeros(num_bins)
-    bear_bins = np.zeros(num_bins)
-    total = bull_total = bear_total = 0.0
-
-    for i in bars:
-        bar_vol = float(vol[i])
-        if bar_vol <= 0:
-            bar_vol = 0.0
-        hi_bin = int((h[i] - lo) / bin_size)
-        lo_bin = int((l[i] - lo) / bin_size)
-        hi_bin = max(0, min(num_bins - 1, hi_bin))
-        lo_bin = max(0, min(num_bins - 1, lo_bin))
-        spanned = hi_bin - lo_bin + 1
-        per_bin = bar_vol / spanned
-        bull = c[i] >= o[i]
-        vol_bins[lo_bin:hi_bin + 1] += per_bin
-        if bull:
-            bull_bins[lo_bin:hi_bin + 1] += per_bin
-        else:
-            bear_bins[lo_bin:hi_bin + 1] += per_bin
-        total += bar_vol
-        if bull:
-            bull_total += bar_vol
-        else:
-            bear_total += bar_vol
-
-    if total <= 0:
-        return None
-
-    poc_idx = int(np.argmax(vol_bins))
-    poc = lo + (poc_idx + 0.5) * bin_size
-
-    target = total * float(va_pct) / 100.0
-    acc = float(vol_bins[poc_idx])
-    upper = lower = poc_idx
-    while acc < target:
-        can_up = upper + 1 < num_bins
-        can_down = lower - 1 >= 0
-        if not can_up and not can_down:
-            break
-        above = float(vol_bins[upper + 1]) if can_up else -1.0
-        below = float(vol_bins[lower - 1]) if can_down else -1.0
-        if above >= below:
-            upper += 1
-            acc += float(vol_bins[upper])
-        else:
-            lower -= 1
-            acc += float(vol_bins[lower])
-    vah = lo + (upper + 1) * bin_size
-    val = lo + lower * bin_size
-
-    max_vol = float(vol_bins.max())
-    hvn = [0.0] * 5
-    lvn = [0.0] * 5
-    if max_vol > 0:
-        threshold = max_vol * float(hvn_thr) / 100.0
-        max_nodes = min(int(hvn_count), 5)
-        cand: list[tuple[float, int]] = []
-        for j in range(num_bins):
-            if j == poc_idx or vol_bins[j] < threshold:
-                continue
-            left = float(vol_bins[j - 1]) if j > 0 else -1.0
-            right = float(vol_bins[j + 1]) if j < num_bins - 1 else -1.0
-            if vol_bins[j] > left and vol_bins[j] > right:
-                cand.append((float(vol_bins[j]), j))
-        cand.sort(reverse=True)
-        accepted: list[int] = []
-        for value, idx in cand:
-            if len(accepted) >= max_nodes:
-                break
-            ok = True
-            for prev_idx in accepted:
-                r0 = min(idx, prev_idx) + 1
-                r1 = max(idx, prev_idx)
-                between = float(vol_bins[r0:r1].min()) if r1 > r0 else np.inf
-                smaller = min(value, float(vol_bins[prev_idx]))
-                if between >= smaller * 0.5:
-                    ok = False
-                    break
-            if ok:
-                accepted.append(idx)
-        for k, idx in enumerate(accepted):
-            hvn[k] = lo + (idx + 0.5) * bin_size
-
-        if enable_lvn:
-            lthreshold = max_vol * float(lvn_thr) / 100.0
-            lcand: list[tuple[float, int]] = []
-            for j in range(1, num_bins - 1):
-                if vol_bins[j] > lthreshold:
-                    continue
-                if vol_bins[j] < vol_bins[j - 1] and vol_bins[j] < vol_bins[j + 1]:
-                    lcand.append((float(vol_bins[j]), j))
-            lcand.sort()
-            for k, (_value, idx) in enumerate(lcand[:max_nodes]):
-                lvn[k] = lo + (idx + 0.5) * bin_size
-
-    bull_idx = int(np.argmax(bull_bins))
-    bear_idx = int(np.argmax(bear_bins))
-    bull_poc = lo + (bull_idx + 0.5) * bin_size if bull_bins[bull_idx] > 0 else 0.0
-    bear_poc = lo + (bear_idx + 0.5) * bin_size if bear_bins[bear_idx] > 0 else 0.0
-
-    ib_hi = ib_lo = 0.0
-    ib_bars = bars[np.asarray([start_time <= _PROFILE_CLOCK[i] < start_time + ib_seconds
-                               for i in bars])]
-    if len(ib_bars):
-        ib_hi = float(np.max(h[ib_bars]))
-        ib_lo = float(np.min(l[ib_bars]))
-
-    block = {
-        "poc": poc, "vah": vah, "val": val,
-        "ibh": ib_hi if ib_hi > ib_lo else 0.0,
-        "ibl": ib_lo if ib_hi > ib_lo else 0.0,
-        "vpoc": poc, "vvah": vah, "vval": val,
-        "bull_poc": bull_poc, "bear_poc": bear_poc,
-        "total_volume": total, "total_bull_volume": bull_total,
-        "total_bear_volume": bear_total, "delta": bull_total - bear_total,
-        "profile_range": span,
-        "poc_pct_up": (hi - poc) / span * 100.0 if span > 0 else 0.0,
-        "poc_pct_down": (poc - lo) / span * 100.0 if span > 0 else 0.0,
-        "session_high": hi, "session_low": lo,
-    }
-    for k in range(5):
-        block[f"hvn{k + 1}"] = hvn[k]
-        block[f"lvn{k + 1}"] = lvn[k]
+    block = {key: float(vals[i]) for i, key in enumerate(_PROFILE_KEYS)}
+    block["session_high"] = float(vals[29])
+    block["session_low"] = float(vals[30])
     return block
 
 
@@ -1436,168 +790,13 @@ def _tpo_block(h: Array, l: Array, bars: Array, rows: int, bin_mode: int,
                bracket_secs: int, start_time: float, end_time: float,
                ib_seconds: int) -> dict[str, float] | None:
     """One session of SqTPOProfile: bracket masks, POC/VA, tails, shape, ledges."""
-    if len(bars) < 2:
+    vals = _k.tpo_block(h, l, _PROFILE_CLOCK, np.asarray(bars, dtype=np.int64),
+                        int(rows), int(bin_mode), int(ticks_per_bin), float(tick),
+                        float(va_pct), int(bracket_secs), float(start_time),
+                        float(end_time), int(ib_seconds))
+    if vals[15] < 0.5:
         return None
-    hi = float(np.max(h[bars]))
-    lo = float(np.min(l[bars]))
-    if hi <= lo:
-        return None
-
-    span = hi - lo
-    if int(bin_mode) == 2:
-        bin_size = max(int(ticks_per_bin), 1) * tick
-        num_bins = max(1, min(1000, int(np.ceil(span / bin_size))))
-    else:
-        num_bins = max(10, min(500, int(rows)))
-        bin_size = span / num_bins
-
-    bracket_count = int(np.ceil((end_time - start_time) / max(bracket_secs, 1)))
-    bracket_count = max(1, min(62, bracket_count))
-    masks = [0] * num_bins
-    for k, i in enumerate(bars):
-        bar_time = float(_PROFILE_CLOCK[i])
-        bar_end = float(_PROFILE_CLOCK[bars[k + 1]]) if k + 1 < len(bars) else end_time
-        bar_end = min(bar_end, end_time)
-        first = max(0, min(61, int((bar_time - start_time) // max(bracket_secs, 1))))
-        last = max(0, min(61, int((max(bar_end - 1, bar_time) - start_time) // max(bracket_secs, 1))))
-        bits = 0
-        for bk in range(first, last + 1):
-            bits |= 1 << bk
-        lo_bin = max(0, min(num_bins - 1, int((l[i] - lo) / bin_size)))
-        hi_bin = max(0, min(num_bins - 1, int((h[i] - lo) / bin_size)))
-        if hi_bin < lo_bin:
-            lo_bin, hi_bin = hi_bin, lo_bin
-        for b in range(lo_bin, hi_bin + 1):
-            masks[b] |= bits
-
-    counts = [m.bit_count() for m in masks]
-    total = sum(counts)
-    active = [j for j, c in enumerate(counts) if c > 0]
-    if total <= 0 or not active:
-        return None
-    low_bin, high_bin = active[0], active[-1]
-    single = sum(1 for j in active if counts[j] == 1)
-    poc_idx = int(np.argmax(counts))
-    poc = lo + (poc_idx + 0.5) * bin_size
-
-    target = total * float(va_pct) / 100.0
-    acc = float(counts[poc_idx])
-    upper = lower = poc_idx
-    while acc < target:
-        can_up = upper + 1 < num_bins
-        can_down = lower - 1 >= 0
-        if not can_up and not can_down:
-            break
-        above = counts[upper + 1] if can_up else -1
-        below = counts[lower - 1] if can_down else -1
-        if above >= below:
-            upper += 1
-            acc += counts[upper]
-        else:
-            lower -= 1
-            acc += counts[lower]
-
-    block = {
-        "poc": poc, "vah": lo + (upper + 1) * bin_size,
-        "val": lo + lower * bin_size, "single_prints": float(single),
-        "excess_high": 1.0 if counts[high_bin] == 1 else 0.0,
-        "excess_low": 1.0 if counts[low_bin] == 1 else 0.0,
-        "poor_high": 1.0 if counts[high_bin] >= 2 else 0.0,
-        "poor_low": 1.0 if counts[low_bin] >= 2 else 0.0,
-        "shape": float(_tpo_shape(counts, low_bin, high_bin, poc_idx)),
-        "ledge_up": 0.0, "ledge_down": 0.0, "ibh": 0.0, "ibl": 0.0,
-    }
-    buy = sell = 0
-    for j in range(low_bin, high_bin + 1):
-        if counts[j] == 1:
-            buy += 1
-        else:
-            break
-    for j in range(high_bin, low_bin - 1, -1):
-        if counts[j] == 1:
-            sell += 1
-        else:
-            break
-    block["buying_tail"] = float(buy)
-    block["selling_tail"] = float(sell)
-
-    if high_bin > low_bin:
-        active_bins = high_bin - low_bin + 1
-        mid_bin = low_bin + active_bins // 2
-        up_len = down_len = 0
-        up_bin = down_bin = -1
-        run_start = low_bin
-        for j in range(low_bin + 1, high_bin + 1):
-            if counts[j] == counts[run_start] and counts[j] > 0:
-                run_len = j - run_start + 1
-                if j >= mid_bin and run_len > up_len and run_len >= 3:
-                    up_len, up_bin = run_len, j
-                if run_start <= mid_bin and run_len > down_len and run_len >= 3:
-                    down_len, down_bin = run_len, run_start
-            else:
-                run_start = j
-        if up_bin >= 0:
-            block["ledge_up"] = lo + (up_bin + 0.5) * bin_size
-        if down_bin >= 0:
-            block["ledge_down"] = lo + (down_bin + 0.5) * bin_size
-
-    ib_bars = bars[np.asarray([start_time <= _PROFILE_CLOCK[i] < start_time + ib_seconds
-                               for i in bars])]
-    if len(ib_bars) > 1:
-        ibh = float(np.max(h[ib_bars]))
-        ibl = float(np.min(l[ib_bars]))
-        if ibh > ibl:
-            block["ibh"], block["ibl"] = ibh, ibl
-    return block
-
-
-def _tpo_shape(counts: list[int], low_bin: int, high_bin: int, poc_idx: int) -> int:
-    if low_bin < 0 or high_bin <= low_bin:
-        return 5
-    active = high_bin - low_bin + 1
-    if active < 3:
-        return 5
-    rel = (poc_idx - low_bin) / (active - 1)
-    third_low = low_bin + active // 4
-    third_high = high_bin - active // 4
-    in_valley = False
-    v_start = v_end = -1
-    for b in range(third_low, third_high + 1):
-        if counts[b] <= 1:
-            if not in_valley:
-                v_start, in_valley = b, True
-            v_end = b
-        else:
-            if in_valley and v_end - v_start + 1 >= 2:
-                below = sum(counts[low_bin:v_start])
-                above = sum(counts[v_end + 1:high_bin + 1])
-                if below >= 3 and above >= 3:
-                    return 4
-            in_valley = False
-    if in_valley and v_end - v_start + 1 >= 2:
-        below = sum(counts[low_bin:v_start])
-        above = sum(counts[v_end + 1:high_bin + 1])
-        if below >= 3 and above >= 3:
-            return 4
-    third = active // 3
-    if rel > 0.66 and third > 0:
-        bottom = sum(counts[low_bin:low_bin + third]) / third
-        top = sum(counts[high_bin - third + 1:high_bin + 1]) / third
-        if top > bottom * 1.5:
-            return 1
-    if rel < 0.33 and third > 0:
-        bottom = sum(counts[low_bin:low_bin + third]) / third
-        top = sum(counts[high_bin - third + 1:high_bin + 1]) / third
-        if bottom > top * 1.5:
-            return 2
-    if 0.33 <= rel <= 0.66:
-        mid = low_bin + active // 2
-        bottom = sum(counts[low_bin:mid])
-        top = sum(counts[mid:high_bin + 1])
-        ratio = min(bottom, top) / max(1, max(bottom, top))
-        if ratio > 0.6:
-            return 3
-    return 5
+    return {key: float(vals[i]) for i, key in enumerate(_TPO_KEYS)}
 
 
 _TPO_KEYS = ["poc", "vah", "val", "poor_high", "poor_low", "excess_high",
@@ -1633,11 +832,12 @@ def _sq_tpo_profile(df: pd.DataFrame, session_type=2, profile_rows=50,
 
     out = {k: np.zeros(n, dtype=np.float64) for k in _TPO_KEYS}
     blocks: list[dict[str, float] | None] = []
+    tick = _tick_size(df, tick_size_override)
     for bars in groups:
         start = float(t[bars[0]])
         end = float(t[bars[-1]]) + 1.0
         blocks.append(_tpo_block(h, l, bars, int(profile_rows), int(bin_size_mode),
-                                 int(ticks_per_bin), _tick_size(df, tick_size_override),
+                                 int(ticks_per_bin), tick,
                                  float(value_area_pct), int(bracket_secs), start, end,
                                  ib_default))
     for g in range(1, len(groups)):
@@ -2195,6 +1395,91 @@ _spec(
              ("tokyo_val", "Tokyo VAL", "price")],
     warmup=300, volume=True, fn=_sq_volume_profile_multi_session,
 )
+
+# ------------------------------------------------- ports added for the SQX set
+def _sq_hull(df: pd.DataFrame, period: int = 20, divisor: float = 2.0,
+             price: int = 1, **_):
+    """SqHullMovingAverage: 2*WMA(n/divisor) - WMA(n), then WMA(sqrt n)."""
+    full = max(2, int(period))
+    div = float(divisor) if float(divisor) > 1.0 else 1.0
+    half = max(1, int(full / div))
+    sqrt_period = max(1, int(np.sqrt(full)))
+    value = _k.hull(_price(df, price), full, half, sqrt_period)
+    n = len(value)
+    trend = np.zeros(n)
+    if n > 1:
+        delta = np.diff(value)
+        valid = np.isfinite(delta)
+        trend[1:] = np.where(valid, np.where(delta > 0, 1.0, np.where(delta < 0, 2.0, 0.0)), 0.0)
+        # Carry the previous direction through flat or still-warming bars.
+        seen = np.where(trend != 0.0, np.arange(n), 0)
+        np.maximum.accumulate(seen, out=seen)
+        trend = np.where(trend != 0.0, trend, trend[seen])
+        trend[0] = 0.0
+    return {"value": value, "trend": trend}
+
+
+def _sq_wpr(df: pd.DataFrame, period: int = 14, **_):
+    """SqWPR: Williams percent range with MQL5's partial windows."""
+    return {"value": _k.wpr(_high(df), _low(df), _close(df), int(period))}
+
+
+def _sq_kama(df: pd.DataFrame, period: int = 10, fast: int = 2, slow: int = 30,
+             price: int = 2, **_):
+    """SqKAMA: Kaufman adaptive MA (MQL5 default applied price is open)."""
+    return {"value": _k.kama(_price(df, price), int(period), int(fast), int(slow))}
+
+
+def _sq_ichimoku(df: pd.DataFrame, tenkan: int = 9, kijun: int = 26,
+                 senkou: int = 52, **_):
+    """SqIchimoku. Senkou spans are unshifted and Chikou is causal, so a spec can
+    never read a future bar (the EA still calls the stock iCustom)."""
+    tk, kj, sa, sb, ch = _k.ichimoku(_high(df), _low(df), _close(df),
+                                     int(tenkan), int(kijun), int(senkou))
+    return {"tenkan": tk, "kijun": kj, "span_a": sa, "span_b": sb,
+            "chikou": ch}
+
+
+_spec(
+    id="SqHullMovingAverage", label="SQX Hull MA", category="Trend",
+    description="Hull moving average: 2*WMA(n/2) - WMA(n), smoothed by WMA(sqrt n).",
+    params=[("period", "Period", 20, 5, 100, 1, True, None),
+            ("divisor", "Divisor", 2.0, 1.5, 4.0, 0.5, False, None),
+            ("price", _PRICE_LABEL, 1, 1, 7, 1, True, None)],
+    outputs=[("value", "Hull", "price"),
+             ("trend", "Trend (0 none, 1 up, 2 down)", "level", [1, 2])],
+    warmup=60, volume=False, fn=_sq_hull,
+)
+_spec(
+    id="SqWPR", label="SQX Williams %R", category="Momentum",
+    description="Williams percent range using MQL5's partial highest/lowest windows.",
+    params=[("period", "Period", 14, 3, 40, 1, True, None)],
+    outputs=[("value", "%R", "level", [-80, -50, -20])],
+    warmup=40, volume=False, fn=_sq_wpr,
+)
+_spec(
+    id="SqKAMA", label="SQX KAMA", category="Trend",
+    description="Kaufman adaptive moving average over the efficiency ratio.",
+    params=[("period", "AMA period", 10, 3, 50, 1, True, None),
+            ("fast", "Fast EMA", 2, 1, 10, 1, True, None),
+            ("slow", "Slow EMA", 30, 5, 60, 1, True, None),
+            ("price", _PRICE_LABEL, 2, 1, 7, 1, True, None)],
+    outputs=[("value", "KAMA", "price")],
+    warmup=60, volume=False, fn=_sq_kama,
+)
+_spec(
+    id="SqIchimoku", label="SQX Ichimoku", category="Trend",
+    description="Ichimoku Kinko Hyo; Senkou spans unshifted and Chikou causal (no look-ahead).",
+    params=[("tenkan", "Tenkan-sen", 9, 2, 20, 1, True, None),
+            ("kijun", "Kijun-sen", 26, 5, 60, 1, True, None),
+            ("senkou", "Senkou span B", 52, 10, 120, 1, True, None)],
+    outputs=[("tenkan", "Tenkan-sen", "price"), ("kijun", "Kijun-sen", "price"),
+             ("span_a", "Senkou span A", "price"),
+             ("span_b", "Senkou span B", "price"),
+             ("chikou", "Chikou span", "price")],
+    warmup=120, volume=False, fn=_sq_ichimoku,
+)
+
 
 def register(add: Callable, Indicator: type, P: Callable, O: Callable) -> None:
     """Attach the ported indicators to the main catalogue."""

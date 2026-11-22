@@ -35,9 +35,9 @@ def daily_ctx(n: int = 400, split: int = 300) -> Context:
 
 
 def spec() -> dict:
-    above = {"indicator": "sma", "params": {"period": 10}, "output": "value",
+    above = {"indicator": "SqHullMovingAverage", "params": {"period": 10, "divisor": 2.0, "price": 1}, "output": "value",
              "operator": "gt", "operand": {"kind": "price"}}
-    below = {"indicator": "sma", "params": {"period": 10}, "output": "value",
+    below = {"indicator": "SqHullMovingAverage", "params": {"period": 10, "divisor": 2.0, "price": 1}, "output": "value",
              "operator": "lt", "operand": {"kind": "price"}}
     return {
         "symbol": "TEST", "timeframe": "D1", "direction": "both",

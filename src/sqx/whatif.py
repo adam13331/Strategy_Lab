@@ -11,7 +11,7 @@ approximating them.
 
 from __future__ import annotations
 
-from typing import Any, Iterable
+from typing import Any
 
 import numpy as np
 
@@ -193,5 +193,3 @@ def summarize(report: dict[str, Any], top: int = 3) -> str:
     return "\n".join(lines)
 
 
-def iter_variants(report: dict[str, Any]) -> Iterable[dict[str, Any]]:
-    return iter(report.get("variants", []))

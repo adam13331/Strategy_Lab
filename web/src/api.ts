@@ -18,7 +18,9 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   get: <T>(path: string) => req<T>(path),
-  post: <T>(path: string, body?: unknown) =>
+  /* Body is a second generic so callers can pass a generated request type
+     (see api-types.ts) and have the object literal checked against it. */
+  post: <T, Body = unknown>(path: string, body?: Body) =>
     req<T>(path, { method: "POST", body: JSON.stringify(body ?? {}) }),
 };
 

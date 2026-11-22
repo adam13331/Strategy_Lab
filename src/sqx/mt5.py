@@ -12,8 +12,11 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
+import uuid
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
@@ -21,6 +24,7 @@ from typing import Any
 
 from .indicators import INDICATORS
 from .mql5_ea import TF_ENUM, build_ea, build_portfolio_ea
+from .runtime import load_runtime
 from .store import store
 
 TERMINAL_NAMES = ("terminal64.exe", "terminal.exe")
@@ -32,7 +36,10 @@ TF_ENUM_VALUE = {
     "H1": 16385, "H4": 16388, "D1": 16408, "W1": 32769, "MN1": 49153,
 }
 
-_LAST_LAUNCH: dict[str, Any] = {"proc": None, "strategy_id": None}
+# Every launch gets an id so the UI can poll the 30-second "did the tester
+# start?" check instead of holding the HTTP request open for it.
+_LAUNCHES: dict[str, dict[str, Any]] = {}
+_LAUNCH_LOCK = threading.Lock()
 
 
 # --------------------------------------------------------------------- helpers
@@ -436,25 +443,53 @@ def export_strategies(raw_path: str, bank_id: str,
     indicator_dir = chk["indicators"].get("folder") or ""
     metaeditor = chk["metaeditor"]["path"]
 
-    results: list[dict[str, Any]] = []
+    # Write every source first (cheap), then compile in parallel: a MetaEditor
+    # start-up dominates each file and it is the same cost for 1 or 10 files.
+    written: list[tuple[str, Path | None, str | None]] = []
     for sid in strategy_ids:
         rec = store.get_bank_strategy(bank_id, sid)
         if not rec:
-            results.append({
-                "strategy_id": sid, "file": None, "expert": None,
-                "compiled": False, "errors": None, "warnings": None,
-                "log": "", "error": "Strategy not found in this bank",
-            })
+            written.append((sid, None, "Strategy not found in this bank"))
             continue
         code = build_ea(rec.get("spec") or {}, sid, indicator_dir=indicator_dir)
         target = experts_dir / f"{_file_stem(sid)}.mq5"
         target.write_text(code)
-        comp = compile_ea(metaeditor, target, mql5)
+        written.append((sid, target, None))
+
+    todo = [(sid, target) for sid, target, err in written if target is not None]
+    compiled: dict[str, dict[str, Any]] = {}
+    if todo and metaeditor:
+        workers = max(1, min(4, load_runtime().effective_workers()))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {sid: pool.submit(compile_ea, metaeditor, target, mql5)
+                       for sid, target in todo}
+            for sid, fut in futures.items():
+                try:
+                    compiled[sid] = fut.result()
+                except Exception as exc:  # noqa: BLE001
+                    compiled[sid] = {"compiled": False, "errors": None,
+                                     "warnings": None, "log": "",
+                                     "error": f"{type(exc).__name__}: {exc}"}
+    elif todo:
+        for sid, _target in todo:
+            compiled[sid] = {"compiled": False, "errors": None,
+                             "warnings": None, "log": "",
+                             "error": "MetaEditor was not found, so nothing was compiled"}
+
+    results: list[dict[str, Any]] = []
+    for sid, target, err in written:
+        if target is None:
+            results.append({
+                "strategy_id": sid, "file": None, "expert": None,
+                "compiled": False, "errors": None, "warnings": None,
+                "log": "", "error": err,
+            })
+            continue
         results.append({
             "strategy_id": sid,
             "file": str(target),
             "expert": f"SQX\\{target.stem}",
-            **comp,
+            **compiled[sid],
         })
 
     return {"check": chk, "results": results}
@@ -756,12 +791,16 @@ def _mt5_date(value: str, default: date) -> str:
 
 
 def _launch_terminal(terminal_path: str | None, ini_path: Path,
-                     windows: bool, strategy_id: str) -> dict[str, Any]:
+                     windows: bool, strategy_id: str,
+                     launch_id: str) -> dict[str, Any]:
     if not terminal_path:
         return {"launched": False, "pid": None,
                 "note": "Terminal executable not found in the folder"}
-    prior = _LAST_LAUNCH.get("proc")
-    if prior is not None and prior.poll() is None:
+    with _LAUNCH_LOCK:
+        prior = next((r["proc"] for r in _LAUNCHES.values()
+                      if r.get("proc") is not None
+                      and r["proc"].poll() is None), None)
+    if prior is not None:
         return {"launched": False, "pid": prior.pid,
                 "note": "A terminal started from here is still running. Close it "
                         "before launching another tester run."}
@@ -784,21 +823,174 @@ def _launch_terminal(terminal_path: str | None, ini_path: Path,
     except OSError as exc:
         return {"launched": False, "pid": None,
                 "note": f"{type(exc).__name__}: {exc}"}
-    _LAST_LAUNCH["proc"] = proc
-    _LAST_LAUNCH["strategy_id"] = strategy_id
+    with _LAUNCH_LOCK:
+        _LAUNCHES[launch_id] = {"launch_id": launch_id, "proc": proc,
+                                "strategy_id": strategy_id, "pid": proc.pid,
+                                "status": "starting", "error": None,
+                                "exit_code": None, "note": None}
     return {"launched": True, "pid": proc.pid,
             "note": "Terminal started with the tester config. The report is "
-                    "written next to the config file when the run finishes."}
+                    "written next to the config file when the run finishes.",
+            "_proc": proc}
+
+
+def _watch_launch(launch_id: str, mql5: Path, proc: subprocess.Popen,
+                  seen: dict[str, int]) -> None:
+    """Wait for the tester to actually start, then record the outcome."""
+    try:
+        error = _tester_start_failure(mql5, proc, seen)
+    except Exception as exc:  # noqa: BLE001 - a watcher must never crash
+        error = f"{type(exc).__name__}: {exc}"
+    with _LAUNCH_LOCK:
+        rec = _LAUNCHES.get(launch_id)
+        if rec is None:
+            return
+        if error is not None:
+            rec["status"] = "failed"
+            rec["error"] = error
+        else:
+            rec["status"] = "running"
+
+
+def launch_status(launch_id: str) -> dict[str, Any]:
+    """How a tester launch went: starting -> running | failed | exited."""
+    with _LAUNCH_LOCK:
+        rec = _LAUNCHES.get(launch_id)
+        if rec is None:
+            raise ValueError(f"Unknown tester launch: {launch_id}")
+        proc = rec.get("proc")
+        if proc is not None and rec.get("status") in ("running", "starting"):
+            code = proc.poll()
+            if code is not None:
+                rec["status"] = "running" if code == 0 else "exited"
+                rec["exit_code"] = code
+        return {k: v for k, v in rec.items() if k != "proc"}
+
+
+def _log_text(path: Path) -> str:
+    """MT5 journals are UTF-16LE with a BOM; fall back to UTF-8."""
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return ""
+    try:
+        return raw.decode("utf-16")
+    except UnicodeError:
+        return raw.decode("utf-8", errors="ignore")
+
+
+def _newest_log(folder: Path) -> Path | None:
+    try:
+        files = [p for p in folder.iterdir() if p.suffix.lower() == ".log"]
+    except OSError:
+        return None
+    if not files:
+        return None
+    try:
+        return max(files, key=lambda p: p.stat().st_mtime)
+    except OSError:
+        return None
+
+
+_ACCOUNT_HINT = (
+    "MetaTrader refused to start the tester: the terminal has no trading "
+    "account logged in. Enter the account login, server and password below (the "
+    "tester needs an account even for history that is already on disk), or open "
+    "the terminal once and log in, then start the test again.")
+
+def _journal_dirs(mql5: Path) -> list[Path]:
+    """Terminal journal and tester journal, in that order."""
+    data_dir = mql5.parent
+    return [data_dir / "logs", data_dir / "Tester" / "logs"]
+
+
+def _journal_offsets(mql5: Path) -> dict[Path, int]:
+    """Byte position of every journal that exists before a launch."""
+    out: dict[Path, int] = {}
+    for folder in _journal_dirs(mql5):
+        path = _newest_log(folder)
+        if path is not None:
+            try:
+                out[path] = path.stat().st_size
+            except OSError:
+                pass
+    return out
+
+
+def _journal_since(mql5: Path, seen: dict[Path, int]) -> str:
+    """Journal text written after `seen` was taken (UTF-16 safe)."""
+    chunks: list[str] = []
+    for folder in _journal_dirs(mql5):
+        path = _newest_log(folder)
+        if path is None:
+            continue
+        try:
+            size = path.stat().st_size
+            start = seen.get(path, 0)
+            if start > size:
+                start = 0
+            elif start % 2:
+                start += 1
+            raw = path.read_bytes()[start:] if size > start else b""
+        except OSError:
+            continue
+        seen[path] = size
+        if not raw:
+            continue
+        try:
+            chunks.append(raw.decode("utf-16"))
+        except UnicodeError:
+            chunks.append(raw.decode("utf-8", errors="ignore"))
+    return "".join(chunks)
+
+
+def _tester_start_failure(mql5: Path, proc: subprocess.Popen,
+                          seen: dict[Path, int],
+                          seconds: float = 30.0) -> str | None:
+    """Explain why a `/config:` tester launch died before the test began.
+
+    MT5 exits immediately when it refuses to run the tester, and
+    `ShutdownTerminal=1` turns that into a terminal that opens and closes with
+    no backtest. The reason is only in the journals, so the launch is not
+    reported as started until either the test survives the watch window or the
+    journal explains the refusal.
+    """
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        text = _journal_since(mql5, seen)
+        reason = ""
+        for line in text.splitlines():
+            low = line.lower()
+            if "account is not specified" in low:
+                return _ACCOUNT_HINT
+            if "tester didn't start" in low or "shutdown with -" in low:
+                reason = line.split("\t")[-1].strip() or reason
+        if reason:
+            return f"MetaTrader closed before the test started: {reason}"
+        if proc.poll() is not None:
+            tail = _journal_since(mql5, seen)
+            for line in tail.splitlines():
+                if "account is not specified" in line.lower():
+                    return _ACCOUNT_HINT
+            return ("MetaTrader closed before the test started. Check the "
+                    "terminal journal (Logs) and the tester journal "
+                    "(Tester/Logs) for the reason.")
+        time.sleep(0.5)
+    return None
 
 
 def run_in_tester(raw_path: str, bank_id: str, strategy_id: str, symbol: str,
                   from_date: str = "", to_date: str = "",
                   deposit: float = 10000, leverage: str = "1:30",
-                  model: int = 1, launch: bool = True) -> dict[str, Any]:
+                  model: int = 1, launch: bool = True,
+                  login: str = "", password: str = "",
+                  server: str = "") -> dict[str, Any]:
     """Prepare (and optionally start) a strategy-tester run for one strategy.
 
     The timeframe always comes from the strategy itself; only the symbol is a
-    user choice (normally picked from the terminal's known symbols).
+    user choice (normally picked from the terminal's known symbols). Login
+    details are optional: they are written to the config's `[Common]` section so
+    a terminal that has no account logged in can still run the tester.
     """
     symbol = (symbol or "").strip()
     if not symbol:
@@ -874,7 +1066,18 @@ def run_in_tester(raw_path: str, bank_id: str, strategy_id: str, symbol: str,
             pass
     report_name = (f"SQX_reports\\{stem}" if windows else f"SQX_reports/{stem}")
     ini_path = runs_dir / f"{stem}_tester.ini"
-    lines = [
+    lines: list[str] = []
+    if login or password or server:
+        # Without an account the tester refuses to start at all, so log in from
+        # the config instead of asking the user to do it by hand.
+        lines += ["[Common]"]
+        if login:
+            lines.append(f"Login={login.strip()}")
+        if password:
+            lines.append(f"Password={password.strip()}")
+        if server:
+            lines.append(f"Server={server.strip()}")
+    lines += [
         "[Tester]",
         f"Expert=SQX\\{stem}",
         f"ExpertParameters={stem}.set",
@@ -898,10 +1101,27 @@ def run_in_tester(raw_path: str, bank_id: str, strategy_id: str, symbol: str,
     ]
     ini_path.write_text("\n".join(lines) + "\n")
 
-    launched = {"launched": False, "pid": None, "note": None}
+    launched: dict[str, Any] = {"launched": False, "pid": None, "note": None}
+    error = None
+    launch_id = ""
     if launch:
+        seen = _journal_offsets(mql5)
+        launch_id = uuid.uuid4().hex[:12]
         launched = _launch_terminal(chk["terminal"]["path"], ini_path, windows,
-                                    strategy_id)
+                                    strategy_id, launch_id)
+        proc = launched.pop("_proc", None)
+        if launched.get("launched") and proc is not None:
+            # The tester needs a few seconds to write its first journal lines;
+            # that check runs in the background so the request returns now.
+            threading.Thread(target=_watch_launch,
+                             args=(launch_id, mql5, proc, seen),
+                             daemon=True, name=f"mt5-launch-{launch_id}").start()
+        elif launch_id:
+            with _LAUNCH_LOCK:
+                rec = _LAUNCHES.get(launch_id)
+                if rec is not None:
+                    rec["status"] = "failed"
+                    rec["note"] = launched.get("note")
 
     return {
         "strategy_id": strategy_id,
@@ -918,5 +1138,9 @@ def run_in_tester(raw_path: str, bank_id: str, strategy_id: str, symbol: str,
         "report_ready": report.exists(),
         "compiled": bool(ex5.exists()),
         "recompiled": recompiled,
+        "error": error,
+        "account": login.strip(),
+        "launch_id": launch_id,
+        "launch_status": "starting" if launch_id else "none",
         **launched,
     }

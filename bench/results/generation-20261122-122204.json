@@ -1,0 +1,314 @@
+{
+  "generated_at": "2026-11-22T11:22:04+00:00",
+  "env": {
+    "host": "Linux x86_64",
+    "cpu_count": 4,
+    "python": "3.12.3",
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "numba": "0.68.1",
+    "duckdb": "2.0.0",
+    "symbol": "USDJPY",
+    "timeframe": "H4",
+    "reps": 2,
+    "indicators": 47
+  },
+  "context": {
+    "context_ms": 3767.6,
+    "m1_rows": 4392425,
+    "tf_rows": 18996,
+    "days": 3687,
+    "years": 11.79
+  },
+  "sampling": {
+    "per_spec_ms": 0.0739,
+    "specs_per_sec": 13539.7,
+    "sample_and_hash_ms": 0.0739
+  },
+  "backtest": {
+    "attempts": 24,
+    "compile_ms": 760.8,
+    "per_attempt_cold_ms": 269.1,
+    "per_attempt_warm_ms": 261.5,
+    "signals_ms": 153.1,
+    "simulate_ms": 0.0,
+    "overhead_ms": 116.0,
+    "indicator_computes_per_attempt": 6.4,
+    "cache_entries": 122
+  },
+  "generation": {
+    "attempts": 40,
+    "accepted": 3,
+    "accept_rate": 0.075,
+    "attempts_per_sec": 2.96,
+    "elapsed_s": 13.53,
+    "reject_reasons": {
+      "is:min_sharpe": 24,
+      "is:min_trades": 10,
+      "accepted": 3,
+      "is:stagnation": 2,
+      "oos:min_sharpe": 1
+    }
+  },
+  "threads": {
+    "cpu_count": 4,
+    "workers": 3,
+    "serial_attempts_per_sec": 3.77,
+    "pooled_attempts_per_sec": 4.3,
+    "scaling": 1.14
+  },
+  "persist": {
+    "batch": 25,
+    "batch_ms": 868.424,
+    "update_ms": 33.414,
+    "per_attempt_ms": 34.737
+  },
+  "projection": {
+    "assumptions": {
+      "sampling": [
+        3.0,
+        8.0,
+        15.0
+      ],
+      "signals": [
+        2.5,
+        5.0,
+        10.0
+      ],
+      "simulate": [
+        1.0,
+        1.15,
+        1.35
+      ],
+      "overhead": [
+        3.0,
+        6.0,
+        12.0
+      ],
+      "persist": [
+        1.0,
+        1.3,
+        2.0
+      ]
+    },
+    "baseline": {
+      "sampling": 0.074,
+      "signals": 153.1,
+      "simulate": 0.0,
+      "overhead": 116.0,
+      "persist": 34.737,
+      "total_ms": 303.91
+    },
+    "scenarios": {
+      "A. hot path only (signals + metrics in Rust)": {
+        "keys": [
+          "signals",
+          "overhead"
+        ],
+        "rows": [
+          {
+            "case": "low",
+            "per_attempt_ms": 134.7,
+            "speedup": 2.26,
+            "attempts_per_sec": 7.42,
+            "pooled_now_attempts_per_sec": 8.46,
+            "pooled_rust_attempts_per_sec": 20.04,
+            "attempts_for_200_accepted": 2667,
+            "wall_clock": "6.0 min",
+            "wall_clock_pooled": "2.2 min",
+            "base_wall_clock": "13.5 min",
+            "components": {
+              "sampling": 0.07,
+              "signals": 61.24,
+              "simulate": 0.0,
+              "overhead": 38.67,
+              "persist": 34.74
+            }
+          },
+          {
+            "case": "mid",
+            "per_attempt_ms": 84.8,
+            "speedup": 3.59,
+            "attempts_per_sec": 11.8,
+            "pooled_now_attempts_per_sec": 13.45,
+            "pooled_rust_attempts_per_sec": 31.85,
+            "attempts_for_200_accepted": 2667,
+            "wall_clock": "3.8 min",
+            "wall_clock_pooled": "83.7 s",
+            "base_wall_clock": "13.5 min",
+            "components": {
+              "sampling": 0.07,
+              "signals": 30.62,
+              "simulate": 0.0,
+              "overhead": 19.33,
+              "persist": 34.74
+            }
+          },
+          {
+            "case": "high",
+            "per_attempt_ms": 59.8,
+            "speedup": 5.08,
+            "attempts_per_sec": 16.73,
+            "pooled_now_attempts_per_sec": 19.07,
+            "pooled_rust_attempts_per_sec": 45.16,
+            "attempts_for_200_accepted": 2667,
+            "wall_clock": "2.7 min",
+            "wall_clock_pooled": "59.0 s",
+            "base_wall_clock": "13.5 min",
+            "components": {
+              "sampling": 0.07,
+              "signals": 15.31,
+              "simulate": 0.0,
+              "overhead": 9.67,
+              "persist": 34.74
+            }
+          }
+        ]
+      },
+      "B. attempt loop in Rust (sample + signals + sim + metrics)": {
+        "keys": [
+          "sampling",
+          "signals",
+          "simulate",
+          "overhead"
+        ],
+        "rows": [
+          {
+            "case": "low",
+            "per_attempt_ms": 134.7,
+            "speedup": 2.26,
+            "attempts_per_sec": 7.43,
+            "pooled_now_attempts_per_sec": 8.47,
+            "pooled_rust_attempts_per_sec": 20.05,
+            "attempts_for_200_accepted": 2667,
+            "wall_clock": "6.0 min",
+            "wall_clock_pooled": "2.2 min",
+            "base_wall_clock": "13.5 min",
+            "components": {
+              "sampling": 0.02,
+              "signals": 61.24,
+              "simulate": 0.0,
+              "overhead": 38.67,
+              "persist": 34.74
+            }
+          },
+          {
+            "case": "mid",
+            "per_attempt_ms": 84.7,
+            "speedup": 3.59,
+            "attempts_per_sec": 11.81,
+            "pooled_now_attempts_per_sec": 13.46,
+            "pooled_rust_attempts_per_sec": 31.88,
+            "attempts_for_200_accepted": 2667,
+            "wall_clock": "3.8 min",
+            "wall_clock_pooled": "83.7 s",
+            "base_wall_clock": "13.5 min",
+            "components": {
+              "sampling": 0.01,
+              "signals": 30.62,
+              "simulate": 0.0,
+              "overhead": 19.33,
+              "persist": 34.74
+            }
+          },
+          {
+            "case": "high",
+            "per_attempt_ms": 59.7,
+            "speedup": 5.09,
+            "attempts_per_sec": 16.75,
+            "pooled_now_attempts_per_sec": 19.09,
+            "pooled_rust_attempts_per_sec": 45.21,
+            "attempts_for_200_accepted": 2667,
+            "wall_clock": "2.7 min",
+            "wall_clock_pooled": "59.0 s",
+            "base_wall_clock": "13.5 min",
+            "components": {
+              "sampling": 0.0,
+              "signals": 15.31,
+              "simulate": 0.0,
+              "overhead": 9.67,
+              "persist": 34.74
+            }
+          }
+        ]
+      },
+      "C. attempt loop + persistence in Rust": {
+        "keys": [
+          "sampling",
+          "signals",
+          "simulate",
+          "overhead",
+          "persist"
+        ],
+        "rows": [
+          {
+            "case": "low",
+            "per_attempt_ms": 134.7,
+            "speedup": 2.26,
+            "attempts_per_sec": 7.43,
+            "pooled_now_attempts_per_sec": 8.47,
+            "pooled_rust_attempts_per_sec": 20.05,
+            "attempts_for_200_accepted": 2667,
+            "wall_clock": "6.0 min",
+            "wall_clock_pooled": "2.2 min",
+            "base_wall_clock": "13.5 min",
+            "components": {
+              "sampling": 0.02,
+              "signals": 61.24,
+              "simulate": 0.0,
+              "overhead": 38.67,
+              "persist": 34.74
+            }
+          },
+          {
+            "case": "mid",
+            "per_attempt_ms": 76.7,
+            "speedup": 3.96,
+            "attempts_per_sec": 13.04,
+            "pooled_now_attempts_per_sec": 14.87,
+            "pooled_rust_attempts_per_sec": 35.21,
+            "attempts_for_200_accepted": 2667,
+            "wall_clock": "3.4 min",
+            "wall_clock_pooled": "75.7 s",
+            "base_wall_clock": "13.5 min",
+            "components": {
+              "sampling": 0.01,
+              "signals": 30.62,
+              "simulate": 0.0,
+              "overhead": 19.33,
+              "persist": 26.72
+            }
+          },
+          {
+            "case": "high",
+            "per_attempt_ms": 42.4,
+            "speedup": 7.18,
+            "attempts_per_sec": 23.61,
+            "pooled_now_attempts_per_sec": 26.92,
+            "pooled_rust_attempts_per_sec": 63.75,
+            "attempts_for_200_accepted": 2667,
+            "wall_clock": "1.9 min",
+            "wall_clock_pooled": "41.8 s",
+            "base_wall_clock": "13.5 min",
+            "components": {
+              "sampling": 0.0,
+              "signals": 15.31,
+              "simulate": 0.0,
+              "overhead": 9.67,
+              "persist": 17.37
+            }
+          }
+        ]
+      }
+    },
+    "threads": {
+      "measured_scaling": 1.14,
+      "workers": 3,
+      "rust_scaling_assumed": 2.7
+    },
+    "amddahl": {
+      "kernel_share_pct": 0.0,
+      "max_attempt_speedup_if_kernel_unchanged": null
+    }
+  }
+}

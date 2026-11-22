@@ -12,7 +12,6 @@ import re
 from typing import Any
 
 from .indicators import INDICATORS
-from . import mql5_code
 
 TF_ENUM = {
     "M1": "PERIOD_M1",
@@ -98,7 +97,7 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
     exit_conds = ex.get("conditions", []) or []
     for c in long_conds + short_conds + exit_conds:
         ind_id = c.get("indicator")
-        if ind_id and not mql5_code.is_validated(ind_id):
+        if ind_id and ind_id not in INDICATORS:
             raise ValueError(
                 f"Indicator '{ind_id}' has no validated MQL5 implementation; "
                 "export is blocked. Implement or disable it first.")
@@ -240,6 +239,24 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
     add("")
     add('string SYM() { return (InpSymbol == "" ? _Symbol : InpSymbol); }')
     add("")
+    add("//--- Open position of *this* expert only --------------------------")
+    add("// A portfolio EA runs several strategies on the same chart, so a")
+    add("// position is only ours when its magic number matches; selecting by")
+    add("// symbol alone would let one strategy manage or close another's trade.")
+    add("ulong SQX_PosTicket()")
+    add("{")
+    add("   int total = PositionsTotal();")
+    add("   for(int i = 0; i < total; i++)")
+    add("   {")
+    add("      ulong ticket = PositionGetTicket(i);")
+    add("      if(ticket == 0) continue;")
+    add("      if(PositionGetString(POSITION_SYMBOL) != SYM()) continue;")
+    add("      if(PositionGetInteger(POSITION_MAGIC) != InpMagic) continue;")
+    add("      return ticket;")
+    add("   }")
+    add("   return 0;")
+    add("}")
+    add("")
     add("//--- Trade journal ------------------------------------------------")
     add('string SQX_JournalName()')
     add("{")
@@ -276,6 +293,8 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
     add("      if(ticket == 0) continue;")
     add("      long dtype = HistoryDealGetInteger(ticket, DEAL_TYPE);")
     add("      if(dtype != DEAL_TYPE_BUY && dtype != DEAL_TYPE_SELL) continue;")
+    add("      // Only this expert's deals: a portfolio runs many magics in one account.")
+    add("      if(HistoryDealGetInteger(ticket, DEAL_MAGIC) != InpMagic) continue;")
     add("      long posid = HistoryDealGetInteger(ticket, DEAL_POSITION_ID);")
     add("      if(posid == 0) continue;")
     add("      long entry = HistoryDealGetInteger(ticket, DEAL_ENTRY);")
@@ -399,7 +418,8 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
     add("   int hour = dt2.hour;")
     add("   int minute = dt2.min;")
     add("")
-    add("   if(PositionSelect(SYM()))")
+    add("   ulong posTicket = SQX_PosTicket();")
+    add("   if(posTicket != 0)")
     add("   {")
     add("      long posType = (long)PositionGetInteger(POSITION_TYPE);")
     add("      datetime entryTime = (datetime)PositionGetInteger(POSITION_TIME);")
@@ -416,50 +436,50 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
     add("            {")
     add("               double bid = SymbolInfoDouble(SYM(), SYMBOL_BID);")
     add("               double newSL = bid - trailDist;")
-    add("               if(newSL > posSL && newSL < bid) trade.PositionModify(SYM(), newSL, posTP);")
+    add("               if(newSL > posSL && newSL < bid) trade.PositionModify(posTicket, newSL, posTP);")
     add("            }")
     add("            else")
     add("            {")
     add("               double ask = SymbolInfoDouble(SYM(), SYMBOL_ASK);")
     add("               double newSL = ask + trailDist;")
-    add("               if((posSL == 0.0 || newSL < posSL) && newSL > ask) trade.PositionModify(SYM(), newSL, posTP);")
+    add("               if((posSL == 0.0 || newSL < posSL) && newSL > ask) trade.PositionModify(posTicket, newSL, posTP);")
     add("            }")
     add("         }")
     add("      }")
     add("")
     add(f"      if({max_bars} > 0 && barsInTrade >= {max_bars})")
     add("      {")
-    add("         trade.PositionClose(SYM());")
+    add("         trade.PositionClose(posTicket);")
     add("         cooldownLeft = InpCooldownBars;")
     add("         return;")
     add("      }")
     if close_session:
         add(f"      if(hour == {end_hour} && minute == 0)")
         add("      {")
-        add("         trade.PositionClose(SYM());")
+        add("         trade.PositionClose(posTicket);")
         add("         cooldownLeft = InpCooldownBars;")
         add("         return;")
         add("      }")
     if reverse:
         add("      if(posType == POSITION_TYPE_BUY && shortSignal)")
         add("      {")
-        add("         trade.PositionClose(SYM());")
+        add("         trade.PositionClose(posTicket);")
         add("         cooldownLeft = 0;")
         add("      }")
         add("      if(posType == POSITION_TYPE_SELL && longSignal)")
         add("      {")
-        add("         trade.PositionClose(SYM());")
+        add("         trade.PositionClose(posTicket);")
         add("         cooldownLeft = 0;")
         add("      }")
     add("      if(exitSignal)")
     add("      {")
-    add("         trade.PositionClose(SYM());")
+    add("         trade.PositionClose(posTicket);")
     add("         cooldownLeft = InpCooldownBars;")
     add("         return;")
     add("      }")
     add("   }")
     add("")
-    add("   if(!PositionSelect(SYM()) && cooldownLeft == 0)")
+    add("   if(posTicket == 0 && cooldownLeft == 0)")
     add("   {")
     add(f"      double slDist = {sl_expr};")
     add(f"      double tpDist = {tp_expr};")
@@ -512,7 +532,7 @@ def _module_code(spec: dict[str, Any], strategy_id: str, index: int,
                   "InpMagic", "InpDeviation", "InpPipSize", "InpSpreadPips",
                   "InpSlippagePips", "InpCommissionPerLot", "InpCooldownBars",
                   "InpJournal", "InpTradesFile", "SQX_JournalName",
-                  "SQX_WriteJournalFromHistory"):
+                  "SQX_WriteJournalFromHistory", "SQX_PosTicket"):
         code = re.sub(r"\b" + token + r"\b", f"s{index}_{token}", code)
     code = re.sub(r"\bh_(\d+)\b", rf"s{index}_h_\1", code)
     code = re.sub(r"\bh_atr_(\d+)\b", rf"s{index}_h_atr_\1", code)

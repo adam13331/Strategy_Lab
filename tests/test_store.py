@@ -64,3 +64,29 @@ def test_stress_roundtrip(tmp_path):
     assert rows[0]["survival"] is True
     assert rows[0]["stages"]["parameter_sensitivity"]["status"] == "passed"
     assert s.list_stress()[0]["stress_id"] == "stress_x"
+
+
+def test_reads_use_their_own_connection(tmp_path):
+    from sqx.store import Store
+
+    s = Store(tmp_path / "test.duckdb")
+    s.create_run("run1", "source", {}, 1)
+    # A read cursor is a separate connection, so it does not queue behind the
+    # writer -- and it still sees everything the writer committed.
+    assert s._read() is not s.conn
+    assert s._read() is s._read()
+    assert s.get_run("run1")["run_id"] == "run1"
+
+
+def test_bank_group_has_one_canonical_name(tmp_path):
+    from sqx.store import Store
+
+    s = Store(tmp_path / "test.duckdb")
+    s.create_run("run1", "source", {}, 1)
+    s.create_bank("bank_x", "Survivors", "run1", "rob1", {}, group="Stress")
+    for alias in ("stress", "Stress", "stress-testing", "testing"):
+        assert [b["bank_id"] for b in s.list_banks(group=alias)] == ["bank_x"]
+    row = s.list_banks()[0]
+    assert row["group"] == "stress_testing"
+    # One name on the wire: the old aliases are gone.
+    assert not {"bank_type", "category", "kind"} & set(row)

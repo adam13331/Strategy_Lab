@@ -1,0 +1,316 @@
+{
+  "generated_at": "2026-11-22T13:06:34.953377+00:00",
+  "bank": "bank_5201e038",
+  "strategies": 12,
+  "workers": 4,
+  "config": {
+    "source_run_id": "",
+    "bank_name": null,
+    "seed": 1234,
+    "strategy_ids": null,
+    "parameter": {
+      "enabled": true,
+      "rounds": 15,
+      "perturb_min_pct": 10.0,
+      "perturb_max_pct": 20.0,
+      "max_sharpe_drop_pct": 25.0,
+      "max_profit_factor_drop_pct": 30.0,
+      "min_profitable_pct": 80.0
+    },
+    "price_cost": {
+      "enabled": true,
+      "rounds": 3,
+      "noise_min_pct": 0.05,
+      "noise_max_pct": 0.1,
+      "max_sharpe_drop_pct": 25.0,
+      "cost_multiplier_min": 2.0,
+      "cost_multiplier_max": 3.0,
+      "min_profitable_pct": 100.0,
+      "baseline_slippage_pips": null,
+      "baseline_commission_per_lot": null
+    },
+    "shuffle": {
+      "enabled": true,
+      "rounds": 1000,
+      "p95_max_dd_multiple": 1.5,
+      "p99_max_dd_multiple": 2.0
+    },
+    "monte_carlo": {
+      "enabled": false,
+      "rounds": 500,
+      "method": "block_bootstrap",
+      "block_size": 240,
+      "min_profitable_pct": 75.0
+    },
+    "cross_market": {
+      "enabled": false,
+      "alternate_symbols": null,
+      "min_avg_profit_factor": 1.0
+    },
+    "skip_trades": {
+      "enabled": false,
+      "rounds": 1000,
+      "skip_pct": 0.1,
+      "min_profitable_pct": 75.0,
+      "max_median_sharpe_drop_pct": 50.0
+    },
+    "block_randomize": {
+      "enabled": false,
+      "rounds": 1000,
+      "block_size": 20,
+      "min_profitable_pct": 75.0,
+      "p95_max_dd_multiple": 1.5
+    },
+    "degrade_execution": {
+      "enabled": false,
+      "rounds": 500,
+      "degrade_min_pct": 10.0,
+      "degrade_max_pct": 30.0,
+      "min_profitable_pct": 75.0
+    },
+    "start_bar": {
+      "enabled": false,
+      "rounds": 10,
+      "max_sharpe_drop_pct": 40.0,
+      "min_profitable_pct": 60.0
+    },
+    "spread_slippage": {
+      "enabled": false,
+      "rounds": 50,
+      "spread_multiplier_max": 3.0,
+      "slippage_multiplier_max": 3.0,
+      "min_profitable_pct": 75.0,
+      "min_median_profit_factor": 1.0
+    }
+  },
+  "duplicate_specs": 0,
+  "stage1_scenarios": {
+    "requested": 180,
+    "unique": 180
+  },
+  "verdict_mismatches": [],
+  "runs": [
+    {
+      "mode": "strategy-major",
+      "wall_s": 104.50590817400007,
+      "survivors": 0,
+      "verdicts": {
+        "GBPJPY_H1_4e6fd94bad80_0011": {
+          "parameter_sensitivity": true,
+          "price_cost_sensitivity": false,
+          "trade_shuffling": false,
+          "monte_carlo": false,
+          "cross_market_validation": false
+        },
+        "XAUUSD_H1_4e6fd94bad80_0006": {
+          "parameter_sensitivity": true,
+          "price_cost_sensitivity": true,
+          "trade_shuffling": false,
+          "monte_carlo": false,
+          "cross_market_validation": false
+        },
+        "XAUUSD_H1_4e6fd94bad80_0010": {
+          "parameter_sensitivity": false,
+          "price_cost_sensitivity": false,
+          "trade_shuffling": false,
+          "monte_carlo": false,
+          "cross_market_validation": false
+        },
+        "XAUUSD_H1_4e6fd94bad80_0009": {
+          "parameter_sensitivity": false,
+          "price_cost_sensitivity": false,
+          "trade_shuffling": false,
+          "monte_carlo": false,
+          "cross_market_validation": false
+        },
+        "AUDJPY_H1_4e6fd94bad80_0012": {
+          "parameter_sensitivity": false,
+          "price_cost_sensitivity": false,
+          "trade_shuffling": false,
+          "monte_carlo": false,
+          "cross_market_validation": false
+        },
+        "USDJPY_H1_4e6fd94bad80_0004": {
+          "parameter_sensitivity": false,
+          "price_cost_sensitivity": false,
+          "trade_shuffling": false,
+          "monte_carlo": false,
+          "cross_market_validation": false
+        },
+        "XAUUSD_H1_4e6fd94bad80_0001": {
+          "parameter_sensitivity": true,
+          "price_cost_sensitivity": false,
+          "trade_shuffling": false,
+          "monte_carlo": false,
+          "cross_market_validation": false
+        },
+        "XAUUSD_H1_4e6fd94bad80_0022": {
+          "parameter_sensitivity": true,
+          "price_cost_sensitivity": false,
+          "trade_shuffling": false,
+          "monte_carlo": false,
+          "cross_market_validation": false
+        },
+        "USDJPY_H1_4e6fd94bad80_0017": {
+          "parameter_sensitivity": false,
+          "price_cost_sensitivity": false,
+          "trade_shuffling": false,
+          "monte_carlo": false,
+          "cross_market_validation": false
+        },
+        "AUDJPY_H1_4e6fd94bad80_0007": {
+          "parameter_sensitivity": false,
+          "price_cost_sensitivity": false,
+          "trade_shuffling": false,
+          "monte_carlo": false,
+          "cross_market_validation": false
+        },
+        "USDJPY_H1_4e6fd94bad80_0014": {
+          "parameter_sensitivity": false,
+          "price_cost_sensitivity": false,
+          "trade_shuffling": false,
+          "monte_carlo": false,
+          "cross_market_validation": false
+        },
+        "XAUUSD_H1_4e6fd94bad80_0016": {
+          "parameter_sensitivity": false,
+          "price_cost_sensitivity": false,
+          "trade_shuffling": false,
+          "monte_carlo": false,
+          "cross_market_validation": false
+        }
+      },
+      "backtests": 216,
+      "backtests_per_stage": {
+        "baseline": 216
+      },
+      "workers": 4,
+      "pass": 1,
+      "speedup_vs_strategy_major": 1.0
+    },
+    {
+      "mode": "stage-major",
+      "wall_s": 96.8634894809984,
+      "survivors": 0,
+      "alive": [],
+      "verdicts": {
+        "GBPJPY_H1_4e6fd94bad80_0011": {
+          "parameter_sensitivity": true,
+          "price_cost_sensitivity": false
+        },
+        "XAUUSD_H1_4e6fd94bad80_0006": {
+          "parameter_sensitivity": true,
+          "price_cost_sensitivity": true,
+          "trade_shuffling": false
+        },
+        "XAUUSD_H1_4e6fd94bad80_0010": {
+          "parameter_sensitivity": false
+        },
+        "XAUUSD_H1_4e6fd94bad80_0009": {
+          "parameter_sensitivity": false
+        },
+        "AUDJPY_H1_4e6fd94bad80_0012": {
+          "parameter_sensitivity": false
+        },
+        "USDJPY_H1_4e6fd94bad80_0004": {
+          "parameter_sensitivity": false
+        },
+        "XAUUSD_H1_4e6fd94bad80_0001": {
+          "parameter_sensitivity": true,
+          "price_cost_sensitivity": false
+        },
+        "XAUUSD_H1_4e6fd94bad80_0022": {
+          "parameter_sensitivity": true,
+          "price_cost_sensitivity": false
+        },
+        "USDJPY_H1_4e6fd94bad80_0017": {
+          "parameter_sensitivity": false
+        },
+        "AUDJPY_H1_4e6fd94bad80_0007": {
+          "parameter_sensitivity": false
+        },
+        "USDJPY_H1_4e6fd94bad80_0014": {
+          "parameter_sensitivity": false
+        },
+        "XAUUSD_H1_4e6fd94bad80_0016": {
+          "parameter_sensitivity": false
+        }
+      },
+      "per_stage": {
+        "parameter_sensitivity": 84.86,
+        "price_cost_sensitivity": 11.98,
+        "trade_shuffling": 0.03
+      },
+      "backtests": 204,
+      "backtests_per_stage": {
+        "parameter_sensitivity": 180,
+        "price_cost_sensitivity": 24
+      },
+      "workers": 4,
+      "pass": 0,
+      "speedup_vs_strategy_major": 1.079
+    },
+    {
+      "mode": "stage-major-early",
+      "wall_s": 62.39228802800062,
+      "survivors": 0,
+      "alive": [],
+      "verdicts": {
+        "GBPJPY_H1_4e6fd94bad80_0011": {
+          "parameter_sensitivity": true,
+          "price_cost_sensitivity": false
+        },
+        "XAUUSD_H1_4e6fd94bad80_0006": {
+          "parameter_sensitivity": true,
+          "price_cost_sensitivity": true,
+          "trade_shuffling": false
+        },
+        "XAUUSD_H1_4e6fd94bad80_0010": {
+          "parameter_sensitivity": false
+        },
+        "XAUUSD_H1_4e6fd94bad80_0009": {
+          "parameter_sensitivity": false
+        },
+        "AUDJPY_H1_4e6fd94bad80_0012": {
+          "parameter_sensitivity": false
+        },
+        "USDJPY_H1_4e6fd94bad80_0004": {
+          "parameter_sensitivity": false
+        },
+        "XAUUSD_H1_4e6fd94bad80_0001": {
+          "parameter_sensitivity": true,
+          "price_cost_sensitivity": false
+        },
+        "XAUUSD_H1_4e6fd94bad80_0022": {
+          "parameter_sensitivity": true,
+          "price_cost_sensitivity": false
+        },
+        "USDJPY_H1_4e6fd94bad80_0017": {
+          "parameter_sensitivity": false
+        },
+        "AUDJPY_H1_4e6fd94bad80_0007": {
+          "parameter_sensitivity": false
+        },
+        "USDJPY_H1_4e6fd94bad80_0014": {
+          "parameter_sensitivity": false
+        },
+        "XAUUSD_H1_4e6fd94bad80_0016": {
+          "parameter_sensitivity": false
+        }
+      },
+      "per_stage": {
+        "parameter_sensitivity": 50.54,
+        "price_cost_sensitivity": 11.82,
+        "trade_shuffling": 0.03
+      },
+      "backtests": 146,
+      "backtests_per_stage": {
+        "parameter_sensitivity": 122,
+        "price_cost_sensitivity": 24
+      },
+      "workers": 4,
+      "pass": 1,
+      "speedup_vs_strategy_major": 1.675
+    }
+  ]
+}

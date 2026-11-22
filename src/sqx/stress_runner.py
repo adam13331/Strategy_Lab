@@ -85,6 +85,46 @@ def planned_tests(cfg: StressConfig, alternates: int) -> int:
     return total
 
 
+def _find_strategy(strategy_id: str) -> dict[str, Any] | None:
+    """A strategy by id, whether it is still in its run or already banked."""
+    rec = store.get_strategy(strategy_id)
+    if rec:
+        return rec
+    for bank in store.list_banks():
+        row = store.get_bank_strategy(bank["bank_id"], strategy_id)
+        if row:
+            return row
+    return None
+
+
+def _resolve_rows(config: StressConfig) -> list[dict[str, Any]]:
+    """The strategies this stress run tests.
+
+    An explicit ``strategy_ids`` selection wins and may name any strategy, from
+    any run or bank: that is how a single strategy found by hand goes through
+    the same five stages after the bulk generation has finished. Without a
+    selection the run's whole accepted set is tested, as before.
+    """
+    if config.strategy_ids:
+        rows: list[dict[str, Any]] = []
+        for strategy_id in config.strategy_ids:
+            rec = _find_strategy(strategy_id)
+            if not rec:
+                raise ValueError(f"Strategy not found: {strategy_id}")
+            rows.append({
+                "strategy_id": strategy_id,
+                "symbol": rec.get("symbol", ""),
+                "timeframe": rec.get("timeframe", ""),
+                "run_id": rec.get("run_id", "") or "",
+            })
+        return rows
+    if not config.source_run_id:
+        raise ValueError("Select strategies to test, or a source run")
+    if not store.get_run(config.source_run_id):
+        raise ValueError("Source run not found")
+    return store.list_strategies(config.source_run_id, limit=5000)
+
+
 class StressManager:
     def __init__(self) -> None:
         self.active: dict[str, StressState] = {}
@@ -94,27 +134,34 @@ class StressManager:
         return self.active.get(stress_id)
 
     def start(self, config: StressConfig, name: str | None = None,
-              clear_banks: bool = True) -> dict[str, Any]:
-        run = store.get_run(config.source_run_id)
-        if not run:
-            raise ValueError("Source run not found")
-        rows = store.list_strategies(config.source_run_id, limit=5000)
-        if config.strategy_ids:
-            wanted = set(config.strategy_ids)
-            rows = [r for r in rows if r["strategy_id"] in wanted]
+              clear_banks: bool = False) -> dict[str, Any]:
+        rows = _resolve_rows(config)
         if not rows:
-            raise ValueError("The source run has no accepted strategies to test")
+            raise ValueError("Nothing to test: the source run has no accepted strategies")
         if not config.enabled_stages():
             raise ValueError("Enable at least one pipeline stage")
+        if config.strategy_ids and not config.source_run_id:
+            derived = rows[0].get("run_id") or ""
+            if derived:
+                config = config.model_copy(update={"source_run_id": derived})
 
         configured = config.cross_market.alternate_symbols
         alternate_count = (len(configured) if configured else
                            max(0, len(store.symbols()) - 1))
-        if clear_banks:
-            store.delete_banks(group="stress_testing",
-                               source_run_id=config.source_run_id)
+        # Replacing earlier banks is opt-in: it is destructive, and a
+        # hand-picked selection must never delete another pipeline's output.
+        deleted_banks = 0
+        if clear_banks and not config.strategy_ids:
+            deleted_banks = store.delete_banks(
+                group="stress_testing", source_run_id=config.source_run_id)
         stress_id = uuid.uuid4().hex[:12]
-        stress_name = name or f"Stress pipeline {config.source_run_id}"
+        if name:
+            stress_name = name
+        elif config.strategy_ids:
+            stress_name = (f"Manual stress {rows[0]['strategy_id']}" if len(rows) == 1
+                           else f"Manual stress {len(rows)} strategies")
+        else:
+            stress_name = f"Stress pipeline {config.source_run_id}"
         store.create_stress(stress_id, stress_name, config.source_run_id,
                             config.model_dump())
         st = StressState(stress_id, config)
@@ -126,6 +173,7 @@ class StressManager:
                          name=f"stress-{stress_id}").start()
         return {"stress_id": stress_id, "name": stress_name,
                 "strategies": len(rows),
+                "deleted_banks": deleted_banks,
                 "tests_requested": st.tests_requested}
 
     def stop(self, stress_id: str) -> bool:
@@ -178,7 +226,11 @@ class StressManager:
         try:
             source = store.get_run(cfg.source_run_id) or {}
             src_cfg = source.get("config") or {}
-            timeframe = src_cfg.get("timeframe", "H4")
+            # A hand-picked strategy can come from a run that no longer exists;
+            # its own timeframe is then the only source of truth.
+            own_timeframes = {str(r.get("timeframe") or "").upper() for r in rows} - {""}
+            timeframe = (src_cfg.get("timeframe")
+                         or (own_timeframes.pop() if len(own_timeframes) == 1 else "H4"))
             oos_pct = int(src_cfg.get("oos_pct", 40))
             session = src_cfg.get("session") or {}
             contexts: dict[tuple[str, str], Context] = {}
@@ -188,11 +240,13 @@ class StressManager:
 
             enabled = cfg.enabled_stages()
 
-            # Prepare per-strategy data.
-            prepared: list[dict[str, Any]] = []
+            # Contexts are large and shared, so they are loaded once per
+            # (symbol, timeframe) before the pool starts; the baselines are one
+            # backtest per strategy and run in parallel.
+            tasks: list[tuple[dict[str, Any], str, dict[str, Any], Any, list]] = []
             for row in rows:
                 sid = row["strategy_id"]
-                spec_rec = store.get_strategy(sid)
+                spec_rec = _find_strategy(sid)
                 if not spec_rec:
                     continue
                 spec = spec_rec.get("spec") or {}
@@ -201,9 +255,14 @@ class StressManager:
                 if key not in contexts:
                     contexts[key] = load_context(
                         symbol, timeframe, oos_pct, session)
-                ctx = contexts[key]
                 alternates = self._alternates(
                     cfg, symbol, timeframe, oos_pct, session, contexts)
+                tasks.append((row, sid, spec, contexts[key], alternates))
+
+            def prepare_one(task):
+                row, sid, spec, ctx, alternates = task
+                if st.stop.is_set():
+                    return None
                 baseline = _baseline(spec, ctx)
                 base = {
                     "metrics_all": baseline["metrics_all"],
@@ -216,10 +275,24 @@ class StressManager:
                     "_balance": float(
                         spec.get("risk", {}).get("balance", 10000.0)),
                 }
-                prepared.append({
-                    "row": row, "sid": sid, "spec": spec, "symbol": symbol,
+                return {
+                    "row": row, "sid": sid, "spec": spec,
+                    "symbol": row.get("symbol") or spec.get("symbol", ""),
                     "ctx": ctx, "alternates": alternates, "base": base,
-                })
+                }
+
+            prepared: list[dict[str, Any]] = []
+            if not st.stop.is_set():
+                with st.lock:
+                    st.current = {"phase": "preparing", "done": 0,
+                                  "total": len(tasks)}
+                with ThreadPoolExecutor(max_workers=workers) as prep_pool:
+                    for i, item in enumerate(prep_pool.map(prepare_one, tasks), 1):
+                        with st.lock:
+                            st.current = {"phase": "preparing", "done": i,
+                                          "total": len(tasks)}
+                        if item is not None:
+                            prepared.append(item)
 
             st.strategies_total = len(prepared)
             with st.lock:
@@ -553,7 +626,9 @@ class StressManager:
 
     def _create_bank(self, st: StressState, cfg: StressConfig) -> str:
         bank_id = "bank_" + uuid.uuid4().hex[:8]
-        name = cfg.bank_name or f"Stress survivors of {cfg.source_run_id}"
+        name = cfg.bank_name or (
+            f"Stress survivors of {cfg.source_run_id}" if cfg.source_run_id
+            else f"Stress survivors ({st.strategies_total} picked)")
         store.create_bank(bank_id, name, cfg.source_run_id, st.stress_id,
                           cfg.model_dump(), group="stress_testing")
         bank_dir(bank_id)

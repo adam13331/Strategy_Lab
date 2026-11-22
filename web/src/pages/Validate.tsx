@@ -10,10 +10,12 @@ type Tab = "stress" | "walkforward" | "whatif" | "revalidate";
 
 type StrategyRef = { strategy_id: string; symbol: string; timeframe: string; run_id?: string };
 
-export function ValidatePage({ runs, goBanks }: {
+export function ValidatePage({ runs, goBanks, initialStrategyId, initialTab }: {
   runs: RunInfo[]; goBanks?: (bankId?: string) => void;
+  initialStrategyId?: string;
+  initialTab?: Tab;
 }) {
-  const [tab, setTab] = useState<Tab>("stress");
+  const [tab, setTab] = useState<Tab>(initialTab || "stress");
   const [strategies, setStrategies] = useState<StrategyRef[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -22,6 +24,12 @@ export function ValidatePage({ runs, goBanks }: {
       .then((r) => setStrategies(r.items || []))
       .catch(() => {});
   }, [runs.length]);
+
+  // Arriving from a run or the library with a strategy in hand: open the tab the
+  // caller asked for, with that strategy selected.
+  useEffect(() => {
+    if (initialTab) setTab(initialTab);
+  }, [initialTab]);
 
   return (
     <div className="page">
@@ -34,10 +42,14 @@ export function ValidatePage({ runs, goBanks }: {
         { id: "revalidate", label: "Revalidate" },
       ]} />
       <ErrorBox error={error} />
-      {tab === "stress" && <StressPanel runs={runs} goBanks={goBanks} />}
-      {tab === "walkforward" && <WalkForward strategies={strategies} onError={setError} />}
-      {tab === "whatif" && <WhatIf strategies={strategies} onError={setError} />}
-      {tab === "revalidate" && <Revalidate onError={setError} />}
+      {tab === "stress" && <StressPanel runs={runs} goBanks={goBanks}
+        initialStrategyId={initialStrategyId} />}
+      {tab === "walkforward" && <WalkForward strategies={strategies}
+        initialId={initialStrategyId} onError={setError} />}
+      {tab === "whatif" && <WhatIf strategies={strategies}
+        initialId={initialStrategyId} onError={setError} />}
+      {tab === "revalidate" && <Revalidate strategies={strategies}
+        initialId={initialStrategyId} onError={setError} />}
     </div>
   );
 }
@@ -59,10 +71,11 @@ function StrategyPicker({ value, onChange, strategies }: {
   );
 }
 
-function WalkForward({ strategies, onError }: {
-  strategies: StrategyRef[]; onError: (e: string | null) => void;
+function WalkForward({ strategies, initialId, onError }: {
+  strategies: StrategyRef[]; initialId?: string;
+  onError: (e: string | null) => void;
 }) {
-  const [id, setId] = useState("");
+  const [id, setId] = useState(initialId || "");
   const [isDays, setIsDays] = useState(252);
   const [oosDays, setOosDays] = useState(63);
   const [candidates, setCandidates] = useState(8);
@@ -173,10 +186,11 @@ function WalkForward({ strategies, onError }: {
   );
 }
 
-function WhatIf({ strategies, onError }: {
-  strategies: StrategyRef[]; onError: (e: string | null) => void;
+function WhatIf({ strategies, initialId, onError }: {
+  strategies: StrategyRef[]; initialId?: string;
+  onError: (e: string | null) => void;
 }) {
-  const [id, setId] = useState("");
+  const [id, setId] = useState(initialId || "");
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState<any>(null);
 
@@ -272,10 +286,15 @@ function WhatIf({ strategies, onError }: {
   );
 }
 
-function Revalidate({ onError }: { onError: (e: string | null) => void }) {
+function Revalidate({ strategies, initialId, onError }: {
+  strategies: StrategyRef[]; initialId?: string;
+  onError: (e: string | null) => void;
+}) {
   const [bankId, setBankId] = useState("");
+  const [strategyId, setStrategyId] = useState(initialId || "");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<any>(null);
+  const [single, setSingle] = useState<any>(null);
   const [history, setHistory] = useState<any[]>([]);
 
   async function loadHistory() {
@@ -296,8 +315,43 @@ function Revalidate({ onError }: { onError: (e: string | null) => void }) {
     setBusy(false);
   }
 
+  async function runOne() {
+    if (!strategyId) return;
+    setBusy(true); onError(null); setSingle(null);
+    try {
+      const r = await api.post<any>("/api/validation/revalidate",
+        { strategy_id: strategyId });
+      setSingle(r);
+      await loadHistory();
+    } catch (e) { onError(String(e)); }
+    setBusy(false);
+  }
+
   return (
     <>
+      <Section title="Revalidate one strategy"
+        subtitle="Re-runs a single accepted or banked strategy on today's data with the current gates, ratios and cross-checks, then records the change.">
+        <div className="form-grid">
+          <StrategyPicker value={strategyId} onChange={setStrategyId} strategies={strategies} />
+          <div className="form-action">
+            <button className="btn primary" onClick={runOne} disabled={busy || !strategyId}>
+              {busy ? "Revalidating…" : "Revalidate strategy"}
+            </button>
+          </div>
+        </div>
+      </Section>
+      {single && (
+        <Section title={`Result · ${single.strategy_id}`}>
+          <div className="stat-grid three">
+            <div className="stat"><span className="stat-label">Status</span>
+              <span className="stat-value">{single.status}</span></div>
+            <div className="stat"><span className="stat-label">Gate</span>
+              <span className="stat-value">{single.gate_segment || "—"}</span></div>
+            <div className="stat"><span className="stat-label">Reason</span>
+              <span className="stat-value">{single.reason || "—"}</span></div>
+          </div>
+        </Section>
+      )}
       <Section title="Revalidate a bank" subtitle="Re-runs every banked strategy on today's data with the current gates, ratios and cross-checks, then records the change.">
         <div className="form-grid">
           <Field label="Bank id" hint="Copy it from the Library page.">

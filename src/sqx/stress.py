@@ -195,7 +195,9 @@ class SpreadSlippageStage(BaseModel):
 
 
 class StressConfig(BaseModel):
-    source_run_id: str
+    # Empty when the caller picks strategies directly (``strategy_ids``): the
+    # run they came from is then only used for timeframe/OOS/session defaults.
+    source_run_id: str = ""
     bank_name: str | None = None
     seed: int = 2026
     strategy_ids: list[str] | None = None
@@ -291,11 +293,38 @@ def _check(name: str, value: float, threshold: float,
             "unit": unit, "passed": bool(ok)}
 
 
+# Within-stage fail-fast: a stage whose pass rule is a share threshold is
+# already lost once too many scenarios have failed, so stop paying for the
+# rest of its rounds. Set to False to reproduce the exhaustive pipeline (the
+# bench harness does this to measure the saving).
+OPTIMIZE_SCENARIOS = True
+
+
+def share_unreachable(results: list[dict[str, Any]], total: int,
+                      min_pct: float, key: str = "net_return") -> bool:
+    """True when no completion of this stage can reach ``min_pct`` profitable.
+
+    The best possible outcome is that every remaining round is profitable, so
+    the verdict is decided as soon as even that cannot pass.
+    """
+    if not OPTIMIZE_SCENARIOS or total <= 0 or not results:
+        return False
+    ok = sum(1 for r in results if float(r.get(key, 0.0)) > 0)
+    remaining = max(0, int(total) - len(results))
+    return 100.0 * (ok + remaining) / int(total) < float(min_pct)
+
+
 def _run_batch(fn: Callable[[int], dict[str, Any]], indices: list[int],
                pool, batch: int, stage_key: str,
                progress: Callable[[str, int], None] | None,
-               stop_event) -> list[dict[str, Any]]:
-    """Evaluate independent scenarios, keeping peak memory bounded."""
+               stop_event,
+               abort: Callable[[list[dict[str, Any]]], bool] | None = None,
+               ) -> list[dict[str, Any]]:
+    """Evaluate independent scenarios, keeping peak memory bounded.
+
+    ``abort`` is polled after every chunk; returning True stops the stage with
+    the scenarios computed so far (fail-fast inside a stage).
+    """
     out: list[dict[str, Any]] = []
     for start in range(0, len(indices), batch):
         if stop_event is not None and stop_event.is_set():
@@ -309,6 +338,8 @@ def _run_batch(fn: Callable[[int], dict[str, Any]], indices: list[int],
         out.extend(results)
         if progress:
             progress(stage_key, len(results))
+        if abort is not None and abort(out):
+            break
     return out
 
 
@@ -688,9 +719,12 @@ def run_parameter_stage(spec, ctx, base, stage: ParameterStage, cfg: StressConfi
         sc_spec = perturb_parameters(spec, pct, local)
         return run_backtest(sc_spec, ctx, IndicatorCache())["metrics_all"]
 
-    metrics = _run_batch(one, list(range(stage.rounds)), pool, 4, key,
-                         progress, stop_event)
+    metrics = _run_batch(
+        one, list(range(stage.rounds)), pool, 4, key, progress, stop_event,
+        abort=lambda res: share_unreachable(res, stage.rounds,
+                                            stage.min_profitable_pct))
     stopped = stop_event is not None and stop_event.is_set()
+    early = len(metrics) < stage.rounds and not stopped
     sharpe_drop = _drop_pct(base["sharpe"], _pct(
         [float(m.get("sharpe", 0.0)) for m in metrics], 50))
     pf_drop = _drop_pct(base["profit_factor"], _pct(
@@ -714,6 +748,7 @@ def run_parameter_stage(spec, ctx, base, stage: ParameterStage, cfg: StressConfi
         "profitable_variants": sum(
             1 for m in metrics if m.get("net_return", 0.0) > 0),
     }
+    extra["aborted_early"] = early
     return _stage_record(
         key, passed, checks, stage.rounds, metrics, extra,
         status="stopped" if stopped else None)
@@ -760,9 +795,14 @@ def run_price_cost_stage(spec, ctx, base, stage: PriceCostStage,
     stopped = stop_event is not None and stop_event.is_set()
     cost_metrics: list[dict[str, Any]] = []
     if not stopped:
-        cost_metrics = _run_batch(cost_one, list(range(stage.rounds)), pool,
-                                  4, key, progress, stop_event)
+        cost_metrics = _run_batch(
+            cost_one, list(range(stage.rounds)), pool, 4, key, progress,
+            stop_event,
+            abort=lambda res: share_unreachable(res, stage.rounds,
+                                                stage.min_profitable_pct))
         stopped = stop_event is not None and stop_event.is_set()
+    early = (len(price_metrics) < stage.rounds
+             or len(cost_metrics) < stage.rounds) and not stopped
 
     price_sharpe_drop = _drop_pct(
         base["sharpe"],
@@ -797,6 +837,7 @@ def run_price_cost_stage(spec, ctx, base, stage: PriceCostStage,
             "baseline_fallback": fallback,
         },
     }
+    extra["aborted_early"] = early
     return _stage_record(
         key, passed, checks, stage.rounds * 2, all_metrics, extra,
         status="stopped" if stopped else None)
@@ -856,15 +897,19 @@ def run_monte_carlo_stage(spec, ctx, base, stage: MonteCarloStage,
         sc_ctx = synthetic_context(ctx, shape, returns)
         return run_backtest(spec, sc_ctx, IndicatorCache())["metrics_all"]
 
-    metrics = _run_batch(one, list(range(stage.rounds)), pool, 2, key,
-                         progress, stop_event)
+    metrics = _run_batch(
+        one, list(range(stage.rounds)), pool, 2, key, progress, stop_event,
+        abort=lambda res: share_unreachable(res, stage.rounds,
+                                            stage.min_profitable_pct))
     stopped = stop_event is not None and stop_event.is_set()
+    early = len(metrics) < stage.rounds and not stopped
     profitable = _profitable_share(metrics)
     checks = [_check("profitable_paths_pct", profitable,
                      stage.min_profitable_pct, ">=", "%")]
     passed = (all(c["passed"] for c in checks)
               and len(metrics) == stage.rounds)
     extra = {
+        "aborted_early": early,
         "method": stage.method,
         "block_size": stage.block_size if stage.method == "block_bootstrap" else None,
         "profitable_paths": sum(
@@ -959,8 +1004,12 @@ def run_skip_trades_stage(base, stage: SkipTradesStage, cfg: StressConfig,
         return _trade_metrics(pnls[keep], balance)
 
     metrics = _run_batch(one, list(range(stage.rounds)), None, stage.rounds,
-                         key, progress, stop_event)
+                         key, progress, stop_event,
+                         abort=lambda res: share_unreachable(
+                             res, stage.rounds,
+                             stage.min_profitable_pct))
     stopped = stop_event is not None and stop_event.is_set()
+    early = len(metrics) < stage.rounds and not stopped
     profitable = _profitable_share(metrics)
     med_sharpe = _pct([float(m["sharpe"]) for m in metrics], 50)
     checks = [
@@ -969,7 +1018,8 @@ def run_skip_trades_stage(base, stage: SkipTradesStage, cfg: StressConfig,
                stage.max_median_sharpe_drop_pct, "<=", "%"),
     ]
     passed = all(c["passed"] for c in checks) and len(metrics) == stage.rounds
-    extra = {"skip_pct": stage.skip_pct, "closed_trades": len(pnls),
+    extra = {
+        "aborted_early": early,"skip_pct": stage.skip_pct, "closed_trades": len(pnls),
              "median_net_return": _pct([m["net_return"] for m in metrics], 50)}
     return _stage_record(key, passed, checks, stage.rounds, metrics, extra,
                          status="stopped" if stopped else None)
@@ -997,15 +1047,20 @@ def run_block_randomize_stage(base, stage: BlockRandomizeStage, cfg: StressConfi
         return _trade_metrics(np.concatenate([blocks[i] for i in order]), balance)
 
     metrics = _run_batch(one, list(range(stage.rounds)), None, stage.rounds,
-                         key, progress, stop_event)
+                         key, progress, stop_event,
+                         abort=lambda res: share_unreachable(
+                             res, stage.rounds,
+                             stage.min_profitable_pct))
     stopped = stop_event is not None and stop_event.is_set()
+    early = len(metrics) < stage.rounds and not stopped
     p95_dd = _pct([float(m["max_dd"]) for m in metrics], 95)
     checks = [_check("p95_max_dd_multiple", p95_dd / base_dd,
                      stage.p95_max_dd_multiple, "<=", "x"),
               _check("profitable_paths_pct", _profitable_share(metrics),
                      stage.min_profitable_pct, ">=", "%")]
     passed = all(c["passed"] for c in checks) and len(metrics) == stage.rounds
-    extra = {"block_size": stage.block_size, "p95_max_dd": round(p95_dd, 4),
+    extra = {
+        "aborted_early": early,"block_size": stage.block_size, "p95_max_dd": round(p95_dd, 4),
              "blocks": len(blocks)}
     return _stage_record(key, passed, checks, stage.rounds, metrics, extra,
                          status="stopped" if stopped else None)
@@ -1031,12 +1086,17 @@ def run_degrade_execution_stage(base, stage: DegradeExecutionStage,
         return _trade_metrics(degraded, balance)
 
     metrics = _run_batch(one, list(range(stage.rounds)), None, stage.rounds,
-                         key, progress, stop_event)
+                         key, progress, stop_event,
+                         abort=lambda res: share_unreachable(
+                             res, stage.rounds,
+                             stage.min_profitable_pct))
     stopped = stop_event is not None and stop_event.is_set()
+    early = len(metrics) < stage.rounds and not stopped
     checks = [_check("profitable_paths_pct", _profitable_share(metrics),
                      stage.min_profitable_pct, ">=", "%")]
     passed = all(c["passed"] for c in checks) and len(metrics) == stage.rounds
-    extra = {"degrade_pct": [stage.degrade_min_pct, stage.degrade_max_pct]}
+    extra = {
+        "aborted_early": early,"degrade_pct": [stage.degrade_min_pct, stage.degrade_max_pct]}
     return _stage_record(key, passed, checks, stage.rounds, metrics, extra,
                          status="stopped" if stopped else None)
 
@@ -1057,8 +1117,12 @@ def run_start_bar_stage(spec, ctx, base, stage: StartBarStage,
         return {**m, "offset": offset}
 
     metrics = _run_batch(one, list(range(stage.rounds)), pool, 2, key,
-                         progress, stop_event)
+                         progress, stop_event,
+                         abort=lambda res: share_unreachable(
+                             res, stage.rounds,
+                             stage.min_profitable_pct))
     stopped = stop_event is not None and stop_event.is_set()
+    early = len(metrics) < stage.rounds and not stopped
     worst = min((float(m.get("sharpe", 0.0)) for m in metrics), default=0.0)
     checks = [
         _check("worst_sharpe_drop_pct", _drop_pct(base_sharpe, worst),
@@ -1067,7 +1131,8 @@ def run_start_bar_stage(spec, ctx, base, stage: StartBarStage,
                stage.min_profitable_pct, ">=", "%"),
     ]
     passed = all(c["passed"] for c in checks) and len(metrics) == stage.rounds
-    extra = {"offsets": [int(m["offset"]) for m in metrics],
+    extra = {
+        "aborted_early": early,"offsets": [int(m["offset"]) for m in metrics],
              "worst_sharpe": round(worst, 4)}
     return _stage_record(key, passed, checks, stage.rounds, metrics, extra,
                          status="stopped" if stopped else None)
@@ -1097,8 +1162,12 @@ def run_spread_slippage_stage(spec, ctx, stage: SpreadSlippageStage,
                 "slippage_multiplier": round(lm, 4)}
 
     metrics = _run_batch(one, list(range(stage.rounds)), pool, 2, key,
-                         progress, stop_event)
+                         progress, stop_event,
+                         abort=lambda res: share_unreachable(
+                             res, stage.rounds,
+                             stage.min_profitable_pct))
     stopped = stop_event is not None and stop_event.is_set()
+    early = len(metrics) < stage.rounds and not stopped
     med_pf = _pct([float(m.get("profit_factor", 0.0)) for m in metrics], 50)
     checks = [
         _check("profitable_paths_pct", _profitable_share(metrics),
@@ -1107,7 +1176,8 @@ def run_spread_slippage_stage(spec, ctx, stage: SpreadSlippageStage,
                stage.min_median_profit_factor, ">=", ""),
     ]
     passed = all(c["passed"] for c in checks) and len(metrics) == stage.rounds
-    extra = {"baseline_spread_pips": base_spread,
+    extra = {
+        "aborted_early": early,"baseline_spread_pips": base_spread,
              "baseline_slippage_pips": base_slippage,
              "baseline_commission_per_lot": commission}
     return _stage_record(key, passed, checks, stage.rounds, metrics, extra,

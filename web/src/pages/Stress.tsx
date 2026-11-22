@@ -1,6 +1,6 @@
 import React from "react";
 import { api, fmt, pct } from "../api";
-import { Badge, ErrorBox, Num, Section, Seg, Toggle } from "../components";
+import { Badge, ErrorBox, Num, ReplaceBanks, Section, Seg, Toggle } from "../components";
 import type {
   RunInfo, StressConfig, StressResult, StressRun, StressStageResult,
 } from "../types";
@@ -40,8 +40,9 @@ function stageTone(status?: string): "good" | "bad" | "warn" | "neutral" | "acce
   return "neutral";
 }
 
-export function StressPanel({ runs, goBanks }: {
+export function StressPanel({ runs, goBanks, initialStrategyId }: {
   runs: RunInfo[]; goBanks?: (bankId?: string) => void;
+  initialStrategyId?: string;
 }) {
   const withAccepted = runs.filter((r) => (r.stats?.accepted ?? 0) > 0);
   const initialSource = (withAccepted.find((r) => r.status === "completed")
@@ -53,6 +54,15 @@ export function StressPanel({ runs, goBanks }: {
   const [current, setCurrent] = React.useState<StressRun | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [starting, setStarting] = React.useState(false);
+  const [replaceBanks, setReplaceBanks] = React.useState(false);
+  const [note, setNote] = React.useState<string | null>(null);
+  // null means "every accepted strategy of the source run"; an array is an
+  // explicit hand-picked selection, which the backend accepts across runs and
+  // banks.
+  const [picked, setPicked] = React.useState<string[] | null>(
+    initialStrategyId ? [initialStrategyId] : null);
+  const [runStrategies, setRunStrategies] = React.useState<
+    { strategy_id: string; symbol: string; timeframe: string }[]>([]);
   const es = React.useRef<EventSource | null>(null);
 
   const refreshList = React.useCallback(async () => {
@@ -91,8 +101,49 @@ export function StressPanel({ runs, goBanks }: {
     return () => { alive = false; source.close(); };
   }, [stressId]);
 
+  React.useEffect(() => {
+    if (!sourceRunId) { setRunStrategies([]); return; }
+    let alive = true;
+    api.get<{ items: { strategy_id: string; symbol: string; timeframe: string }[] }>(
+      `/api/strategies?run_id=${encodeURIComponent(sourceRunId)}&limit=500`)
+      .then((r) => { if (alive) setRunStrategies(r.items || []); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [sourceRunId]);
+
+  // A strategy handed over from a run page or the library pins the selection to
+  // itself and points the source run at the run it came from.
+  React.useEffect(() => {
+    if (!initialStrategyId) return;
+    let alive = true;
+    setPicked([initialStrategyId]);
+    api.get<{ run_id?: string }>(`/api/strategies/${initialStrategyId}`)
+      .then((rec) => { if (alive && rec?.run_id) setSourceRunId(rec.run_id); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [initialStrategyId]);
+
   const sourceRun = runs.find((r) => r.run_id === sourceRunId);
-  const strategies = sourceRun?.stats?.accepted ?? sourceRun?.accepted ?? 0;
+  const options = React.useMemo(() => {
+    const rows = new Map<string, string>();
+    for (const s of runStrategies)
+      rows.set(s.strategy_id, `${s.strategy_id} · ${s.symbol} ${s.timeframe}`);
+    for (const id of picked || [])
+      if (!rows.has(id)) rows.set(id, `${id} · picked`);
+    return [...rows.entries()];
+  }, [runStrategies, picked]);
+  const strategies = picked === null
+    ? (runStrategies.length || sourceRun?.stats?.accepted || sourceRun?.accepted || 0)
+    : picked.length;
+
+  function togglePick(id: string) {
+    setPicked((cur) => {
+      const base = cur === null
+        ? (runStrategies.length ? runStrategies.map((s) => s.strategy_id) : [id])
+        : [...cur];
+      return base.includes(id) ? base.filter((x) => x !== id) : [...base, id];
+    });
+  }
 
   const altCount = config?.cross_market.alternate_symbols?.length ?? 0;
   const perStrategy = config ? (
@@ -121,9 +172,15 @@ export function StressPanel({ runs, goBanks }: {
     if (!config) return;
     setStarting(true); setError(null);
     try {
-      const r = await api.post<{ stress_id: string }>("/api/stress",
-        { config, name: config.bank_name || undefined, clear_banks: true });
+      const payload = picked && picked.length
+        ? { ...config, strategy_ids: picked }
+        : config;
+      const r = await api.post<{ stress_id: string; deleted_banks?: number }>(
+        "/api/stress",
+        { config: payload, name: config.bank_name || undefined,
+          clear_banks: replaceBanks });
       setStressId(r.stress_id);
+      if (r.deleted_banks) setNote(`Replaced ${r.deleted_banks} earlier bank(s).`);
       await refreshList();
     } catch (e) { setError(String(e)); }
     finally { setStarting(false); }
@@ -164,7 +221,8 @@ export function StressPanel({ runs, goBanks }: {
                   </option>
                 ))}
               </select>
-              <span className="hint">{strategies} accepted strategies will be tested.</span>
+              <span className="hint">Leave it to test a whole run, or pick
+                strategies below to test only those.</span>
             </label>
             <label className="field">
               <span className="field-label">Bank name (optional)</span>
@@ -175,6 +233,30 @@ export function StressPanel({ runs, goBanks }: {
               <span className="field-label">Random seed</span>
               <Num value={config.seed} step={1} onChange={(v) => patch("seed", v)} />
             </label>
+            <div className="field span-2">
+              <span className="field-label">Strategies to test</span>
+              <div className="head-actions" style={{ marginBottom: 8 }}>
+                <button className="btn tiny" onClick={() => setPicked(null)}>All in run</button>
+                <button className="btn tiny" onClick={() => setPicked([])}>None</button>
+                <span className="hint">{strategies} selected</span>
+              </div>
+              {options.length ? (
+                <div style={{ display: "grid", gap: 4, maxHeight: 220, overflow: "auto" }}>
+                  {options.map(([id, label]) => (
+                    <label key={id} style={{ display: "flex", gap: 8,
+                      alignItems: "center", cursor: "pointer" }}>
+                      <input type="checkbox"
+                        checked={picked === null || picked.includes(id)}
+                        onChange={() => togglePick(id)} />
+                      <span className="mono">{label}</span>
+                    </label>
+                  ))}
+                </div>
+              ) : (
+                <span className="hint">This run has no accepted strategies; open one
+                  from the library to test it on its own.</span>
+              )}
+            </div>
           </div>
 
           <div className="two-col" style={{ marginTop: 20 }}>
@@ -358,6 +440,9 @@ export function StressPanel({ runs, goBanks }: {
           <div className="head-actions" style={{ marginTop: 16 }}>
             <button className="btn primary" disabled={!strategies || !perStrategy || starting}
               onClick={start}>{starting ? "Starting…" : "Start stress pipeline"}</button>
+            <ReplaceBanks group="stress_testing" value={replaceBanks}
+              sourceRunId={picked && picked.length ? null : sourceRunId}
+              onChange={setReplaceBanks} />
             {!strategies && <span className="hint">The source run has no accepted strategies.</span>}
           </div>
         </Section>

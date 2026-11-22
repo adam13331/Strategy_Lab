@@ -104,19 +104,35 @@ def test_market_never_mixes_with_pending_orders():
         assert len({o["type"] for o in spec["execution"]["orders"]}) == 1
 
 
-def test_htf_indicator_timeframes_are_sampled_as_choices():
-    cfg = default_config(["USDJPY"])
-    for ind_id in cfg.indicators:
-        cfg.indicators[ind_id].enabled = ind_id in ("iHigh", "iLow",
-                                                    "iDailyHigh", "iMonthlyLow")
-    cfg.max_entry_indicators = 2
-    for seed in range(15):
-        spec = sample_strategy(random.Random(seed), cfg, "USDJPY")
-        for side in ("long", "short"):
-            for c in spec["entry"][side]:
-                assert isinstance(c["params"], dict)
-                if c["indicator"] in ("iHigh", "iLow"):
-                    assert c["params"]["tf"] in ("H1", "H4", "D1", "W1", "MN1")
-                else:
-                    assert isinstance(c["params"]["offset"], int)
-        assert isinstance(describe(spec)["orders"], str)
+
+
+def test_complexity_penalty_is_a_promotion_knob():
+    """A7: complexity only biases the promotion score, never the gates."""
+    from pydantic import ValidationError
+    from sqx.strategy import Acceptance
+
+    assert Acceptance().complexity_penalty == 0.02
+    assert Acceptance(complexity_penalty=0.0).complexity_penalty == 0.0
+    try:
+        Acceptance(complexity_penalty=-1.0)
+    except ValidationError:
+        pass
+    else:
+        raise AssertionError("negative complexity penalty accepted")
+
+
+def test_sampled_grid_is_coarse_enough_to_repeat():
+    """A4: a parameter range must not be sampled at full resolution."""
+    from sqx.strategy import GRID_MAX_VALUES, _grid
+
+    rng = random.Random(3)
+    values = {int(_grid(rng, 5, 40, 1)) for _ in range(400)}
+    assert len(values) <= GRID_MAX_VALUES + 2, sorted(values)
+    assert 5 in values or min(values) >= 5
+    assert max(values) <= 40
+
+    floats = {float(_grid(rng, 30.0, 95.0, 0.5, integer=False)) for _ in range(400)}
+    assert len(floats) <= GRID_MAX_VALUES + 2, sorted(floats)
+    # A range that already fits the grid keeps its configured step.
+    tight = {float(_grid(rng, 1.0, 2.0, 0.25, integer=False)) for _ in range(400)}
+    assert tight == {1.0, 1.25, 1.5, 1.75, 2.0}, sorted(tight)

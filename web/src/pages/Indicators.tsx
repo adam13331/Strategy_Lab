@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Badge, Icon, Toggle } from "../components";
+import { Badge, Toggle } from "../components";
 import type { Config, IndicatorDef } from "../types";
 
 export function IndicatorsPanel({ config, setConfig, catalogue }: {
@@ -10,7 +10,6 @@ export function IndicatorsPanel({ config, setConfig, catalogue }: {
   const [periodMin, setPeriodMin] = useState(7);
   const [periodMax, setPeriodMax] = useState(21);
   const [periodStep, setPeriodStep] = useState(2);
-  const [exporting, setExporting] = useState(false);
   const cats = useMemo(() => ["All", ...Array.from(new Set(catalogue.map((c) => c.category)))], [catalogue]);
   const filtered = catalogue.filter((i) =>
     (cat === "All" || i.category === cat) &&
@@ -41,20 +40,6 @@ export function IndicatorsPanel({ config, setConfig, catalogue }: {
     });
   }
 
-  async function exportIndicators() {
-    setExporting(true);
-    try {
-      const r = await fetch("/api/indicators/export");
-      if (!r.ok) throw new Error(await r.text());
-      const blob = await r.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url; a.download = "SQX_indicators.zip";
-      document.body.appendChild(a); a.click(); a.remove();
-      URL.revokeObjectURL(url);
-    } finally { setExporting(false); }
-  }
-
   return (
     <>
       <div className="toolbar">
@@ -70,9 +55,6 @@ export function IndicatorsPanel({ config, setConfig, catalogue }: {
           <Badge tone={enabled ? "accent" : "warn"}>{enabled} / {catalogue.length}</Badge>
           <button className="btn tiny" onClick={() => all(true)}>Enable all</button>
           <button className="btn tiny" onClick={() => all(false)}>Disable all</button>
-          <button className="btn tiny" onClick={exportIndicators} disabled={exporting}>
-            <Icon name="download" size={14} />{exporting ? "Exporting…" : "Export for SQX"}
-          </button>
         </div>
       </div>
 

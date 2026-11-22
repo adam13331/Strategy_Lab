@@ -1,4 +1,6 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { api } from "./api";
+import type { BankInfo } from "./types";
 
 /* ------------------------------------------------------------------ icons */
 /* One set, 16px, 1.5 stroke, inherits the text role's color. */
@@ -398,5 +400,35 @@ export function MetricRow({ label, is, oos, fmt: f = (v: number) => v.toFixed(2)
       <td className="num">{f(is)}</td>
       <td className="num">{f(oos)}</td>
     </tr>
+  );
+}
+
+/* Replacing earlier banks deletes rows, so the switch names what it removes
+   instead of the server silently wiping a group on every start. */
+export function ReplaceBanks({ group, sourceRunId, value, onChange }: {
+  group: string; sourceRunId?: string | null;
+  value: boolean; onChange: (v: boolean) => void;
+}) {
+  const [count, setCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    api.get<BankInfo[]>(`/api/banks?group=${encodeURIComponent(group)}`)
+      .then((list) => {
+        if (!alive) return;
+        setCount(list.filter((b) => !sourceRunId || b.source_run_id === sourceRunId).length);
+      })
+      .catch(() => { if (alive) setCount(null); });
+    return () => { alive = false; };
+  }, [group, sourceRunId]);
+
+  return (
+    <label className="inline-check">
+      <input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        Replace earlier banks
+        {count ? <span className="muted"> (deletes {count})</span> : null}
+      </span>
+    </label>
   );
 }

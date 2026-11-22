@@ -1,9 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { api, fmt, pct } from "../api";
 import { Badge, ErrorBox, Field, Loading, Section } from "../components";
+import { usePolling } from "../hooks";
+import type { Mt5TesterRequest } from "../api-types";
 import type { BankInfo, BankStrategy, SymbolInfo } from "../types";
 
 const FOLDER_KEY = "sqx.mt5.folder";
+const LOGIN_KEY = "sqx.mt5.login";
+const SERVER_KEY = "sqx.mt5.server";
 
 type Part = { ok: boolean; path: string | null };
 type Check = {
@@ -33,11 +37,30 @@ type BuildResult = {
   error: string | null;
 };
 
+type PortfolioResult = {
+  check: Check;
+  file: string | null;
+  expert: string | null;
+  strategies: string[];
+  compiled: boolean;
+  errors: number | null;
+  warnings: number | null;
+  log: string;
+  error: string | null;
+};
+
 type TesterResult = {
   strategy_id: string; expert: string; symbol: string; symbol_known: boolean;
   timeframe: string; model: number; from: string; to: string;
   config: string; report: string; report_ready: boolean;
   compiled: boolean; launched: boolean; pid: number | null; note: string | null;
+  error?: string | null; account?: string; launch_id?: string;
+  launch_status?: "none" | "starting" | "running" | "failed" | "exited";
+};
+
+type TesterLaunch = {
+  launch_id: string; status: string; error?: string | null;
+  note?: string | null; exit_code?: number | null;
 };
 
 type CompareRow = {
@@ -92,9 +115,17 @@ export function MT5BacktesterPage() {
   const [fromDate, setFromDate] = useState("2020-01-01");
   const [toDate, setToDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [model, setModel] = useState(0);
+  const [login, setLogin] = useState(() => {
+    try { return localStorage.getItem(LOGIN_KEY) || ""; } catch { return ""; }
+  });
+  const [server, setServer] = useState(() => {
+    try { return localStorage.getItem(SERVER_KEY) || ""; } catch { return ""; }
+  });
+  const [password, setPassword] = useState("");
 
   const [building, setBuilding] = useState(false);
   const [buildingPortfolio, setBuildingPortfolio] = useState(false);
+  const [portfolio, setPortfolio] = useState<PortfolioResult | null>(null);
   const [results, setResults] = useState<BuildResult[]>([]);
   const [running, setRunning] = useState<string | null>(null);
   const [tester, setTester] = useState<TesterResult | null>(null);
@@ -102,6 +133,19 @@ export function MT5BacktesterPage() {
   const [comparing, setComparing] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // The launch request returns immediately; the 30-second "did the tester
+  // start?" check is polled here instead of holding the request open.
+  const { data: launch } = usePolling<TesterLaunch>(
+    tester?.launch_id ? `/api/mt5/tester/${tester.launch_id}` : null, 1000,
+    (d) => d.status !== "starting");
+  useEffect(() => {
+    if (!launch) return;
+    if (launch.status === "failed" && launch.error) setError(launch.error);
+    else if (launch.status === "running") {
+      setNote(`Tester run confirmed. The report appears here when it finishes.`);
+    }
+  }, [launch]);
 
   const runCheck = useCallback(async (raw: string, remember: boolean) => {
     setChecking(true); setError(null);
@@ -192,18 +236,45 @@ export function MT5BacktesterPage() {
     setBuilding(false);
   }
 
+  async function buildPortfolio() {
+    if (!folder.trim()) { setError("Set the MetaTrader 5 folder first"); return; }
+    if (!bankId) { setError("Choose a strategy bank"); return; }
+    if (!selected.length) { setError("Select at least one strategy"); return; }
+    setBuildingPortfolio(true); setError(null); setNote(null); setPortfolio(null);
+    try {
+      const r = await api.post<PortfolioResult>("/api/mt5/build-portfolio", {
+        path: folder, bank_id: bankId, strategy_ids: selected,
+      });
+      setCheck(r.check);
+      setPortfolio(r);
+      if (r.compiled) {
+        setNote(`One EA with ${r.strategies.length} strategies compiled into `
+          + `Experts\\SQX\\SQX_portfolio.mq5.`);
+      } else {
+        setError(r.error || `Portfolio compilation failed`
+          + (r.errors ? ` (${r.errors} errors)` : "."));
+      }
+    } catch (e) { setError(String(e)); }
+    setBuildingPortfolio(false);
+  }
+
   async function runTester(strategyId: string) {
     if (!symbol.trim()) { setError("Enter the symbol to test on"); return; }
     setRunning(strategyId); setError(null); setNote(null);
     setTester(null); setComparison(null);
     try {
-      const r = await api.post<TesterResult>("/api/mt5/tester", {
+      const body: Mt5TesterRequest = {
         path: folder, bank_id: bankId, strategy_id: strategyId,
         symbol: symbol.trim(), from_date: fromDate, to_date: toDate,
-        model, launch: true,
-      });
+        model, launch: true, login, server, password,
+      };
+      const r = await api.post<TesterResult, Mt5TesterRequest>(
+        "/api/mt5/tester", body);
       setTester(r);
-      setNote(r.note || `Tester config written: ${r.config}`);
+      if (r.error) { setError(r.error); return; }
+      setNote(r.launch_id
+        ? "Terminal started; waiting for the tester to confirm the run…"
+        : r.note || `Tester config written: ${r.config}`);
     } catch (e) { setError(String(e)); }
     setRunning(null);
   }
@@ -350,6 +421,28 @@ export function MT5BacktesterPage() {
               {QUALITY.map((q) => <option key={q.value} value={q.value}>{q.label}</option>)}
             </select>
           </Field>
+          <Field label="Account login"
+            hint="Optional. Written to the run config so the tester can log in by itself; the tester refuses to start without an account.">
+            <input value={login} placeholder="12345678" inputMode="numeric"
+              onChange={(e) => {
+                setLogin(e.target.value);
+                try { localStorage.setItem(LOGIN_KEY, e.target.value); } catch {}
+              }} />
+          </Field>
+          <Field label="Account server"
+            hint="Optional. The broker's server name as printed in the terminal's login window.">
+            <input value={server} placeholder="FTMO-Server"
+              onChange={(e) => {
+                setServer(e.target.value);
+                try { localStorage.setItem(SERVER_KEY, e.target.value); } catch {}
+              }} />
+          </Field>
+          <Field label="Account password" className="span-2"
+            hint="Optional and never stored: it is only written into the generated run config. Leave all three blank if the terminal is already logged in.">
+            <input type="password" value={password} placeholder="••••••••"
+              autoComplete="off"
+              onChange={(e) => setPassword(e.target.value)} />
+          </Field>
         </div>
 
         {orderedBanks.length === 0 && (
@@ -373,6 +466,12 @@ export function MT5BacktesterPage() {
                 onClick={build}
                 disabled={building || !selected.length || !folder.trim()}>
                 {building ? "Exporting & compiling…" : "Export & compile"}
+              </button>
+              <button className="btn" onClick={buildPortfolio}
+                title="One expert advisor that runs every selected strategy under its own magic number"
+                disabled={buildingPortfolio || building || !selected.length
+                  || !folder.trim()}>
+                {buildingPortfolio ? "Building portfolio…" : "Export one EA (portfolio)"}
               </button>
             </div>
             <table className="table">
@@ -438,6 +537,29 @@ export function MT5BacktesterPage() {
                 )}
               </div>
             ))}
+          </div>
+        )}
+
+        {portfolio && (
+          <div className={portfolio.compiled ? "ok-box" : "error-box"}
+            style={{ marginTop: 14 }}>
+            <strong className="mono">{portfolio.expert}</strong>{" "}
+            {portfolio.compiled
+              ? `compiled from ${portfolio.strategies.length} strategies `
+                + `(${portfolio.errors ?? 0} errors, ${portfolio.warnings ?? 0} warnings)`
+              : portfolio.error || `compilation failed`
+                + (portfolio.errors ? ` (${portfolio.errors} errors)` : "")}
+            {portfolio.file && (
+              <div className="mono small" style={{ marginTop: 4, wordBreak: "break-all" }}>
+                {portfolio.file}
+              </div>
+            )}
+            {!portfolio.compiled && portfolio.log && (
+              <div className="mono small" style={{
+                whiteSpace: "pre-wrap", marginTop: 6,
+                maxHeight: 140, overflow: "auto",
+              }}>{portfolio.log}</div>
+            )}
           </div>
         )}
 

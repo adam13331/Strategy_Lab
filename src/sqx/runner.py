@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
 import traceback
@@ -12,7 +13,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from .engine import Context, IndicatorCache, load_context, passes, run_backtest
+from .engine import Context, IndicatorCache, load_context, run_backtest
 
 try:
     import sqx_core as _sqx_core
@@ -36,18 +37,63 @@ REASON_LABEL = {
     "profit_factor": "profit factor below gate",
     "win_rate": "win rate below gate",
     "structural_duplicate": "structural duplicate",
-    "correlation": "correlated with accepted",
     "error": "backtest error",
     "no_trades": "no trades",
 }
 
 
-def _score(is_m: dict, oos_m: dict) -> float:
-    return round(
-        0.5 * (float(is_m.get("sharpe", 0)) + float(oos_m.get("sharpe", 0)))
-        + 0.02 * min(float(is_m.get("return_dd", 0)), float(oos_m.get("return_dd", 0))),
-        6,
-    )
+_LOG = logging.getLogger(__name__)
+
+
+def _rule_count(spec: dict[str, Any] | None) -> int:
+    """Conditions the strategy has to satisfy: entry rules plus exit rules."""
+    if not spec:
+        return 0
+    entry = spec.get("entry") or {}
+    count = len(entry.get("long") or []) + len(entry.get("short") or [])
+    count += len((spec.get("exit") or {}).get("conditions") or [])
+    return count
+
+
+def _score(is_m: dict, oos_m: dict, spec: dict[str, Any] | None = None,
+           complexity_penalty: float = 0.0) -> float:
+    """Promotion score: performance, less a penalty per extra rule.
+
+    The penalty only ranks what is already accepted (see Acceptance); it never
+    rejects a candidate, so selection keeps exactly the gates' decisions.
+    """
+    base = (0.5 * (float(is_m.get("sharpe", 0)) + float(oos_m.get("sharpe", 0)))
+            + 0.02 * min(float(is_m.get("return_dd", 0)), float(oos_m.get("return_dd", 0))))
+    extra_rules = max(0, _rule_count(spec) - 1) if spec is not None else 0
+    return round(base - float(complexity_penalty) * extra_rules, 6)
+
+
+def _warn_slow_indicators(cfg: GenerateConfig, contexts: dict[str, Any],
+                          warn_ms: float = 50.0) -> list[tuple[str, float]]:
+    """A2: measure the enabled indicators once and log any that are slow.
+
+    A run that takes an hour because one ported `.mq5` still loops in Python
+    should say so in its first second, not leave the user guessing.
+    """
+    from . import indicators as _indicators
+
+    if not contexts or not cfg.symbols:
+        return []
+    ctx = contexts.get(cfg.symbols[0])
+    if ctx is None:
+        return []
+    ids = [i for i, setting in cfg.indicators.items()
+           if setting.enabled and i in _indicators.INDICATORS]
+    if not ids:
+        return []
+    costs = _indicators.probe_costs(ctx.tf_df, ids)
+    slow = sorted(((i, ms) for i, ms in costs.items() if ms > warn_ms),
+                  key=lambda row: -row[1])
+    if slow:
+        _LOG.warning(
+            "slow indicators (>%.0f ms per call on the run frame): %s",
+            warn_ms, ", ".join(f"{i} {ms:.0f} ms" for i, ms in slow))
+    return slow
 
 
 class RunState:
@@ -66,7 +112,7 @@ class RunState:
         self.funnel = {
             "generated": 0, "structural_duplicate": 0, "error": 0,
             "is_fail": 0, "oos_fail": 0, "ratio_fail": 0,
-            "quick_fail": 0, "correlation": 0, "accepted": 0,
+            "quick_fail": 0, "accepted": 0,
         }
         self.recent: list[dict[str, Any]] = []
         self.current: dict[str, Any] | None = None
@@ -178,6 +224,7 @@ class RunManager:
                     sym, cfg.timeframe, cfg.oos_pct, cfg.session.model_dump(),
                     execution_timeframe=cfg.timeframe,
                     purge_days=cfg.split.purge_days)
+            _warn_slow_indicators(cfg, contexts)
             rng = __import__("random").Random(cfg.seed)
             seen_hashes: set[str] = set()
             accepted: list[dict[str, Any]] = []
@@ -492,7 +539,8 @@ class RunManager:
             "metrics_oos": result["metrics_oos"],
             # Rank on the in-sample segment only: OOS is the holdout, so
             # scoring by it would leak it back into selection.
-            "score": _score(result["metrics_is"], result["metrics_is"]),
+            "score": _score(result["metrics_is"], result["metrics_is"], spec,
+                            st.config.acceptance.complexity_penalty),
             "correlation_max": corr_max,
             "nearest_id": nearest,
             "trades": len(result["trades"]),

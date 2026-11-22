@@ -183,9 +183,41 @@ def load_context(symbol: str, timeframe: str, oos_pct: int,
 # ----------------------------------------------------------- condition mask cache
 # Caches the boolean condition mask for a (indicator, params, output, operator,
 # operand) over a given dataframe, so repeated strategies sharing a condition
-# skip the operator evaluation.
-_COND_MASK_CACHE: dict[tuple, np.ndarray] = {}
+# skip the operator evaluation. Bounded: masks are one bool per bar, so an
+# unbounded map grew without limit on long runs.
+from collections import OrderedDict as _OrderedDict
+
+_COND_MASK_CACHE: "_OrderedDict[tuple, np.ndarray]" = _OrderedDict()
+_COND_MASK_MAX = 8192
 _COND_MASK_LOCK = threading.Lock()
+
+
+def _df_fingerprint(df: pd.DataFrame, ts=None) -> tuple:
+    """Content fingerprint of a bar frame, cheap enough for a per-condition key.
+
+    The frame id is not used: ids are recycled by the allocator, so a stale key
+    could resolve to a different frame. Length plus sampled closes and the
+    timestamp range identify the data without hashing every bar.
+    """
+    n = len(df)
+    if not n:
+        return (0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0, 0)
+    close = df["close"].to_numpy(dtype=np.float64, copy=False)
+    last = n - 1
+    fp = (n, float(close[0]), float(close[last // 4]), float(close[last // 2]),
+          float(close[(3 * last) // 4]), float(close[last]))
+    tsp = (len(ts) if ts is not None else 0,
+           int(ts[0]) if (ts is not None and len(ts)) else 0,
+           int(ts[-1]) if (ts is not None and len(ts)) else 0)
+    return fp + tsp
+
+
+def _store_cond_mask(key: tuple, res: np.ndarray) -> None:
+    with _COND_MASK_LOCK:
+        _COND_MASK_CACHE[key] = res
+        _COND_MASK_CACHE.move_to_end(key)
+        while len(_COND_MASK_CACHE) > _COND_MASK_MAX:
+            _COND_MASK_CACHE.popitem(last=False)
 
 
 def _cond_key(c: dict[str, Any], df: pd.DataFrame, ts=None) -> tuple:
@@ -193,11 +225,8 @@ def _cond_key(c: dict[str, Any], df: pd.DataFrame, ts=None) -> tuple:
     operand = c["operand"]
     keyval = operand.get("value") if operand.get("kind") == "level" else operand.get("kind")
     params = tuple(sorted((k, (float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else str(v))) for k, v in c["params"].items()))
-    fp = (len(df), float(df["close"].iloc[0]) if len(df) else 0.0, float(df["close"].iloc[-1]) if len(df) else 0.0)
-    tsp = (len(ts) if ts is not None else 0,
-           int(ts[0]) if (ts is not None and len(ts)) else 0,
-           int(ts[-1]) if (ts is not None and len(ts)) else 0)
-    return (c["indicator"], params, c["output"], op, operand.get("kind"), keyval, id(df), fp, tsp)
+    return (c["indicator"], params, c["output"], op, operand.get("kind"), keyval,
+            _df_fingerprint(df, ts))
 
 
 def _eval_condition(c: dict[str, Any], cache: IndicatorCache,
@@ -205,6 +234,8 @@ def _eval_condition(c: dict[str, Any], cache: IndicatorCache,
     key = _cond_key(c, ctx.tf_df, ctx.tf_ts)
     with _COND_MASK_LOCK:
         cached = _COND_MASK_CACHE.get(key)
+        if cached is not None and len(cached) == len(ctx.tf_df):
+            _COND_MASK_CACHE.move_to_end(key)
     if cached is not None and len(cached) == len(ctx.tf_df):
         return cached.copy()
     arr = cache.get(c["indicator"], c["params"], ctx.tf_df,
@@ -221,8 +252,7 @@ def _eval_condition(c: dict[str, Any], cache: IndicatorCache,
             b = np.full(len(a), float(c["operand"]["value"]), dtype=np.float64)
         else:
             res = np.zeros(len(a), dtype=bool)
-            with _COND_MASK_LOCK:
-                _COND_MASK_CACHE[key] = res
+            _store_cond_mask(key, res)
             return res
         if op in ("gt",):
             sig = a > b
@@ -241,8 +271,7 @@ def _eval_condition(c: dict[str, Any], cache: IndicatorCache,
         else:
             sig = np.zeros(len(a), dtype=bool)
         res = sig & np.isfinite(a) & np.isfinite(b)
-    with _COND_MASK_LOCK:
-        _COND_MASK_CACHE[key] = res
+    _store_cond_mask(key, res)
     return res.copy()
 
 # --------------------------------------------------------------- indicator cache
@@ -314,29 +343,27 @@ def _store_cached(key: tuple, val: dict[str, np.ndarray]) -> None:
         _GLOBAL_INDICATOR_BYTES += size
         # Never let a single oversized entry blow the budget; still allow it
         # as the only entry so it can be reused within the current batch.
+        # LRU order is maintained by move_to_end, so the oldest entry is the
+        # first item: popitem() is O(1) where the old scan was O(n) per evict.
         while _GLOBAL_INDICATOR_BYTES > budget and len(_GLOBAL_INDICATOR_CACHE) > 1:
-            victim = next((k for k in _GLOBAL_INDICATOR_CACHE if k != key), None)
-            if victim is None:
-                break
-            evicted = _GLOBAL_INDICATOR_CACHE.pop(victim)
+            victim, evicted = _GLOBAL_INDICATOR_CACHE.popitem(last=False)
             _GLOBAL_INDICATOR_BYTES -= _entry_bytes(evicted)
 
 
 def _indicator_key(ind_id: str, params: dict[str, Any], df: pd.DataFrame, ts=None):
-    fp = (len(df), float(df["close"].iloc[0]) if len(df) else 0.0,
-          float(df["close"].iloc[-1]) if len(df) else 0.0)
-    tsp = (len(ts) if ts is not None else 0,
-           int(ts[0]) if (ts is not None and len(ts)) else 0,
-           int(ts[-1]) if (ts is not None and len(ts)) else 0)
     return (ind_id, tuple(sorted(
         (k, float(v) if isinstance(v, (int, float)) and not isinstance(v, bool)
          else str(v))
-        for k, v in params.items())), id(df), fp, tsp)
+        for k, v in params.items())), _df_fingerprint(df, ts))
 
 
 class IndicatorCache:
-    def __init__(self, limit: int = 400) -> None:
-        self.limit = limit
+    """Handle on the process-wide indicator cache.
+
+    The results live in a module-level LRU (see ``_GLOBAL_INDICATOR_CACHE``);
+    an instance carries no state, so constructing one per backtest is cheap and
+    does not start a fresh cache. The old ``limit`` argument was never read.
+    """
 
     def get(self, ind_id: str, params: dict[str, Any], df: pd.DataFrame,
             ts=None):
@@ -375,8 +402,8 @@ def _to_m1(tf_sig: np.ndarray, ctx: Context) -> np.ndarray:
 
 
 def _atr_m1(period: int, cache: IndicatorCache, ctx: Context) -> np.ndarray:
-    pct = cache.get("atr", {"period": period}, ctx.tf_df)["atr_pct"]
-    price_atr = pct / 100.0 * ctx.tf_df["close"].to_numpy(dtype=np.float64)
+    price_atr = np.nan_to_num(
+        cache.get("SqATR", {"period": period}, ctx.tf_df)["atr"], nan=0.0)
     mapped_idx = np.asarray(ctx.m1_prev_tf, dtype=np.int64)
     out = np.zeros(len(mapped_idx), dtype=np.float64)
     valid = mapped_idx >= 0

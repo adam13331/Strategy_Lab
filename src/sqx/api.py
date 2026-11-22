@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -15,13 +15,27 @@ from pydantic import BaseModel
 
 from .data import import_csv, list_csv_files, resample
 from .indicators import INDICATORS, catalogue
-from .mt5 import check_terminal, compare_with_sqx, export_strategies, run_in_tester
+from .mt5 import (check_terminal, compare_with_sqx, export_strategies,
+                  launch_status, run_in_tester)
 from .portfolio import compose as compose_portfolio
 from .runner import manager
 from .stress import StressConfig, default_stress_config
 from .stress_runner import stress_manager
-from .workflow import workflow_manager
 from .settings import WEB_DIST, bank_dir, m1_path, result_dir, tf_path
+from .schemas import (
+    ImportRequest,
+    ResampleRequest,
+    RunRequest,
+    StressRequest,
+    SettingsRequest,
+    Mt5PathRequest,
+    Mt5BuildRequest,
+    Mt5PortfolioBuildRequest,
+    PortfolioExportRequest,
+    Mt5TesterRequest,
+    Mt5CompareRequest,
+    PortfolioRequest,
+)
 from .store import store
 from .strategy import GenerateConfig, default_config, describe
 
@@ -29,111 +43,6 @@ app = FastAPI(title="SQX Strategy Lab", version="0.1.0")
 app.add_middleware(
     CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"],
 )
-
-
-class ImportRequest(BaseModel):
-    path: str
-    symbol: str | None = None
-
-
-class ResampleRequest(BaseModel):
-    symbol: str
-    timeframes: list[str]
-
-
-class RunRequest(BaseModel):
-    config: GenerateConfig
-    name: str | None = None
-    clear_banks: bool = True
-
-
-class StressRequest(BaseModel):
-    config: StressConfig
-    name: str | None = None
-    clear_banks: bool = True
-
-
-class WorkflowRequest(BaseModel):
-    config: GenerateConfig
-    name: str | None = None
-    parameter_rounds: int = 30
-    shuffle_rounds: int = 2000
-    mc_rounds: int = 500
-    bank_name: str | None = None
-    mt5_folder: str = ""
-    mt5_symbol: str = ""
-    mt5_from: str = ""
-    mt5_to: str = ""
-    mt5_model: int = 1
-    mt5_run_tester: bool = False
-    mt5_deposit: int = 10000
-    mt5_leverage: int = 100
-    min_generation_accepted: int = 1
-    min_stress_survivors: int = 1
-    max_cycles: int = 1
-    auto_rerun: bool = True
-    clear_banks: bool = True
-
-
-class SettingsRequest(BaseModel):
-    max_ram_mb: int = 0
-    performance: str = "balanced"
-    workers: int = 0
-    clear_cache_after_run: bool = True
-
-
-class Mt5PathRequest(BaseModel):
-    path: str = ""
-
-
-class Mt5BuildRequest(BaseModel):
-    path: str = ""
-    bank_id: str = ""
-    strategy_ids: list[str] = []
-
-class Mt5PortfolioBuildRequest(BaseModel):
-    path: str = ""
-    bank_id: str = ""
-    strategy_ids: list[str] = []
-
-class PortfolioExportRequest(BaseModel):
-    bank_id: str = ""
-    strategy_ids: list[str] = []
-
-
-class Mt5TesterRequest(BaseModel):
-    path: str = ""
-    bank_id: str = ""
-    strategy_id: str = ""
-    symbol: str = ""
-    from_date: str = ""
-    to_date: str = ""
-    deposit: float = 10000
-    leverage: str = "1:30"
-    model: int = 0          # 0 every tick .. 4 every tick based on real ticks
-    launch: bool = True
-
-
-class Mt5CompareRequest(BaseModel):
-    path: str = ""
-    bank_id: str = ""
-    strategy_id: str = ""
-    threshold: float = 0.7
-    from_date: str = ""
-    to_date: str = ""
-
-
-class PortfolioRequest(BaseModel):
-    bank_id: str = ""
-    strategy_ids: list[str] = []
-    max_corr: float = 0.5
-    vol_target: float = 0.12
-    min_months: int = 6
-    min_strategies: int = 1
-    max_strategies: int = 999
-    profile: str = "personal"
-    profile_overrides: dict[str, float] = {}
-    stages: dict[str, dict[str, Any]] = {}
 
 
 def _total_ram_mb() -> int:
@@ -197,8 +106,11 @@ def clear_cache() -> dict[str, Any]:
 @app.get("/api/symbols")
 def symbols() -> list[dict[str, Any]]:
     out = store.symbols()
+    by_symbol: dict[str, list[dict[str, Any]]] = {}
+    for cache in store.bar_caches():        # one query, not one per symbol
+        by_symbol.setdefault(cache["symbol"], []).append(cache)
     for s in out:
-        s["bar_caches"] = store.bar_caches(s["symbol"])
+        s["bar_caches"] = by_symbol.get(s["symbol"], [])
     return out
 
 
@@ -236,20 +148,6 @@ def data_resample(req: ResampleRequest) -> list[dict[str, Any]]:
 def indicators() -> dict[str, Any]:
     return {"catalogue": catalogue(), "defaults": default_config().indicators}
 
-
-@app.get("/api/indicators/export")
-@app.get("/api/indicators/export/mql5")
-@app.get("/api/indicators/mql5/export")
-@app.post("/api/indicators/export")
-def export_indicators() -> Response:
-    from .mql5_export import build_indicator_zip
-
-    data = build_indicator_zip()
-    return Response(
-        content=data,
-        media_type="application/zip",
-        headers={"Content-Disposition": 'attachment; filename="SQX_indicators.zip"'},
-    )
 
 @app.get("/api/config/default")
 def config_default() -> dict[str, Any]:
@@ -375,43 +273,21 @@ def stop_run(run_id: str) -> dict[str, Any]:
     return {"ok": True}
 
 
-@app.get("/api/runs/{run_id}/events")
-def run_events(run_id: str):
-    if not manager.get(run_id):
-        rec = store.get_run(run_id)
-        if not rec:
-            raise HTTPException(404, "Run not found")
 
-        def once():
-            yield f"data: {json.dumps({'run_id': run_id, 'status': rec['status'], 'done': True})}\n\n"
-        return StreamingResponse(once(), media_type="text/event-stream")
-
-    def stream():
-        last = None
-        while True:
-            st = manager.get(run_id)
-            if not st:
-                yield f"data: {json.dumps({'run_id': run_id, 'status': 'unknown', 'done': True})}\n\n"
-                return
-            snap = st.snapshot()
-            payload = dict(snap)
-            payload["done"] = snap["status"] in ("completed", "stopped", "failed")
-            blob = json.dumps(payload)
-            if blob != last:
-                yield f"data: {blob}\n\n"
-                last = blob
-            if payload["done"]:
-                return
-            time.sleep(0.5)
-
-    return StreamingResponse(stream(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache",
-                                      "X-Accel-Buffering": "no"})
-
-
-# ----------------------------------------------------------- stress pipeline
 @app.get("/api/stress/defaults")
-def stress_defaults(source_run_id: str = "") -> dict[str, Any]:
+def stress_defaults(source_run_id: str = "", strategy_id: str = "") -> dict[str, Any]:
+    # A single hand-picked strategy supplies its own run for the defaults, so the
+    # pipeline can be started for one strategy without re-running generation.
+    if not source_run_id and strategy_id:
+        rec = store.get_strategy(strategy_id)
+        if rec:
+            source_run_id = rec.get("run_id") or ""
+            cfg = default_stress_config(source_run_id)
+            cfg.strategy_ids = [strategy_id]
+            symbols = [s["symbol"] for s in store.symbols()]
+            alternates = [s for s in symbols if s != (rec.get("symbol") or "")]
+            cfg.cross_market.alternate_symbols = alternates or None
+            return cfg.model_dump()
     cfg = default_stress_config(source_run_id)
     symbols = [s["symbol"] for s in store.symbols()]
     run = store.get_run(source_run_id) if source_run_id else None
@@ -499,10 +375,8 @@ def stress_events(stress_id: str):
 
 # -------------------------------------------------------------------- banks
 @app.get("/api/banks")
-def banks(group: str | None = None, bank_type: str | None = None,
-          category: str | None = None, kind: str | None = None) -> list[dict[str, Any]]:
-    return store.list_banks(group=group, bank_type=bank_type,
-                            category=category, kind=kind)
+def banks(group: str | None = None) -> list[dict[str, Any]]:
+    return store.list_banks(group=group)
 
 
 @app.get("/api/banks/{bank_id}")
@@ -588,34 +462,7 @@ def clear_banks(group: str | None = None, source_run_id: str | None = None) -> d
     return {"deleted": n}
 
 
-@app.post("/api/workflow/start")
-def workflow_start(req: WorkflowRequest) -> dict[str, Any]:
-    try:
-        return workflow_manager.start(req.config, req.model_dump())
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(400, str(exc)) from exc
 
-
-@app.post("/api/workflow/{workflow_id}/stop")
-def workflow_stop(workflow_id: str) -> dict[str, Any]:
-    ok = workflow_manager.stop(workflow_id)
-    return {"ok": ok}
-
-
-@app.get("/api/workflow/{workflow_id}")
-def workflow_status(workflow_id: str) -> dict[str, Any]:
-    st = workflow_manager.get(workflow_id)
-    if not st:
-        raise HTTPException(404, "Workflow not found")
-    return st.snapshot()
-
-
-@app.get("/api/workflow/active")
-def workflow_active() -> dict[str, Any]:
-    st = workflow_manager.live()
-    if not st:
-        return {"workflow_id": None}
-    return st.snapshot()
 
 
 @app.post("/api/banks/hall-of-fame/add")
@@ -831,10 +678,16 @@ def portfolio_export_ea(req: PortfolioExportRequest) -> Response:
             raise HTTPException(404, f"Strategy {sid} not found")
         recs.append((rec, sid))
     from .mql5_ea import build_portfolio_ea
+    indicator_dir = ""
+    if req.path:
+        try:
+            indicator_dir = check_terminal(req.path)["indicators"].get("folder") or ""
+        except Exception:  # noqa: BLE001 - a bad folder must not block the download
+            indicator_dir = ""
     code = build_portfolio_ea(
         [r.get("spec") or {} for r, _ in recs],
         [sid for _, sid in recs],
-        indicator_dir="",
+        indicator_dir=indicator_dir,
     )
     return Response(
         content=code,
@@ -859,10 +712,18 @@ def mt5_tester(req: Mt5TesterRequest) -> dict[str, Any]:
         return run_in_tester(
             req.path, req.bank_id, req.strategy_id, req.symbol,
             req.from_date, req.to_date, req.deposit, req.leverage, req.model,
-            req.launch,
+            req.launch, req.login, req.password, req.server,
         )
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/mt5/tester/{launch_id}")
+def mt5_tester_status(launch_id: str) -> dict[str, Any]:
+    try:
+        return launch_status(launch_id)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
 
 
 # ---------------------------------------------------------------- validation

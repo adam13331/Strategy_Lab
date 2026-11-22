@@ -1,0 +1,1668 @@
+{
+ "meta": {
+  "SqADX": {
+   "params": {
+    "period": 14
+   },
+   "outputs": [
+    "adx",
+    "plus_di",
+    "minus_di"
+   ]
+  },
+  "SqATR": {
+   "params": {
+    "period": 14
+   },
+   "outputs": [
+    "atr"
+   ]
+  },
+  "SqAnchoredVWAP": {
+   "params": {
+    "session_type": 1,
+    "std_dev_mult": 1.0
+   },
+   "outputs": [
+    "vwap",
+    "upper",
+    "lower"
+   ]
+  },
+  "SqAroon": {
+   "params": {
+    "period": 9,
+    "shift": 0
+   },
+   "outputs": [
+    "aroon_up",
+    "aroon_down"
+   ]
+  },
+  "SqAvgVolume": {
+   "params": {
+    "period": 14
+   },
+   "outputs": [
+    "avg",
+    "volume"
+   ]
+  },
+  "SqBBWidthRatio": {
+   "params": {
+    "period": 20,
+    "deviations": 2.0,
+    "price": 1
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "SqBearsPower": {
+   "params": {
+    "period": 13,
+    "price": 1
+   },
+   "outputs": [
+    "bears"
+   ]
+  },
+  "SqBullsPower": {
+   "params": {
+    "period": 13,
+    "price": 1
+   },
+   "outputs": [
+    "bulls"
+   ]
+  },
+  "SqCCI": {
+   "params": {
+    "period": 14,
+    "price": 6
+   },
+   "outputs": [
+    "cci"
+   ]
+  },
+  "SqEfficiencyRatio": {
+   "params": {
+    "period": 10
+   },
+   "outputs": [
+    "er"
+   ]
+  },
+  "SqFibo": {
+   "params": {
+    "fibo_range": 1,
+    "x": 1,
+    "fibo_level": 61.8,
+    "custom_fibo_level": 0.0,
+    "start_date": 0
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "SqFractal": {
+   "params": {
+    "bars": 3
+   },
+   "outputs": [
+    "up",
+    "down"
+   ]
+  },
+  "SqGannHiLo": {
+   "params": {
+    "period": 10
+   },
+   "outputs": [
+    "line"
+   ]
+  },
+  "SqHeikenAshi": {
+   "params": {},
+   "outputs": [
+    "open",
+    "high",
+    "low",
+    "close"
+   ]
+  },
+  "SqHighest": {
+   "params": {
+    "period": 14,
+    "price": 2
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "SqHighestInRange": {
+   "params": {
+    "time_from": "00:00",
+    "time_to": "00:00"
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "SqHighestIndex": {
+   "params": {
+    "period": 14,
+    "price": 2
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "SqKeltnerChannel": {
+   "params": {
+    "period": 20,
+    "mult": 1.5
+   },
+   "outputs": [
+    "upper",
+    "lower",
+    "middle"
+   ]
+  },
+  "SqLaguerreRSI": {
+   "params": {
+    "gamma": 0.7
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "SqLinReg": {
+   "params": {
+    "period": 14,
+    "price": 1
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "SqLowest": {
+   "params": {
+    "period": 14,
+    "price": 2
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "SqLowestInRange": {
+   "params": {
+    "time_from": "00:00",
+    "time_to": "00:00"
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "SqLowestIndex": {
+   "params": {
+    "period": 14,
+    "price": 2
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "SqMTKeltnerChannel": {
+   "params": {
+    "period": 20,
+    "mult": 1.5
+   },
+   "outputs": [
+    "upper",
+    "lower",
+    "middle"
+   ]
+  },
+  "SqParabolicSAR": {
+   "params": {
+    "step": 0.02,
+    "maximum": 0.2
+   },
+   "outputs": [
+    "sar"
+   ]
+  },
+  "SqPivots": {
+   "params": {
+    "start_hour": 8,
+    "start_minute": 20,
+    "days_to_plot": 0,
+    "support_color": 0,
+    "resistance_color": 0,
+    "pivot_color": 0,
+    "fontsize": 8,
+    "label_shift": 0
+   },
+   "outputs": [
+    "p",
+    "r1",
+    "r2",
+    "r3",
+    "s1",
+    "s2",
+    "s3"
+   ]
+  },
+  "SqQQE": {
+   "params": {
+    "rsi_period": 14,
+    "sf": 5,
+    "wf": 4.236
+   },
+   "outputs": [
+    "fast",
+    "slow",
+    "rsi"
+   ]
+  },
+  "SqROC": {
+   "params": {
+    "period": 5
+   },
+   "outputs": [
+    "roc"
+   ]
+  },
+  "SqReflex": {
+   "params": {
+    "period": 24
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "SqSRPercentRank": {
+   "params": {
+    "mode": 2,
+    "length": 120,
+    "atr_period": 12
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "SqSchaffTrendCycle": {
+   "params": {
+    "schaff": 10,
+    "fast": 20,
+    "slow": 50
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "SqSessionOHLC": {
+   "params": {
+    "price_type": 1,
+    "start_hours": 0,
+    "start_minutes": 0,
+    "end_hours": 0,
+    "end_minutes": 0,
+    "days_ago": 0
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "SqStochastic": {
+   "params": {
+    "k": 5,
+    "d": 3,
+    "slowing": 3,
+    "ma_method": 0,
+    "applied_price": 0
+   },
+   "outputs": [
+    "k",
+    "d"
+   ]
+  },
+  "SqSuperTrend": {
+   "params": {
+    "st_mode": 1,
+    "atr_period": 24,
+    "atr_mult": 3.0
+   },
+   "outputs": [
+    "line"
+   ]
+  },
+  "SqTPOProfile": {
+   "params": {
+    "session_type": 2,
+    "profile_rows": 50,
+    "bin_size_mode": 1,
+    "ticks_per_bin": 1,
+    "value_area_pct": 70.0,
+    "use_custom_hours": 0,
+    "start_hour": 0,
+    "start_minute": 0,
+    "end_hour": 23,
+    "end_minute": 59,
+    "show_profile": 1,
+    "show_va_shading": 1,
+    "show_ib_box": 1,
+    "show_level_labels": 1,
+    "bracket_min_daily": 30,
+    "bracket_min_weekly": 240,
+    "bracket_min_monthly": 720,
+    "bracket_min_yearly": 720,
+    "tick_size_override": 0.0,
+    "max_display_sess": 15
+   },
+   "outputs": [
+    "poc",
+    "vah",
+    "val",
+    "poor_high",
+    "poor_low",
+    "excess_high",
+    "excess_low",
+    "single_prints",
+    "buying_tail",
+    "selling_tail",
+    "shape",
+    "ledge_up",
+    "ledge_down",
+    "ibh",
+    "ibl"
+   ]
+  },
+  "SqTrueRange": {
+   "params": {},
+   "outputs": [
+    "tr"
+   ]
+  },
+  "SqUlcerIndex": {
+   "params": {
+    "ui_mode": 1,
+    "period": 24
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "SqVWAP": {
+   "params": {
+    "period": 10
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "SqVolumeProfile": {
+   "params": {
+    "session_type": 1,
+    "profile_rows": 150,
+    "bin_size_mode": 2,
+    "ticks_per_bin": 3,
+    "value_area_pct": 70.0,
+    "hvn_count": 5,
+    "hvn_threshold_pct": 20,
+    "lvn_threshold_pct": 40,
+    "enable_lvn": 0,
+    "enable_vcp": 0,
+    "cluster_spread": 6.0,
+    "max_cluster_centers": 2,
+    "pivot_method": 1,
+    "pivot_pct": 0.5,
+    "pivot_ticks": 50,
+    "pivot_atr_multiple": 1.5,
+    "pivot_atr_period": 14,
+    "ib_minutes": 0,
+    "tick_size_override": 0.0,
+    "show_profile": 1,
+    "show_va_shading": 1,
+    "show_ib_box": 1,
+    "show_level_labels": 1,
+    "show_stats": 0,
+    "max_display_sess": 15
+   },
+   "outputs": [
+    "poc",
+    "vah",
+    "val",
+    "ibh",
+    "ibl",
+    "hvn1",
+    "hvn2",
+    "hvn3",
+    "hvn4",
+    "hvn5",
+    "lvn1",
+    "lvn2",
+    "lvn3",
+    "lvn4",
+    "lvn5",
+    "vpoc",
+    "vvah",
+    "vval",
+    "bull_poc",
+    "bear_poc",
+    "total_volume",
+    "total_bull_volume",
+    "total_bear_volume",
+    "delta",
+    "delta_poc",
+    "delta_va",
+    "profile_range",
+    "poc_pct_up",
+    "poc_pct_down"
+   ]
+  },
+  "SqVolumeProfileCustomHours": {
+   "params": {
+    "session_start_hours": 8,
+    "session_start_minutes": 0,
+    "session_end_hours": 16,
+    "session_end_minutes": 0,
+    "session_mode": 1,
+    "profile_rows": 150,
+    "bin_size_mode": 2,
+    "ticks_per_bin": 3,
+    "value_area_pct": 70.0,
+    "hvn_count": 5,
+    "hvn_threshold_pct": 20,
+    "lvn_threshold_pct": 40,
+    "enable_lvn": 0,
+    "enable_vcp": 0,
+    "cluster_spread": 6.0,
+    "max_cluster_centers": 2,
+    "ib_minutes": 0,
+    "tick_size_override": 0.0,
+    "show_profile": 1,
+    "show_va_shading": 1,
+    "show_ib_box": 1,
+    "show_level_labels": 1,
+    "show_stats": 0,
+    "max_display_sess": 15
+   },
+   "outputs": [
+    "poc",
+    "vah",
+    "val",
+    "ibh",
+    "ibl",
+    "hvn1",
+    "hvn2",
+    "hvn3",
+    "hvn4",
+    "hvn5",
+    "lvn1",
+    "lvn2",
+    "lvn3",
+    "lvn4",
+    "lvn5",
+    "vpoc",
+    "vvah",
+    "vval",
+    "bull_poc",
+    "bear_poc",
+    "total_volume",
+    "total_bull_volume",
+    "total_bear_volume",
+    "delta",
+    "delta_poc",
+    "delta_va",
+    "profile_range",
+    "poc_pct_up",
+    "poc_pct_down"
+   ]
+  },
+  "SqVolumeProfileMultiSession": {
+   "params": {
+    "enable_london": 1,
+    "london_start_hour": 7,
+    "london_start_min": 0,
+    "london_end_hour": 16,
+    "london_end_min": 0,
+    "enable_new_york": 1,
+    "new_york_start_hour": 13,
+    "new_york_start_min": 0,
+    "new_york_end_hour": 22,
+    "new_york_end_min": 0,
+    "enable_sydney": 0,
+    "sydney_start_hour": 21,
+    "sydney_start_min": 0,
+    "sydney_end_hour": 6,
+    "sydney_end_min": 0,
+    "enable_tokyo": 1,
+    "tokyo_start_hour": 0,
+    "tokyo_start_min": 0,
+    "tokyo_end_hour": 9,
+    "tokyo_end_min": 0,
+    "session_mode": 1,
+    "profile_rows": 150,
+    "bin_size_mode": 2,
+    "ticks_per_bin": 3,
+    "value_area_pct": 70.0,
+    "hvn_count": 5,
+    "hvn_threshold_pct": 20,
+    "lvn_threshold_pct": 40,
+    "enable_lvn": 0,
+    "enable_vcp": 0,
+    "cluster_spread": 6.0,
+    "max_cluster_centers": 2,
+    "ib_minutes": 0,
+    "tick_size_override": 0.0,
+    "show_profile": 1,
+    "show_va_shading": 1,
+    "show_ib_box": 1,
+    "show_level_labels": 1,
+    "show_stats": 0,
+    "max_display_sess": 15
+   },
+   "outputs": [
+    "poc",
+    "vah",
+    "val",
+    "ibh",
+    "ibl",
+    "hvn1",
+    "hvn2",
+    "hvn3",
+    "hvn4",
+    "hvn5",
+    "lvn1",
+    "lvn2",
+    "lvn3",
+    "lvn4",
+    "lvn5",
+    "vpoc",
+    "vvah",
+    "vval",
+    "bull_poc",
+    "bear_poc",
+    "total_volume",
+    "total_bull_volume",
+    "total_bear_volume",
+    "delta",
+    "delta_poc",
+    "delta_va",
+    "profile_range",
+    "poc_pct_up",
+    "poc_pct_down",
+    "london_poc",
+    "london_vah",
+    "london_val",
+    "new_york_poc",
+    "new_york_vah",
+    "new_york_val",
+    "sydney_poc",
+    "sydney_vah",
+    "sydney_val",
+    "tokyo_poc",
+    "tokyo_vah",
+    "tokyo_val"
+   ]
+  },
+  "SqVortex": {
+   "params": {
+    "period": 32
+   },
+   "outputs": [
+    "vi_plus",
+    "vi_minus"
+   ]
+  },
+  "SqWaveTrend": {
+   "params": {
+    "channel": 10,
+    "average": 21
+   },
+   "outputs": [
+    "wt1",
+    "wt2"
+   ]
+  },
+  "adx": {
+   "params": {
+    "period": 14
+   },
+   "outputs": [
+    "adx",
+    "plus_di",
+    "minus_di"
+   ]
+  },
+  "alligator": {
+   "params": {
+    "jaw": 13,
+    "teeth": 8,
+    "lips": 5
+   },
+   "outputs": [
+    "jaw",
+    "teeth",
+    "lips"
+   ]
+  },
+  "aroon": {
+   "params": {
+    "period": 14
+   },
+   "outputs": [
+    "aroon_up",
+    "aroon_down"
+   ]
+  },
+  "atr": {
+   "params": {
+    "period": 14
+   },
+   "outputs": [
+    "atr_ratio",
+    "atr_pct"
+   ]
+  },
+  "awesome": {
+   "params": {
+    "fast": 5,
+    "slow": 34
+   },
+   "outputs": [
+    "ao"
+   ]
+  },
+  "bbands": {
+   "params": {
+    "period": 20,
+    "std": 2.0
+   },
+   "outputs": [
+    "upper",
+    "mid",
+    "lower",
+    "percent_b",
+    "width_ratio"
+   ]
+  },
+  "body": {
+   "params": {
+    "period": 14
+   },
+   "outputs": [
+    "body_atr"
+   ]
+  },
+  "breakout": {
+   "params": {
+    "lookback": 20
+   },
+   "outputs": [
+    "breakout_high",
+    "breakout_low"
+   ]
+  },
+  "cci": {
+   "params": {
+    "period": 20
+   },
+   "outputs": [
+    "cci"
+   ]
+  },
+  "cmf": {
+   "params": {
+    "period": 20
+   },
+   "outputs": [
+    "cmf"
+   ]
+  },
+  "dema": {
+   "params": {
+    "period": 20
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "demarker": {
+   "params": {
+    "period": 14
+   },
+   "outputs": [
+    "demarker"
+   ]
+  },
+  "donchian": {
+   "params": {
+    "period": 20
+   },
+   "outputs": [
+    "upper",
+    "mid",
+    "lower"
+   ]
+  },
+  "ema": {
+   "params": {
+    "period": 20
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "fisher": {
+   "params": {
+    "period": 10
+   },
+   "outputs": [
+    "fisher"
+   ]
+  },
+  "force": {
+   "params": {
+    "period": 13
+   },
+   "outputs": [
+    "force"
+   ]
+  },
+  "gap": {
+   "params": {
+    "period": 14
+   },
+   "outputs": [
+    "gap_atr"
+   ]
+  },
+  "higher": {
+   "params": {
+    "lookback": 3
+   },
+   "outputs": [
+    "higher_high",
+    "lower_low"
+   ]
+  },
+  "histvol": {
+   "params": {
+    "period": 20
+   },
+   "outputs": [
+    "vol_ratio",
+    "histvol"
+   ]
+  },
+  "hma": {
+   "params": {
+    "period": 20
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "iDailyHigh": {
+   "params": {
+    "offset": 0
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "iDailyLow": {
+   "params": {
+    "offset": 0
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "iHigh": {
+   "params": {
+    "tf": "D1",
+    "lookback": 20
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "iLow": {
+   "params": {
+    "tf": "D1",
+    "lookback": 20
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "iMonthlyHigh": {
+   "params": {
+    "offset": 0
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "iMonthlyLow": {
+   "params": {
+    "offset": 0
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "ichimoku": {
+   "params": {
+    "tenkan": 9,
+    "kijun": 26,
+    "senkou": 52
+   },
+   "outputs": [
+    "tenkan",
+    "kijun",
+    "senkou_a",
+    "senkou_b"
+   ]
+  },
+  "kama": {
+   "params": {
+    "period": 10,
+    "fast": 2,
+    "slow": 30
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "keltner": {
+   "params": {
+    "ema_period": 20,
+    "atr_period": 10,
+    "mult": 2.0
+   },
+   "outputs": [
+    "upper",
+    "mid",
+    "lower"
+   ]
+  },
+  "macd": {
+   "params": {
+    "fast": 12,
+    "slow": 26,
+    "signal": 9
+   },
+   "outputs": [
+    "macd",
+    "signal",
+    "hist"
+   ]
+  },
+  "mfi": {
+   "params": {
+    "period": 14
+   },
+   "outputs": [
+    "mfi"
+   ]
+  },
+  "momentum": {
+   "params": {
+    "period": 10
+   },
+   "outputs": [
+    "mom"
+   ]
+  },
+  "obv": {
+   "params": {
+    "period": 20
+   },
+   "outputs": [
+    "obv_slope"
+   ]
+  },
+  "patterns": {
+   "params": {
+    "lookback": 3,
+    "body_ratio": 0.1,
+    "wick_ratio": 2.0
+   },
+   "outputs": [
+    "bull_engulf",
+    "bear_engulf",
+    "pin_bull",
+    "pin_bear",
+    "inside_bar",
+    "outside_bar",
+    "doji"
+   ]
+  },
+  "psar": {
+   "params": {
+    "step": 0.02,
+    "max_step": 0.2
+   },
+   "outputs": [
+    "psar"
+   ]
+  },
+  "range": {
+   "params": {
+    "period": 20
+   },
+   "outputs": [
+    "range_ratio"
+   ]
+  },
+  "roc": {
+   "params": {
+    "period": 10
+   },
+   "outputs": [
+    "roc"
+   ]
+  },
+  "rsi": {
+   "params": {
+    "period": 14
+   },
+   "outputs": [
+    "rsi"
+   ]
+  },
+  "sma": {
+   "params": {
+    "period": 20
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "stddev": {
+   "params": {
+    "period": 20
+   },
+   "outputs": [
+    "std_ratio",
+    "std_pct"
+   ]
+  },
+  "stochastic": {
+   "params": {
+    "k": 14,
+    "d": 3,
+    "smooth": 3
+   },
+   "outputs": [
+    "k",
+    "d"
+   ]
+  },
+  "stochrsi": {
+   "params": {
+    "rsi_period": 14,
+    "stoch_period": 14,
+    "k": 3,
+    "d": 3
+   },
+   "outputs": [
+    "k",
+    "d"
+   ]
+  },
+  "supertrend": {
+   "params": {
+    "period": 10,
+    "mult": 3.0
+   },
+   "outputs": [
+    "super_dir",
+    "super_line"
+   ]
+  },
+  "tema": {
+   "params": {
+    "period": 20
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "trix": {
+   "params": {
+    "period": 15,
+    "signal": 9
+   },
+   "outputs": [
+    "trix",
+    "signal"
+   ]
+  },
+  "tsi": {
+   "params": {
+    "long": 25,
+    "short": 13
+   },
+   "outputs": [
+    "tsi"
+   ]
+  },
+  "ultimate": {
+   "params": {
+    "p1": 7,
+    "p2": 14,
+    "p3": 28
+   },
+   "outputs": [
+    "uo"
+   ]
+  },
+  "volume": {
+   "params": {
+    "period": 20
+   },
+   "outputs": [
+    "volume_ratio"
+   ]
+  },
+  "vortex": {
+   "params": {
+    "period": 14
+   },
+   "outputs": [
+    "vi_plus",
+    "vi_minus"
+   ]
+  },
+  "vwma": {
+   "params": {
+    "period": 20
+   },
+   "outputs": [
+    "value"
+   ]
+  },
+  "williams_r": {
+   "params": {
+    "period": 14
+   },
+   "outputs": [
+    "wr"
+   ]
+  },
+  "wma": {
+   "params": {
+    "period": 20
+   },
+   "outputs": [
+    "value"
+   ]
+  }
+ },
+ "ms": {
+  "SqADX|USDJPY_H4|default": 468.764,
+  "SqADX|USDJPY_H4|scaled": 502.913,
+  "SqADX|XAUUSD_H4|default": 609.084,
+  "SqADX|XAUUSD_H4|scaled": 447.515,
+  "SqADX|AUDJPY_M30|default": 454.189,
+  "SqADX|AUDJPY_M30|scaled": 436.909,
+  "SqATR|USDJPY_H4|default": 28.12,
+  "SqATR|USDJPY_H4|scaled": 26.878,
+  "SqATR|XAUUSD_H4|default": 27.356,
+  "SqATR|XAUUSD_H4|scaled": 29.636,
+  "SqATR|AUDJPY_M30|default": 30.764,
+  "SqATR|AUDJPY_M30|scaled": 24.598,
+  "SqAnchoredVWAP|USDJPY_H4|default": 24.799,
+  "SqAnchoredVWAP|USDJPY_H4|scaled": 25.802,
+  "SqAnchoredVWAP|XAUUSD_H4|default": 26.866,
+  "SqAnchoredVWAP|XAUUSD_H4|scaled": 23.057,
+  "SqAnchoredVWAP|AUDJPY_M30|default": 21.726,
+  "SqAnchoredVWAP|AUDJPY_M30|scaled": 21.384,
+  "SqAroon|USDJPY_H4|default": 38.836,
+  "SqAroon|USDJPY_H4|scaled": 70.892,
+  "SqAroon|XAUUSD_H4|default": 47.859,
+  "SqAroon|XAUUSD_H4|scaled": 58.41,
+  "SqAroon|AUDJPY_M30|default": 71.733,
+  "SqAroon|AUDJPY_M30|scaled": 75.81,
+  "SqAvgVolume|USDJPY_H4|default": 65.911,
+  "SqAvgVolume|USDJPY_H4|scaled": 50.383,
+  "SqAvgVolume|XAUUSD_H4|default": 52.586,
+  "SqAvgVolume|XAUUSD_H4|scaled": 70.349,
+  "SqAvgVolume|AUDJPY_M30|default": 129.215,
+  "SqAvgVolume|AUDJPY_M30|scaled": 104.322,
+  "SqBBWidthRatio|USDJPY_H4|default": 271.326,
+  "SqBBWidthRatio|USDJPY_H4|scaled": 239.226,
+  "SqBBWidthRatio|XAUUSD_H4|default": 279.805,
+  "SqBBWidthRatio|XAUUSD_H4|scaled": 215.674,
+  "SqBBWidthRatio|AUDJPY_M30|default": 220.709,
+  "SqBBWidthRatio|AUDJPY_M30|scaled": 209.475,
+  "SqBearsPower|USDJPY_H4|default": 5.931,
+  "SqBearsPower|USDJPY_H4|scaled": 4.414,
+  "SqBearsPower|XAUUSD_H4|default": 8.732,
+  "SqBearsPower|XAUUSD_H4|scaled": 6.099,
+  "SqBearsPower|AUDJPY_M30|default": 6.138,
+  "SqBearsPower|AUDJPY_M30|scaled": 6.601,
+  "SqBullsPower|USDJPY_H4|default": 7.204,
+  "SqBullsPower|USDJPY_H4|scaled": 6.905,
+  "SqBullsPower|XAUUSD_H4|default": 5.521,
+  "SqBullsPower|XAUUSD_H4|scaled": 5.951,
+  "SqBullsPower|AUDJPY_M30|default": 7.055,
+  "SqBullsPower|AUDJPY_M30|scaled": 5.127,
+  "SqCCI|USDJPY_H4|default": 65.582,
+  "SqCCI|USDJPY_H4|scaled": 66.419,
+  "SqCCI|XAUUSD_H4|default": 65.432,
+  "SqCCI|XAUUSD_H4|scaled": 67.574,
+  "SqCCI|AUDJPY_M30|default": 66.809,
+  "SqCCI|AUDJPY_M30|scaled": 66.322,
+  "SqEfficiencyRatio|USDJPY_H4|default": 59.605,
+  "SqEfficiencyRatio|USDJPY_H4|scaled": 56.378,
+  "SqEfficiencyRatio|XAUUSD_H4|default": 53.944,
+  "SqEfficiencyRatio|XAUUSD_H4|scaled": 58.837,
+  "SqEfficiencyRatio|AUDJPY_M30|default": 62.117,
+  "SqEfficiencyRatio|AUDJPY_M30|scaled": 55.903,
+  "SqFibo|USDJPY_H4|default": 13.527,
+  "SqFibo|USDJPY_H4|scaled": 5.193,
+  "SqFibo|XAUUSD_H4|default": 15.313,
+  "SqFibo|XAUUSD_H4|scaled": 3.592,
+  "SqFibo|AUDJPY_M30|default": 4.601,
+  "SqFibo|AUDJPY_M30|scaled": 2.94,
+  "SqFractal|USDJPY_H4|default": 11.302,
+  "SqFractal|USDJPY_H4|scaled": 20.87,
+  "SqFractal|XAUUSD_H4|default": 10.956,
+  "SqFractal|XAUUSD_H4|scaled": 21.117,
+  "SqFractal|AUDJPY_M30|default": 11.808,
+  "SqFractal|AUDJPY_M30|scaled": 21.622,
+  "SqGannHiLo|USDJPY_H4|default": 143.164,
+  "SqGannHiLo|USDJPY_H4|scaled": 111.07,
+  "SqGannHiLo|XAUUSD_H4|default": 109.291,
+  "SqGannHiLo|XAUUSD_H4|scaled": 111.599,
+  "SqGannHiLo|AUDJPY_M30|default": 111.523,
+  "SqGannHiLo|AUDJPY_M30|scaled": 109.683,
+  "SqHeikenAshi|USDJPY_H4|default": 24.507,
+  "SqHeikenAshi|XAUUSD_H4|default": 25.148,
+  "SqHeikenAshi|AUDJPY_M30|default": 26.612,
+  "SqHighest|USDJPY_H4|default": 11.72,
+  "SqHighest|USDJPY_H4|scaled": 12.896,
+  "SqHighest|XAUUSD_H4|default": 11.511,
+  "SqHighest|XAUUSD_H4|scaled": 12.585,
+  "SqHighest|AUDJPY_M30|default": 13.571,
+  "SqHighest|AUDJPY_M30|scaled": 12.338,
+  "SqHighestInRange|USDJPY_H4|default": 24.807,
+  "SqHighestInRange|XAUUSD_H4|default": 24.618,
+  "SqHighestInRange|AUDJPY_M30|default": 14.686,
+  "SqHighestIndex|USDJPY_H4|default": 36.233,
+  "SqHighestIndex|USDJPY_H4|scaled": 66.127,
+  "SqHighestIndex|XAUUSD_H4|default": 36.284,
+  "SqHighestIndex|XAUUSD_H4|scaled": 62.695,
+  "SqHighestIndex|AUDJPY_M30|default": 31.304,
+  "SqHighestIndex|AUDJPY_M30|scaled": 67.192,
+  "SqKeltnerChannel|USDJPY_H4|default": 118.606,
+  "SqKeltnerChannel|USDJPY_H4|scaled": 191.707,
+  "SqKeltnerChannel|XAUUSD_H4|default": 191.269,
+  "SqKeltnerChannel|XAUUSD_H4|scaled": 137.553,
+  "SqKeltnerChannel|AUDJPY_M30|default": 135.166,
+  "SqKeltnerChannel|AUDJPY_M30|scaled": 105.099,
+  "SqLaguerreRSI|USDJPY_H4|default": 31.673,
+  "SqLaguerreRSI|USDJPY_H4|scaled": 31.943,
+  "SqLaguerreRSI|XAUUSD_H4|default": 30.47,
+  "SqLaguerreRSI|XAUUSD_H4|scaled": 50.355,
+  "SqLaguerreRSI|AUDJPY_M30|default": 59.772,
+  "SqLaguerreRSI|AUDJPY_M30|scaled": 53.5,
+  "SqLinReg|USDJPY_H4|default": 55.247,
+  "SqLinReg|USDJPY_H4|scaled": 57.648,
+  "SqLinReg|XAUUSD_H4|default": 59.799,
+  "SqLinReg|XAUUSD_H4|scaled": 65.857,
+  "SqLinReg|AUDJPY_M30|default": 57.547,
+  "SqLinReg|AUDJPY_M30|scaled": 56.637,
+  "SqLowest|USDJPY_H4|default": 12.281,
+  "SqLowest|USDJPY_H4|scaled": 11.732,
+  "SqLowest|XAUUSD_H4|default": 11.828,
+  "SqLowest|XAUUSD_H4|scaled": 11.903,
+  "SqLowest|AUDJPY_M30|default": 12.989,
+  "SqLowest|AUDJPY_M30|scaled": 11.311,
+  "SqLowestInRange|USDJPY_H4|default": 28.362,
+  "SqLowestInRange|XAUUSD_H4|default": 28.331,
+  "SqLowestInRange|AUDJPY_M30|default": 17.117,
+  "SqLowestIndex|USDJPY_H4|default": 38.723,
+  "SqLowestIndex|USDJPY_H4|scaled": 98.958,
+  "SqLowestIndex|XAUUSD_H4|default": 33.182,
+  "SqLowestIndex|XAUUSD_H4|scaled": 75.914,
+  "SqLowestIndex|AUDJPY_M30|default": 68.127,
+  "SqLowestIndex|AUDJPY_M30|scaled": 77.5,
+  "SqMTKeltnerChannel|USDJPY_H4|default": 121.675,
+  "SqMTKeltnerChannel|USDJPY_H4|scaled": 129.502,
+  "SqMTKeltnerChannel|XAUUSD_H4|default": 112.496,
+  "SqMTKeltnerChannel|XAUUSD_H4|scaled": 99.881,
+  "SqMTKeltnerChannel|AUDJPY_M30|default": 100.764,
+  "SqMTKeltnerChannel|AUDJPY_M30|scaled": 108.994,
+  "SqParabolicSAR|USDJPY_H4|default": 22.744,
+  "SqParabolicSAR|USDJPY_H4|scaled": 25.531,
+  "SqParabolicSAR|XAUUSD_H4|default": 22.648,
+  "SqParabolicSAR|XAUUSD_H4|scaled": 23.114,
+  "SqParabolicSAR|AUDJPY_M30|default": 24.098,
+  "SqParabolicSAR|AUDJPY_M30|scaled": 24.959,
+  "SqPivots|USDJPY_H4|default": 20.907,
+  "SqPivots|USDJPY_H4|scaled": 19.868,
+  "SqPivots|XAUUSD_H4|default": 21.391,
+  "SqPivots|XAUUSD_H4|scaled": 18.602,
+  "SqPivots|AUDJPY_M30|default": 7.059,
+  "SqPivots|AUDJPY_M30|scaled": 5.708,
+  "SqQQE|USDJPY_H4|default": 32.966,
+  "SqQQE|USDJPY_H4|scaled": 34.519,
+  "SqQQE|XAUUSD_H4|default": 33.373,
+  "SqQQE|XAUUSD_H4|scaled": 33.141,
+  "SqQQE|AUDJPY_M30|default": 35.714,
+  "SqQQE|AUDJPY_M30|scaled": 31.605,
+  "SqROC|USDJPY_H4|default": 7.098,
+  "SqROC|USDJPY_H4|scaled": 4.79,
+  "SqROC|XAUUSD_H4|default": 3.703,
+  "SqROC|XAUUSD_H4|scaled": 7.05,
+  "SqROC|AUDJPY_M30|default": 4.404,
+  "SqROC|AUDJPY_M30|scaled": 3.84,
+  "SqReflex|USDJPY_H4|default": 144.456,
+  "SqReflex|USDJPY_H4|scaled": 329.133,
+  "SqReflex|XAUUSD_H4|default": 141.249,
+  "SqReflex|XAUUSD_H4|scaled": 443.431,
+  "SqReflex|AUDJPY_M30|default": 205.34,
+  "SqReflex|AUDJPY_M30|scaled": 253.707,
+  "SqSRPercentRank|USDJPY_H4|default": 69.108,
+  "SqSRPercentRank|USDJPY_H4|scaled": 91.141,
+  "SqSRPercentRank|XAUUSD_H4|default": 56.161,
+  "SqSRPercentRank|XAUUSD_H4|scaled": 94.373,
+  "SqSRPercentRank|AUDJPY_M30|default": 38.682,
+  "SqSRPercentRank|AUDJPY_M30|scaled": 60.015,
+  "SqSchaffTrendCycle|USDJPY_H4|default": 96.641,
+  "SqSchaffTrendCycle|USDJPY_H4|scaled": 112.546,
+  "SqSchaffTrendCycle|XAUUSD_H4|default": 97.364,
+  "SqSchaffTrendCycle|XAUUSD_H4|scaled": 89.87,
+  "SqSchaffTrendCycle|AUDJPY_M30|default": 85.457,
+  "SqSchaffTrendCycle|AUDJPY_M30|scaled": 90.391,
+  "SqSessionOHLC|USDJPY_H4|default": 22.635,
+  "SqSessionOHLC|USDJPY_H4|scaled": 27.834,
+  "SqSessionOHLC|XAUUSD_H4|default": 17.621,
+  "SqSessionOHLC|XAUUSD_H4|scaled": 18.36,
+  "SqSessionOHLC|AUDJPY_M30|default": 15.244,
+  "SqSessionOHLC|AUDJPY_M30|scaled": 17.427,
+  "SqStochastic|USDJPY_H4|default": 102.795,
+  "SqStochastic|USDJPY_H4|scaled": 43.326,
+  "SqStochastic|XAUUSD_H4|default": 113.252,
+  "SqStochastic|XAUUSD_H4|scaled": 42.06,
+  "SqStochastic|AUDJPY_M30|default": 100.237,
+  "SqStochastic|AUDJPY_M30|scaled": 39.29,
+  "SqSuperTrend|USDJPY_H4|default": 36.875,
+  "SqSuperTrend|USDJPY_H4|scaled": 51.625,
+  "SqSuperTrend|XAUUSD_H4|default": 27.852,
+  "SqSuperTrend|XAUUSD_H4|scaled": 27.334,
+  "SqSuperTrend|AUDJPY_M30|default": 27.677,
+  "SqSuperTrend|AUDJPY_M30|scaled": 29.723,
+  "SqTPOProfile|USDJPY_H4|default": 881.711,
+  "SqTPOProfile|USDJPY_H4|scaled": 167.546,
+  "SqTPOProfile|XAUUSD_H4|default": 904.972,
+  "SqTPOProfile|XAUUSD_H4|scaled": 165.409,
+  "SqTPOProfile|AUDJPY_M30|default": 201.108,
+  "SqTPOProfile|AUDJPY_M30|scaled": 121.7,
+  "SqTrueRange|USDJPY_H4|default": 10.276,
+  "SqTrueRange|XAUUSD_H4|default": 7.945,
+  "SqTrueRange|AUDJPY_M30|default": 12.168,
+  "SqUlcerIndex|USDJPY_H4|default": 134.935,
+  "SqUlcerIndex|USDJPY_H4|scaled": 119.93,
+  "SqUlcerIndex|XAUUSD_H4|default": 119.205,
+  "SqUlcerIndex|XAUUSD_H4|scaled": 125.892,
+  "SqUlcerIndex|AUDJPY_M30|default": 135.18,
+  "SqUlcerIndex|AUDJPY_M30|scaled": 130.412,
+  "SqVWAP|USDJPY_H4|default": 48.002,
+  "SqVWAP|USDJPY_H4|scaled": 54.669,
+  "SqVWAP|XAUUSD_H4|default": 58.296,
+  "SqVWAP|XAUUSD_H4|scaled": 63.354,
+  "SqVWAP|AUDJPY_M30|default": 58.171,
+  "SqVWAP|AUDJPY_M30|scaled": 60.368,
+  "SqVolumeProfile|USDJPY_H4|default": 726.679,
+  "SqVolumeProfile|USDJPY_H4|scaled": 140.219,
+  "SqVolumeProfile|XAUUSD_H4|default": 1030.531,
+  "SqVolumeProfile|XAUUSD_H4|scaled": 135.581,
+  "SqVolumeProfile|AUDJPY_M30|default": 192.88,
+  "SqVolumeProfile|AUDJPY_M30|scaled": 129.765,
+  "SqVolumeProfileCustomHours|USDJPY_H4|default": 572.135,
+  "SqVolumeProfileCustomHours|USDJPY_H4|scaled": 252.728,
+  "SqVolumeProfileCustomHours|XAUUSD_H4|default": 1448.974,
+  "SqVolumeProfileCustomHours|XAUUSD_H4|scaled": 173.31,
+  "SqVolumeProfileCustomHours|AUDJPY_M30|default": 87.96,
+  "SqVolumeProfileCustomHours|AUDJPY_M30|scaled": 60.544,
+  "SqVolumeProfileMultiSession|USDJPY_H4|default": 2236.184,
+  "SqVolumeProfileMultiSession|USDJPY_H4|scaled": 1226.363,
+  "SqVolumeProfileMultiSession|XAUUSD_H4|default": 6258.937,
+  "SqVolumeProfileMultiSession|XAUUSD_H4|scaled": 1138.589,
+  "SqVolumeProfileMultiSession|AUDJPY_M30|default": 505.554,
+  "SqVolumeProfileMultiSession|AUDJPY_M30|scaled": 573.715,
+  "SqVortex|USDJPY_H4|default": 92.921,
+  "SqVortex|USDJPY_H4|scaled": 60.602,
+  "SqVortex|XAUUSD_H4|default": 59.484,
+  "SqVortex|XAUUSD_H4|scaled": 59.902,
+  "SqVortex|AUDJPY_M30|default": 61.374,
+  "SqVortex|AUDJPY_M30|scaled": 59.355,
+  "SqWaveTrend|USDJPY_H4|default": 31.623,
+  "SqWaveTrend|USDJPY_H4|scaled": 30.998,
+  "SqWaveTrend|XAUUSD_H4|default": 54.442,
+  "SqWaveTrend|XAUUSD_H4|scaled": 25.683,
+  "SqWaveTrend|AUDJPY_M30|default": 28.582,
+  "SqWaveTrend|AUDJPY_M30|scaled": 25.505,
+  "adx|USDJPY_H4|default": 7.771,
+  "adx|USDJPY_H4|scaled": 4.248,
+  "adx|XAUUSD_H4|default": 8.461,
+  "adx|XAUUSD_H4|scaled": 6.788,
+  "adx|AUDJPY_M30|default": 7.07,
+  "adx|AUDJPY_M30|scaled": 7.628,
+  "alligator|USDJPY_H4|default": 1.076,
+  "alligator|USDJPY_H4|scaled": 1.113,
+  "alligator|XAUUSD_H4|default": 1.213,
+  "alligator|XAUUSD_H4|scaled": 2.614,
+  "alligator|AUDJPY_M30|default": 2.254,
+  "alligator|AUDJPY_M30|scaled": 1.348,
+  "aroon|USDJPY_H4|default": 45.781,
+  "aroon|USDJPY_H4|scaled": 75.386,
+  "aroon|XAUUSD_H4|default": 43.923,
+  "aroon|XAUUSD_H4|scaled": 44.324,
+  "aroon|AUDJPY_M30|default": 45.479,
+  "aroon|AUDJPY_M30|scaled": 44.444,
+  "atr|USDJPY_H4|default": 6.853,
+  "atr|USDJPY_H4|scaled": 4.591,
+  "atr|XAUUSD_H4|default": 7.261,
+  "atr|XAUUSD_H4|scaled": 5.834,
+  "atr|AUDJPY_M30|default": 4.87,
+  "atr|AUDJPY_M30|scaled": 6.498,
+  "awesome|USDJPY_H4|default": 1.996,
+  "awesome|USDJPY_H4|scaled": 1.632,
+  "awesome|XAUUSD_H4|default": 2.038,
+  "awesome|XAUUSD_H4|scaled": 1.275,
+  "awesome|AUDJPY_M30|default": 1.851,
+  "awesome|AUDJPY_M30|scaled": 2.899,
+  "bbands|USDJPY_H4|default": 5.736,
+  "bbands|USDJPY_H4|scaled": 6.077,
+  "bbands|XAUUSD_H4|default": 8.23,
+  "bbands|XAUUSD_H4|scaled": 6.172,
+  "bbands|AUDJPY_M30|default": 5.643,
+  "bbands|AUDJPY_M30|scaled": 7.444,
+  "body|USDJPY_H4|default": 3.126,
+  "body|USDJPY_H4|scaled": 2.138,
+  "body|XAUUSD_H4|default": 4.559,
+  "body|XAUUSD_H4|scaled": 3.513,
+  "body|AUDJPY_M30|default": 2.957,
+  "body|AUDJPY_M30|scaled": 2.476,
+  "breakout|USDJPY_H4|default": 2.541,
+  "breakout|USDJPY_H4|scaled": 3.863,
+  "breakout|XAUUSD_H4|default": 2.819,
+  "breakout|XAUUSD_H4|scaled": 2.661,
+  "breakout|AUDJPY_M30|default": 2.052,
+  "breakout|AUDJPY_M30|scaled": 2.041,
+  "cci|USDJPY_H4|default": 3.144,
+  "cci|USDJPY_H4|scaled": 4.412,
+  "cci|XAUUSD_H4|default": 4.366,
+  "cci|XAUUSD_H4|scaled": 2.436,
+  "cci|AUDJPY_M30|default": 2.323,
+  "cci|AUDJPY_M30|scaled": 2.533,
+  "cmf|USDJPY_H4|default": 3.789,
+  "cmf|USDJPY_H4|scaled": 3.511,
+  "cmf|XAUUSD_H4|default": 3.126,
+  "cmf|XAUUSD_H4|scaled": 2.047,
+  "cmf|AUDJPY_M30|default": 2.368,
+  "cmf|AUDJPY_M30|scaled": 2.371,
+  "dema|USDJPY_H4|default": 2.352,
+  "dema|USDJPY_H4|scaled": 1.618,
+  "dema|XAUUSD_H4|default": 1.395,
+  "dema|XAUUSD_H4|scaled": 2.463,
+  "dema|AUDJPY_M30|default": 0.99,
+  "dema|AUDJPY_M30|scaled": 0.864,
+  "demarker|USDJPY_H4|default": 3.177,
+  "demarker|USDJPY_H4|scaled": 4.226,
+  "demarker|XAUUSD_H4|default": 5.281,
+  "demarker|XAUUSD_H4|scaled": 3.779,
+  "demarker|AUDJPY_M30|default": 3.071,
+  "demarker|AUDJPY_M30|scaled": 4.395,
+  "donchian|USDJPY_H4|default": 3.071,
+  "donchian|USDJPY_H4|scaled": 2.842,
+  "donchian|XAUUSD_H4|default": 2.581,
+  "donchian|XAUUSD_H4|scaled": 1.928,
+  "donchian|AUDJPY_M30|default": 2.6,
+  "donchian|AUDJPY_M30|scaled": 1.925,
+  "ema|USDJPY_H4|default": 0.849,
+  "ema|USDJPY_H4|scaled": 1.32,
+  "ema|XAUUSD_H4|default": 0.774,
+  "ema|XAUUSD_H4|scaled": 1.274,
+  "ema|AUDJPY_M30|default": 0.808,
+  "ema|AUDJPY_M30|scaled": 0.76,
+  "fisher|USDJPY_H4|default": 122.127,
+  "fisher|USDJPY_H4|scaled": 121.963,
+  "fisher|XAUUSD_H4|default": 125.603,
+  "fisher|XAUUSD_H4|scaled": 123.927,
+  "fisher|AUDJPY_M30|default": 129.932,
+  "fisher|AUDJPY_M30|scaled": 145.883,
+  "force|USDJPY_H4|default": 2.647,
+  "force|USDJPY_H4|scaled": 2.2,
+  "force|XAUUSD_H4|default": 2.266,
+  "force|XAUUSD_H4|scaled": 2.807,
+  "force|AUDJPY_M30|default": 1.578,
+  "force|AUDJPY_M30|scaled": 2.136,
+  "gap|USDJPY_H4|default": 6.67,
+  "gap|USDJPY_H4|scaled": 5.656,
+  "gap|XAUUSD_H4|default": 5.153,
+  "gap|XAUUSD_H4|scaled": 5.108,
+  "gap|AUDJPY_M30|default": 2.745,
+  "gap|AUDJPY_M30|scaled": 5.498,
+  "higher|USDJPY_H4|default": 3.18,
+  "higher|USDJPY_H4|scaled": 3.432,
+  "higher|XAUUSD_H4|default": 1.919,
+  "higher|XAUUSD_H4|scaled": 2.75,
+  "higher|AUDJPY_M30|default": 3.103,
+  "higher|AUDJPY_M30|scaled": 3.01,
+  "histvol|USDJPY_H4|default": 6.345,
+  "histvol|USDJPY_H4|scaled": 4.784,
+  "histvol|XAUUSD_H4|default": 6.403,
+  "histvol|XAUUSD_H4|scaled": 5.085,
+  "histvol|AUDJPY_M30|default": 5.119,
+  "histvol|AUDJPY_M30|scaled": 6.651,
+  "hma|USDJPY_H4|default": 73.098,
+  "hma|USDJPY_H4|scaled": 70.838,
+  "hma|XAUUSD_H4|default": 70.308,
+  "hma|XAUUSD_H4|scaled": 69.87,
+  "hma|AUDJPY_M30|default": 71.836,
+  "hma|AUDJPY_M30|scaled": 74.151,
+  "iDailyHigh|USDJPY_H4|default": 2.478,
+  "iDailyHigh|USDJPY_H4|scaled": 0.933,
+  "iDailyHigh|XAUUSD_H4|default": 2.289,
+  "iDailyHigh|XAUUSD_H4|scaled": 0.604,
+  "iDailyHigh|AUDJPY_M30|default": 1.212,
+  "iDailyHigh|AUDJPY_M30|scaled": 0.395,
+  "iDailyLow|USDJPY_H4|default": 1.406,
+  "iDailyLow|USDJPY_H4|scaled": 0.755,
+  "iDailyLow|XAUUSD_H4|default": 1.884,
+  "iDailyLow|XAUUSD_H4|scaled": 1.459,
+  "iDailyLow|AUDJPY_M30|default": 2.584,
+  "iDailyLow|AUDJPY_M30|scaled": 0.433,
+  "iHigh|USDJPY_H4|default": 1.977,
+  "iHigh|USDJPY_H4|scaled": 2.382,
+  "iHigh|XAUUSD_H4|default": 2.495,
+  "iHigh|XAUUSD_H4|scaled": 1.837,
+  "iHigh|AUDJPY_M30|default": 2.193,
+  "iHigh|AUDJPY_M30|scaled": 3.189,
+  "iLow|USDJPY_H4|default": 2.926,
+  "iLow|USDJPY_H4|scaled": 2.111,
+  "iLow|XAUUSD_H4|default": 2.503,
+  "iLow|XAUUSD_H4|scaled": 2.435,
+  "iLow|AUDJPY_M30|default": 2.23,
+  "iLow|AUDJPY_M30|scaled": 1.513,
+  "iMonthlyHigh|USDJPY_H4|default": 4.211,
+  "iMonthlyHigh|USDJPY_H4|scaled": 1.994,
+  "iMonthlyHigh|XAUUSD_H4|default": 3.053,
+  "iMonthlyHigh|XAUUSD_H4|scaled": 1.673,
+  "iMonthlyHigh|AUDJPY_M30|default": 2.605,
+  "iMonthlyHigh|AUDJPY_M30|scaled": 1.707,
+  "iMonthlyLow|USDJPY_H4|default": 2.117,
+  "iMonthlyLow|USDJPY_H4|scaled": 2.519,
+  "iMonthlyLow|XAUUSD_H4|default": 4.172,
+  "iMonthlyLow|XAUUSD_H4|scaled": 2.235,
+  "iMonthlyLow|AUDJPY_M30|default": 1.84,
+  "iMonthlyLow|AUDJPY_M30|scaled": 1.352,
+  "ichimoku|USDJPY_H4|default": 4.654,
+  "ichimoku|USDJPY_H4|scaled": 5.132,
+  "ichimoku|XAUUSD_H4|default": 4.611,
+  "ichimoku|XAUUSD_H4|scaled": 4.729,
+  "ichimoku|AUDJPY_M30|default": 5.945,
+  "ichimoku|AUDJPY_M30|scaled": 5.006,
+  "kama|USDJPY_H4|default": 15.211,
+  "kama|USDJPY_H4|scaled": 19.686,
+  "kama|XAUUSD_H4|default": 20.538,
+  "kama|XAUUSD_H4|scaled": 32.029,
+  "kama|AUDJPY_M30|default": 30.762,
+  "kama|AUDJPY_M30|scaled": 17.323,
+  "keltner|USDJPY_H4|default": 2.425,
+  "keltner|USDJPY_H4|scaled": 4.74,
+  "keltner|XAUUSD_H4|default": 5.73,
+  "keltner|XAUUSD_H4|scaled": 2.411,
+  "keltner|AUDJPY_M30|default": 2.203,
+  "keltner|AUDJPY_M30|scaled": 2.274,
+  "macd|USDJPY_H4|default": 2.279,
+  "macd|USDJPY_H4|scaled": 2.132,
+  "macd|XAUUSD_H4|default": 1.925,
+  "macd|XAUUSD_H4|scaled": 3.73,
+  "macd|AUDJPY_M30|default": 1.286,
+  "macd|AUDJPY_M30|scaled": 1.123,
+  "mfi|USDJPY_H4|default": 3.35,
+  "mfi|USDJPY_H4|scaled": 5.609,
+  "mfi|XAUUSD_H4|default": 7.17,
+  "mfi|XAUUSD_H4|scaled": 3.223,
+  "mfi|AUDJPY_M30|default": 5.641,
+  "mfi|AUDJPY_M30|scaled": 6.327,
+  "momentum|USDJPY_H4|default": 0.635,
+  "momentum|USDJPY_H4|scaled": 0.792,
+  "momentum|XAUUSD_H4|default": 0.813,
+  "momentum|XAUUSD_H4|scaled": 0.563,
+  "momentum|AUDJPY_M30|default": 0.781,
+  "momentum|AUDJPY_M30|scaled": 0.575,
+  "obv|USDJPY_H4|default": 2.457,
+  "obv|USDJPY_H4|scaled": 3.622,
+  "obv|XAUUSD_H4|default": 2.757,
+  "obv|XAUUSD_H4|scaled": 2.757,
+  "obv|AUDJPY_M30|default": 1.903,
+  "obv|AUDJPY_M30|scaled": 2.539,
+  "patterns|USDJPY_H4|default": 10.342,
+  "patterns|USDJPY_H4|scaled": 6.244,
+  "patterns|XAUUSD_H4|default": 9.311,
+  "patterns|XAUUSD_H4|scaled": 7.092,
+  "patterns|AUDJPY_M30|default": 10.956,
+  "patterns|AUDJPY_M30|scaled": 5.44,
+  "psar|USDJPY_H4|default": 6.371,
+  "psar|USDJPY_H4|scaled": 7.681,
+  "psar|XAUUSD_H4|default": 4.964,
+  "psar|XAUUSD_H4|scaled": 8.685,
+  "psar|AUDJPY_M30|default": 5.087,
+  "psar|AUDJPY_M30|scaled": 7.505,
+  "range|USDJPY_H4|default": 5.052,
+  "range|USDJPY_H4|scaled": 2.944,
+  "range|XAUUSD_H4|default": 2.567,
+  "range|XAUUSD_H4|scaled": 4.838,
+  "range|AUDJPY_M30|default": 4.223,
+  "range|AUDJPY_M30|scaled": 3.664,
+  "roc|USDJPY_H4|default": 0.626,
+  "roc|USDJPY_H4|scaled": 0.52,
+  "roc|XAUUSD_H4|default": 0.577,
+  "roc|XAUUSD_H4|scaled": 0.562,
+  "roc|AUDJPY_M30|default": 0.549,
+  "roc|AUDJPY_M30|scaled": 0.542,
+  "rsi|USDJPY_H4|default": 5.184,
+  "rsi|USDJPY_H4|scaled": 3.198,
+  "rsi|XAUUSD_H4|default": 4.528,
+  "rsi|XAUUSD_H4|scaled": 2.759,
+  "rsi|AUDJPY_M30|default": 4.178,
+  "rsi|AUDJPY_M30|scaled": 2.91,
+  "sma|USDJPY_H4|default": 0.568,
+  "sma|USDJPY_H4|scaled": 0.684,
+  "sma|XAUUSD_H4|default": 0.78,
+  "sma|XAUUSD_H4|scaled": 0.695,
+  "sma|AUDJPY_M30|default": 0.889,
+  "sma|AUDJPY_M30|scaled": 0.647,
+  "stddev|USDJPY_H4|default": 4.46,
+  "stddev|USDJPY_H4|scaled": 4.097,
+  "stddev|XAUUSD_H4|default": 4.898,
+  "stddev|XAUUSD_H4|scaled": 5.291,
+  "stddev|AUDJPY_M30|default": 5.547,
+  "stddev|AUDJPY_M30|scaled": 6.237,
+  "stochastic|USDJPY_H4|default": 3.496,
+  "stochastic|USDJPY_H4|scaled": 2.336,
+  "stochastic|XAUUSD_H4|default": 2.264,
+  "stochastic|XAUUSD_H4|scaled": 5.122,
+  "stochastic|AUDJPY_M30|default": 4.742,
+  "stochastic|AUDJPY_M30|scaled": 2.982,
+  "stochrsi|USDJPY_H4|default": 6.061,
+  "stochrsi|USDJPY_H4|scaled": 7.324,
+  "stochrsi|XAUUSD_H4|default": 4.386,
+  "stochrsi|XAUUSD_H4|scaled": 8.486,
+  "stochrsi|AUDJPY_M30|default": 6.655,
+  "stochrsi|AUDJPY_M30|scaled": 5.829,
+  "supertrend|USDJPY_H4|default": 55.793,
+  "supertrend|USDJPY_H4|scaled": 58.901,
+  "supertrend|XAUUSD_H4|default": 61.161,
+  "supertrend|XAUUSD_H4|scaled": 63.788,
+  "supertrend|AUDJPY_M30|default": 57.369,
+  "supertrend|AUDJPY_M30|scaled": 64.31,
+  "tema|USDJPY_H4|default": 1.223,
+  "tema|USDJPY_H4|scaled": 1.153,
+  "tema|XAUUSD_H4|default": 2.49,
+  "tema|XAUUSD_H4|scaled": 1.969,
+  "tema|AUDJPY_M30|default": 1.281,
+  "tema|AUDJPY_M30|scaled": 1.535,
+  "trix|USDJPY_H4|default": 1.856,
+  "trix|USDJPY_H4|scaled": 2.06,
+  "trix|XAUUSD_H4|default": 2.102,
+  "trix|XAUUSD_H4|scaled": 2.05,
+  "trix|AUDJPY_M30|default": 1.408,
+  "trix|AUDJPY_M30|scaled": 3.903,
+  "tsi|USDJPY_H4|default": 1.998,
+  "tsi|USDJPY_H4|scaled": 2.03,
+  "tsi|XAUUSD_H4|default": 2.153,
+  "tsi|XAUUSD_H4|scaled": 1.547,
+  "tsi|AUDJPY_M30|default": 1.424,
+  "tsi|AUDJPY_M30|scaled": 2.483,
+  "ultimate|USDJPY_H4|default": 8.241,
+  "ultimate|USDJPY_H4|scaled": 6.398,
+  "ultimate|XAUUSD_H4|default": 7.853,
+  "ultimate|XAUUSD_H4|scaled": 9.002,
+  "ultimate|AUDJPY_M30|default": 7.779,
+  "ultimate|AUDJPY_M30|scaled": 6.959,
+  "volume|USDJPY_H4|default": 0.799,
+  "volume|USDJPY_H4|scaled": 0.783,
+  "volume|XAUUSD_H4|default": 1.03,
+  "volume|XAUUSD_H4|scaled": 0.752,
+  "volume|AUDJPY_M30|default": 0.773,
+  "volume|AUDJPY_M30|scaled": 1.964,
+  "vortex|USDJPY_H4|default": 8.316,
+  "vortex|USDJPY_H4|scaled": 3.861,
+  "vortex|XAUUSD_H4|default": 4.68,
+  "vortex|XAUUSD_H4|scaled": 5.903,
+  "vortex|AUDJPY_M30|default": 5.978,
+  "vortex|AUDJPY_M30|scaled": 4.575,
+  "vwma|USDJPY_H4|default": 2.292,
+  "vwma|USDJPY_H4|scaled": 1.75,
+  "vwma|XAUUSD_H4|default": 3.102,
+  "vwma|XAUUSD_H4|scaled": 1.248,
+  "vwma|AUDJPY_M30|default": 1.531,
+  "vwma|AUDJPY_M30|scaled": 1.913,
+  "williams_r|USDJPY_H4|default": 1.764,
+  "williams_r|USDJPY_H4|scaled": 3.11,
+  "williams_r|XAUUSD_H4|default": 2.048,
+  "williams_r|XAUUSD_H4|scaled": 2.397,
+  "williams_r|AUDJPY_M30|default": 2.49,
+  "williams_r|AUDJPY_M30|scaled": 2.25,
+  "wma|USDJPY_H4|default": 36.122,
+  "wma|USDJPY_H4|scaled": 25.155,
+  "wma|XAUUSD_H4|default": 24.498,
+  "wma|XAUUSD_H4|scaled": 26.102,
+  "wma|AUDJPY_M30|default": 23.909,
+  "wma|AUDJPY_M30|scaled": 26.813
+ }
+}

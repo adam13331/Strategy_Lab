@@ -11,7 +11,7 @@ Generate rule-based strategies → gate them in-sample/out-of-sample → stress 
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![DuckDB](https://img.shields.io/badge/DuckDB-FFF000?logo=duckdb&logoColor=black)
 
-[Overview](#overview) · [Quick start](#quick-start) · [How a run works](#how-a-run-works) · [Robustness](#robustness-pipeline) · [MetaTrader 5](#metatrader-5) · [SQX parity](#sqx-parity) · [API](#http-api) · [Layout](#project-layout) · [Docs](#documentation)
+[Overview](#overview) · [Indicators](#indicators) · [Quick start](#quick-start) · [How a run works](#how-a-run-works) · [Robustness](#robustness-pipeline) · [MetaTrader 5](#metatrader-5) · [SQX parity](#sqx-parity) · [API](#http-api) · [Layout](#project-layout) · [Docs](#documentation)
 
 </div>
 
@@ -20,8 +20,8 @@ Generate rule-based strategies → gate them in-sample/out-of-sample → stress 
 SQX Strategy Lab ingests broker M1 CSVs, generates rule-based strategies from a
 configurable indicator pool, and backtests every fill on the original 1-minute
 bars. Candidates are split by time into in-sample and out-of-sample segments,
-gated independently on both, de-duplicated structurally and by return
-correlation, and only then persisted as results.
+gated independently on both, de-duplicated structurally, and only then persisted
+as results.
 
 Everything runs on one machine: FastAPI + DuckDB + Parquet on the backend, a
 React UI, no cloud, no accounts.
@@ -29,11 +29,30 @@ React UI, no cloud, no accounts.
 - **Execution-first backtests** — signals on any timeframe, fills on M1 with
   spread, slippage, commission, pending/OCO orders and ATR or fixed-pip stops.
 - **Search with a funnel, not a wishlist** — every rejected attempt is counted
-  with its reason, so a run reports *why* strategies fail.
+  with its reason, so a run reports *why* strategies fail. Speed is treated as
+  a feature: see [`docs/FAIL-FAST-AUDIT.md`](docs/FAIL-FAST-AUDIT.md).
 - **Robustness before promotion** — a five-stage stress pipeline, then optional
   MetaTrader 5 re-testing with trade-level parity.
-- **Measured against StrategyQuant X** — its databank metric definitions and a
-  conformance oracle live in this repo rather than being assumed correct.
+- **Measured against StrategyQuant X** — its indicator sources, databank metric
+  definitions and a conformance oracle live in this repo rather than being
+  assumed correct.
+
+## Indicators
+
+The indicator pool is exactly the bar-based custom indicator set of
+StrategyQuant X (`custom_indicators/MetaTrader5/Indicators`): 47 indicators, one
+`iCustom` id per `.mq5` file name, so a strategy spec, the engine and an exported
+EA all name the same thing.
+
+- **Ports** — `src/sqx/mt5_indicators.py` keeps MQL5 input order and buffer names
+  for each indicator; every per-bar loop is a numba kernel in
+  `src/sqx/sq_kernels.py` (`cache=True, nogil=True`).
+- **Parity** — all 47 are verified bit-identical (tolerance `1e-9`) against
+  recorded SQX outputs with `python data/verify_goldens.py`.
+- **Excluded** — `SqCOT` and `CommercialsIndex` read COT CSVs through
+  `SqCOTReader.mqh`, so they are not bar-only and are not part of the pool. No
+  hand-written or built-in MT5 indicators are available: the catalogue is the
+  only source of conditions.
 
 ## Quick start
 
@@ -57,7 +76,9 @@ For UI development, keep `uv run sqx serve` running and start `npm run dev` in
 
 1. **Sample** a strategy: direction, 1–N entry conditions per side, optional
    indicator exits, opposite-signal policy, SL/TP policy (fixed pips or ATR),
-   optional ATR trailing, max bars in trade, cooldown.
+   optional ATR trailing, max bars in trade, cooldown. Parameters are drawn from
+   a coarse grid (at most six stops per numeric parameter), so the same
+   indicator settings are revisited and their results stay cacheable.
 2. **Place orders.** Market entries fill at the next M1 open; limit and stop
    entries become pending orders at a sampled fixed-pip or ATR distance and
    expire after a sampled number of bars. Several pending orders may be placed
@@ -68,16 +89,11 @@ For UI development, keep `uv run sqx serve` running and start `npm run dev` in
    before take profit inside one bar (conservative).
 5. **Gate.** History is split by time (default 40% OOS, purge bar before the
    boundary) and IS/OOS gates are applied independently.
-6. **De-duplicate.** Exact structural duplicates are dropped, then strategies
-   whose IS daily returns correlate at/above the threshold with an accepted
-   strategy.
+6. **De-duplicate.** Exact structural duplicates are dropped. Each survivor's
+   maximum IS daily-return correlation to the accepted bank is recorded
+   (`correlation_max`, `nearest_id`); the correlation limit itself is enforced
+   when composing a portfolio.
 7. **Persist** the strategy, metrics, daily equity and trades.
-
-Higher-timeframe price-action indicators (`iHigh`, `iLow`, `iDailyHigh`,
-`iDailyLow`, `iMonthlyHigh`, `iMonthlyLow`) group base bars into the requested
-period. Prior periods use their completed extreme; the active period
-contributes only its running extreme up to the current bar, so the alignment is
-causal and introduces no lookahead.
 
 The loop has no attempt cap: it runs until the accepted target is reached or you
 stop it.
@@ -96,7 +112,8 @@ stop it.
 | OOS share | 40% |
 | Accepted target | 200 |
 | Structural de-dupe | always |
-| Return correlation | Pearson ≥ 0.95 (toggle + threshold) |
+| Return correlation | Pearson ≥ 0.95, filter used by portfolio composition |
+| Parameter grid | ≤6 stops per numeric indicator parameter |
 | IS gates | ≥20 trades, Sharpe ≥0.1, return/DD ≥0.2, stagnation ≤1500 d |
 | OOS gates | ≥10 trades, Sharpe ≥0.05, return/DD ≥0.1, stagnation ≤1700 d |
 
@@ -119,6 +136,11 @@ first failure rejects the strategy:
 Survivors are written to a new strategy bank. Defaults are editable on the
 **Stress test** page, through `/api/stress`, or with `sqx stress`.
 
+The pipeline also runs on a single strategy: open a run or a bank, pick a
+strategy and send it to **Stress** (its own bank is created, the source run is
+left untouched). **Validate** re-runs one strategy or a whole bank on fresh
+data through `POST /api/validation/revalidate`.
+
 ## MetaTrader 5
 
 The MT5 bridge closes the loop between this engine and the platform you would
@@ -130,8 +152,10 @@ trade on:
   (`tools/mt5_parity.py`, `src/sqx/parity.py`) and report matched / missing /
   extra trades, side flips, and entry/exit time and price drift in pips.
 
-Indicators can also be exported as an MQL5 include, so the EA and this engine
-use the same formulas.
+Exported EAs attach the ported indicators with `iCustom` (handle name =
+indicator id, inputs in MQL5 order), so the EA reads the indicators installed
+from the StrategyQuant package and this engine computes the same numbers. The
+indicator sources are not redistributed.
 
 Trade-level parity is the acceptance criterion for any execution change: a
 backtest difference is only "fixed" when the two trade lists agree.
@@ -159,8 +183,8 @@ uv run python tools/sqx_oracle.py compare --orders /tmp/orders.csv \
     --bank <bank_id> --strategy <strategy_id> --symbol XAUUSD --pip-size 0.1
 ```
 
-The oracle needs a licensed installation (`SQX_HOME`); the metric port and its
-goldens do not.
+The oracle needs a licensed installation (`SQX_HOME`); the indicator ports, the
+metric port and their goldens do not.
 
 ## CLI
 
@@ -171,26 +195,47 @@ uv run sqx data list
 uv run sqx defaults configs/default.json
 uv run sqx run configs/default.json
 uv run sqx stress <run_id> [--parameter-rounds 30] [--shuffle-rounds 2000] [--mc-rounds 500]
+uv run sqx whatif <strategy_id> [--bank-id B] [--max-per-day N]
+uv run sqx walkforward <strategy_id> [--is-days 252] [--oos-days 63] [--candidates 8]
+uv run sqx revalidate <bank_id> [--limit N] [--no-quick-checks]
 uv run sqx serve [--host 127.0.0.1] [--port 8000] [--reload]
 ```
 
 ## HTTP API
 
-58 routes are served by `src/sqx/api.py`; the built UI is mounted from `web/dist`
-at `/`. The main groups:
+`src/sqx/api.py` serves the API (52 route handlers); the built UI is mounted
+from `web/dist` at `/`. The main groups:
 
 | Area | Endpoints |
 | --- | --- |
 | Health & settings | `GET /api/health`, `GET/POST /api/settings`, `POST /api/settings/clear-cache` |
 | Data | `GET /api/symbols`, `GET /api/data/quality`, `GET /api/data/files`, `POST /api/data/import`, `POST /api/data/resample` |
-| Indicators | `GET /api/indicators`, `GET/POST /api/indicators/export`, MQL5 export |
-| Generation | `POST /api/preflight`, `POST /api/runs`, `GET /api/runs[/{id}]`, `POST /api/runs/{id}/stop`, `GET /api/runs/{id}/events` (SSE) |
+| Indicators | `GET /api/indicators` (catalogue + defaults) |
+| Generation | `POST /api/preflight`, `POST /api/runs`, `GET /api/runs[/{id}]`, `POST /api/runs/{id}/stop` |
 | Strategies | `GET /api/strategies[/{id}]`, `/equity`, `/trades`, `/export`, `/export-ea`, `POST /api/strategies/import` |
 | Banks | `GET /api/banks`, `/api/banks/{id}`, strategies/equity/trades/export-ea, `DELETE /api/banks/{id}`, `POST /api/banks/clear` |
-| Stress | `GET /api/stress/defaults`, `POST /api/stress`, `GET /api/stress[/{id}]`, `POST /api/stress/{id}/stop`, SSE events |
+| Stress | `GET /api/stress/defaults`, `POST /api/stress`, `GET /api/stress[/{id}]`, `POST /api/stress/{id}/stop`, `GET /api/stress/{id}/events` (SSE) |
+| Validation | `POST /api/validation/revalidate`, `GET /api/validation/revalidations`, `POST /api/validation/walk-forward`, `POST /api/strategies/{id}/whatif` |
 | Portfolio | `GET /api/portfolio/profiles`, `POST /api/portfolio/compose`, `POST /api/portfolio/export-ea` |
-| MetaTrader 5 | `POST /api/mt5/check`, `/build`, `/build-portfolio`, `/tester`, `/compare` |
-| Workflow | `POST /api/workflow/start`, `POST /api/workflow/{id}/stop`, `GET /api/workflow/{id}`, `GET /api/workflow/active` |
+| MetaTrader 5 | `POST /api/mt5/check`, `/build`, `/build-portfolio`, `/tester`, `/compare`; `GET /api/mt5/tester/{launch_id}` |
+
+### Request semantics worth knowing
+
+- **Replacing banks is opt-in.** `POST /api/runs` and `POST /api/stress` take
+  `clear_banks` (default `false`); the UI shows what it would delete next to the
+  switch, and the stress response reports `deleted_banks`.
+- **Tester launches are asynchronous.** `POST /api/mt5/tester` returns a
+  `launch_id` immediately; poll `GET /api/mt5/tester/{launch_id}` for
+  `starting → running | failed | exited` (the UI does this every second).
+- **Reads do not block writes.** The store keeps one writer behind a lock, and
+  every thread reads through its own DuckDB cursor, so the UI stays responsive
+  while a run inserts. Rows are decoded straight into dicts.
+- **Bank groups have one name.** `group` (`initial_generation`,
+  `stress_testing`, `hall_of_fame`) is the only key; the old `bank_type`,
+  `category` and `kind` aliases are gone.
+- **Request types are generated.** `tools/gen_api_types.py` writes
+  `web/src/api-types.ts` from the FastAPI schema, and the pages annotate their
+  request bodies with it.
 
 ## Data format
 
@@ -205,28 +250,34 @@ src/sqx/
   settings.py       paths, timeframe map, pip helpers
   store.py          DuckDB schema and read/write helpers (single writer)
   data.py           CSV import, quality report, resampling
-  indicators.py     indicator catalogue and vectorized compute
-  mt5_indicators.py 47 StrategyQuant MT5 ports (bar-for-bar; exports call iCustom)
+  indicators.py     catalogue, probe costs, cost ceiling
+  mt5_indicators.py 47 StrategyQuant MT5 ports (bar-for-bar; EAs call iCustom)
+  sq_kernels.py     numba kernels for every per-bar loop
   strategy.py       Pydantic config, sampler, structural hash, rule text
-  engine.py         context loading, M1 simulation (numba), metrics, gates
+  engine.py         context loading, M1 simulation, metrics, gates, mask cache
   runner.py         background run loop, funnel, de-duplication, persistence
   metrics.py        SQX-compatible metric registry (DatabankColumn port)
-  stress.py         sequential five-stage robustness pipeline
+  stress.py         five-stage robustness primitives
   stress_runner.py  background orchestration and survivor banking
+  validation.py     IS/OOS validation records
+  revalidate.py     re-running strategies and banks on fresh data
+  wfo.py            walk-forward optimisation
+  whatif.py         single-strategy parameter sweeps
   portfolio.py      portfolio composition, weights, challenge simulation
   profiles.py       acceptance profiles and criteria evaluation
-  workflow.py       generation → stress → MT5 cycles
-  mql5_code.py      indicator/EA code generation
+  schemas.py        pydantic request bodies for the HTTP API
+  runtime.py        runtime and cache settings (data/runtime.json)
   mql5_ea.py        exported Expert Advisor (with trade journal)
-  mql5_export.py    MQL5 include packaging
-  mt5.py            MT5 terminal bridge: compile, tester, report parsing
+  mt5.py            MT5 terminal bridge: compile, tester launch (polled), report parsing
   parity.py         trade-level comparison (MT5 and SQX exports)
-  api.py            FastAPI routes and SSE
+  api.py            FastAPI routes (SSE for stress only)
   cli.py            Typer commands
-web/                React + Vite UI (13 pages)
-rust/sqx_core/      optional PyO3 core; Numba is used when it is not importable
+web/                React + Vite UI (12 pages); hooks.ts = useApi/usePolling,
+                    api-types.ts = generated from the FastAPI schema
+rust/sqx_core/      optional PyO3 helpers (best_correlation); numba otherwise
+rust/sqx-gen/       batch-generator experiment, not wired into the app
 tests/              pytest suite
-tools/              mt5_parity.py, parity_fixtures.py, sqx_oracle.py
+tools/              mt5_parity.py, parity_fixtures.py, sqx_oracle.py, gen_api_types.py
 bench/              speedtests, Rust port plan/report, oracle fixtures
 data/               raw CSVs, parquet bars, results, sqx.duckdb (git-ignored)
 ```
@@ -236,6 +287,7 @@ data/               raw CSVs, parquet bars, results, sqx.duckdb (git-ignored)
 | Document | What it covers |
 | --- | --- |
 | [`MAP.md`](MAP.md) | where everything lives; module-by-module ownership |
+| [`docs/FAIL-FAST-AUDIT.md`](docs/FAIL-FAST-AUDIT.md) | the ranked speed programme (A1–A7) with measured status |
 | [`docs/PHASE1_PLAN.md`](docs/PHASE1_PLAN.md) | original design notes |
 | [`docs/EXECUTION-SEMANTICS.md`](docs/EXECUTION-SEMANTICS.md) | normative fill/stop/modelling rules |
 | [`docs/sqx-parity/`](docs/sqx-parity/00-inventory.md) | SQX 145 evidence base: inventory, settings, plugins, data model, open questions |
@@ -250,25 +302,26 @@ data/               raw CSVs, parquet bars, results, sqx.duckdb (git-ignored)
 uv run pytest -q
 ```
 
-The suite covers the engine (fills, gates, pending orders), every indicator,
-resampling, the sampler, stress records, the store, parity comparison and the
-SQX metric ports.
+The suite covers the engine (fills, gates, pending orders), all 47 indicator
+ports with their cost ceiling, resampling, the sampler, stress records, the
+store, parity comparison and the SQX metric ports.
 
 > DuckDB is opened in single-writer mode. Stop `sqx serve` before running the
 > tests or a second CLI process against the same database.
 
 ## Notes and limits
 
-- Single-process engine with a bounded thread pool; throughput depends on
-  timeframe and indicator cost (~2 attempts/s on a 4-thread laptop at H4).
-- Correlation filtering uses IS daily returns only — OOS is never used for
-  selection.
+- Single-process engine with a bounded thread pool; a warm indicator cache runs
+  at roughly 4–6 attempts/s on a 4-thread laptop at H4, cold attempts cost about
+  270 ms (see `bench/results/latest.md`).
+- Correlation is measured on IS daily returns only — OOS is never used for
+  selection, and the limit is applied in portfolio composition.
 - Result files without a `segment` column derive the split from the stored run
   config.
-- Walk-forward optimisation is not implemented yet; portfolio construction and
-  the stress pipeline are.
-- The SQX oracle requires a licensed StrategyQuant X installation. The metric
-  port, its goldens and the whole test suite do not.
+- Walk-forward optimisation (`wfo.py`) and what-if sweeps (`whatif.py`) are
+  single-strategy tools; the generation loop itself is unchanged by them.
+- The SQX oracle requires a licensed StrategyQuant X installation. The indicator
+  ports, the metric port, their goldens and the whole test suite do not.
 - No `LICENSE` file is present in this repository. Ported SQX snippets keep
   their original headers and licence text — see
   [`docs/sqx-parity/04-open-questions.md`](docs/sqx-parity/04-open-questions.md).

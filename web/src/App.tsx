@@ -47,6 +47,8 @@ export default function App() {
   const [runId, setRunId] = useState<string | undefined>(undefined);
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
   const [bankId, setBankId] = useState<string | undefined>(undefined);
+  // A single strategy handed from a run or the library to the Validate page.
+  const [proof, setProof] = useState<{ id?: string; tab?: "stress" | "walkforward" }>({});
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
 
@@ -106,6 +108,12 @@ export default function App() {
   }
 
   function go(p: string) { setPage(p as Page); }
+
+  function openProof(id: string, tab: "stress" | "walkforward") {
+    setSelectedId(id);
+    setProof({ id, tab });
+    setPage("validate");
+  }
 
   if (!ready) {
     return (
@@ -172,16 +180,19 @@ export default function App() {
         {page === "runs" && (
           <RunsPage runs={runs} runId={runId} setRunId={(id) => { setRunId(id); setSelectedId(undefined); }}
             selectedId={selectedId} setSelectedId={setSelectedId}
-            refreshRuns={refreshRuns} openStrategy={openStrategy} goGenerate={() => setPage("generate")} />
+            refreshRuns={refreshRuns} openStrategy={openStrategy} goGenerate={() => setPage("generate")}
+            onProof={openProof} />
         )}
         {page === "validate" && (
           <ValidatePage runs={runs}
+            initialStrategyId={proof.id} initialTab={proof.tab}
             goBanks={(id) => { setBankId(id); setPage("library"); }} />
         )}
         {page === "portfolio" && <PortfolioPage />}
         {page === "library" && (
           <BanksPage key={bankId} initialBankId={bankId}
-            openRun={(id) => { setBankId(undefined); openRun(id); }} />
+            openRun={(id) => { setBankId(undefined); openRun(id); }}
+            onProof={openProof} />
         )}
         {page === "mt5" && <MT5BacktesterPage />}
         {page === "settings" && <SettingsPage key="settings" />}

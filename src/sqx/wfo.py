@@ -23,7 +23,7 @@ import numpy as np
 from pydantic import BaseModel, Field
 
 from .engine import Context, IndicatorCache, run_backtest, segment_metrics
-from .stress import jitter_spec, perturb_parameters
+from .stress import perturb_parameters
 
 
 class WalkForwardConfig(BaseModel):

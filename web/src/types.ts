@@ -202,7 +202,7 @@ export type StressRun = {
 
 export type BankInfo = {
   bank_id: string; name: string; source_run_id?: string; rob_id?: string;
-  group?: string; bank_type?: string; category?: string; kind?: string;
+  group?: string;
   count: number; created_at?: string; config?: any;
 };
 

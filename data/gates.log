@@ -1,0 +1,41 @@
+attempt    50  hit  20.2%  ind  140.0/2055 MB  masks   264/8192  kernel  0.0%
+attempt   100  hit  24.6%  ind  282.3/2055 MB  masks   503/8192  kernel  0.0%
+attempt   200  hit  33.3%  ind  521.6/2055 MB  masks   968/8192  kernel  0.0%
+attempt   400  hit  41.4%  ind 1036.7/2055 MB  masks  1851/8192  kernel  0.0%
+attempt   800  hit  49.2%  ind 1965.1/2055 MB  masks  3433/8192  kernel  0.0%
+attempt  1200  hit  50.9%  ind 2054.9/2055 MB  masks  4854/8192  kernel  0.0%
+attempt  1600  hit  51.3%  ind 2054.4/2055 MB  masks  6167/8192  kernel  0.0%
+{
+  "symbol": "USDJPY",
+  "timeframe": "H4",
+  "attempts": 1600,
+  "elapsed_s": 257.3,
+  "attempts_per_s": 6.22,
+  "mean_ms": 160.3,
+  "median_ms": 57.5,
+  "p95_ms": 675.7,
+  "hit_rate_by_attempt": {
+    "50": 20.2,
+    "100": 24.6,
+    "200": 33.3,
+    "400": 41.4,
+    "800": 49.2,
+    "1200": 50.9,
+    "1600": 51.3
+  },
+  "kernel_share_pct": 0.0,
+  "indicator_mb": 2054.4,
+  "budget_mb": 2055.0,
+  "indicator_entries": 1866,
+  "mask_entries": 6167,
+  "mask_cap": 8192,
+  "verdicts": {
+    "is:min_sharpe": 706,
+    "is:min_trades": 493,
+    "oos:min_sharpe": 195,
+    "is:stagnation": 109,
+    "accepted": 92,
+    "oos:min_trades": 3,
+    "oos:return_dd": 2
+  }
+}

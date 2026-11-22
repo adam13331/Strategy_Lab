@@ -3,6 +3,7 @@ import { api, fmt, pct } from "../api";
 import {
   Badge, ErrorBox, Field, LineChart, Loading, Num, Section,
 } from "../components";
+import type { PortfolioRequest } from "../api-types";
 import type { BankInfo, BankStrategy } from "../types";
 
 type StrategyItem = {
@@ -185,10 +186,15 @@ export function PortfolioPage() {
     if (!result || !bankId) return;
     setExportingPortfolio(true); setError(null);
     try {
+      // The same MT5 folder the backtester page stores, so the portfolio EA
+      // resolves its SQX indicator handles like a single-strategy export.
+      let folder = "";
+      try { folder = localStorage.getItem("sqx.mt5.folder") || ""; } catch {}
       const r = await fetch("/api/portfolio/export-ea", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ bank_id: bankId, strategy_ids: result.selected }),
+        body: JSON.stringify({ bank_id: bankId, strategy_ids: result.selected,
+                               path: folder }),
       });
       if (!r.ok) throw new Error(await r.text());
       const blob = await r.blob();
@@ -274,7 +280,7 @@ export function PortfolioPage() {
     if (!selected.length) { setError("Select at least one strategy"); return; }
     setComposing(true); setError(null); setResult(null);
     try {
-      const r = await api.post<Composed>("/api/portfolio/compose", {
+      const body: PortfolioRequest = {
         bank_id: bankId,
         strategy_ids: selected,
         max_corr: maxCorr,
@@ -284,7 +290,9 @@ export function PortfolioPage() {
         profile,
         profile_overrides: ov,
         stages: profile === "propfirm" ? st : {},
-      });
+      };
+      const r = await api.post<Composed, PortfolioRequest>(
+        "/api/portfolio/compose", body);
       setResult(r);
     } catch (e) { setError(String(e)); }
     setComposing(false);

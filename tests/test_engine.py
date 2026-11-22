@@ -55,9 +55,9 @@ def context(tmp_path_factory):
 
 def _spec() -> dict:
     cfg = default_config(["TEST"])
-    above = {"indicator": "sma", "params": {"period": 20}, "output": "value",
+    above = {"indicator": "SqHullMovingAverage", "params": {"period": 20, "divisor": 2.0, "price": 1}, "output": "value",
              "operator": "gt", "operand": {"kind": "price"}}
-    below = {"indicator": "sma", "params": {"period": 20}, "output": "value",
+    below = {"indicator": "SqHullMovingAverage", "params": {"period": 20, "divisor": 2.0, "price": 1}, "output": "value",
              "operator": "lt", "operand": {"kind": "price"}}
     return {
         "schema": 1, "symbol": "TEST", "timeframe": "H4", "direction": "both",

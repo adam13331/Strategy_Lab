@@ -66,13 +66,13 @@ def make_spec(ctx: Context) -> dict:
         "direction": "both",
         "entry": {
             "long": [{
-                "indicator": "sma", "output": "value", "operator": "gt",
-                "params": {"period": 10},
+                "indicator": "SqHullMovingAverage", "output": "value", "operator": "gt",
+                "params": {"period": 10, "divisor": 2.0, "price": 1},
                 "operand": {"kind": "price", "value": None},
             }],
             "short": [{
-                "indicator": "sma", "output": "value", "operator": "lt",
-                "params": {"period": 10},
+                "indicator": "SqHullMovingAverage", "output": "value", "operator": "lt",
+                "params": {"period": 10, "divisor": 2.0, "price": 1},
                 "operand": {"kind": "price", "value": None},
             }],
         },
@@ -276,3 +276,90 @@ def test_pipeline_marks_later_stages_when_disabled():
     assert res["stages"]["monte_carlo"]["status"] == "skipped"
     assert res["stages"]["cross_market_validation"]["status"] == "skipped"
     assert res["survival"] is True
+
+
+def test_stress_config_allows_a_manual_selection():
+    """A pipeline run does not have to start from a whole generation run."""
+    cfg = StressConfig()
+    assert cfg.source_run_id == ""
+    assert cfg.strategy_ids is None
+
+
+def test_manual_selection_resolves_any_strategy(monkeypatch):
+    """A single strategy can be stress-tested straight from a run or a bank."""
+    from sqx import stress_runner
+
+    class FakeStore:
+        def get_strategy(self, sid):
+            if sid == "EURUSD_x_1":
+                return {"strategy_id": sid, "symbol": "EURUSD", "timeframe": "H1",
+                        "run_id": "run-1"}
+            return None
+
+        def list_banks(self):
+            return [{"bank_id": "bank_1"}]
+
+        def get_bank_strategy(self, bank_id, sid):
+            if sid == "XAUUSD_banked":
+                return {"strategy_id": sid, "symbol": "XAUUSD", "timeframe": "M30",
+                        "run_id": ""}
+            return None
+
+        def get_run(self, run_id):
+            return None
+
+    monkeypatch.setattr(stress_runner, "store", FakeStore())
+
+    rows = stress_runner._resolve_rows(
+        StressConfig(strategy_ids=["EURUSD_x_1", "XAUUSD_banked"]))
+    assert [r["strategy_id"] for r in rows] == ["EURUSD_x_1", "XAUUSD_banked"]
+    assert rows[0]["timeframe"] == "H1" and rows[0]["run_id"] == "run-1"
+    assert rows[1]["symbol"] == "XAUUSD" and rows[1]["timeframe"] == "M30"
+
+    with pytest.raises(ValueError):
+        stress_runner._resolve_rows(StressConfig(strategy_ids=["missing"]))
+    # Neither a selection nor a run is an error, not an empty pipeline.
+    with pytest.raises(ValueError):
+        stress_runner._resolve_rows(StressConfig())
+
+
+def test_share_unreachable_decides_the_verdict_early():
+    from sqx.stress import share_unreachable
+
+    mixed = [{"net_return": 1.0}, {"net_return": 1.0}, {"net_return": -1.0}]
+    # 2 of 3 profitable, 27 rounds left: the share can still reach 80%.
+    assert not share_unreachable(mixed, 30, 80.0)
+    # At a 100% threshold the first loss already decides the stage.
+    assert share_unreachable(mixed, 10, 100.0)
+    # Nothing measured yet: no verdict.
+    assert not share_unreachable([], 10, 80.0)
+
+
+def test_early_abort_can_be_switched_off(monkeypatch):
+    import sqx.stress as stress_mod
+
+    monkeypatch.setattr(stress_mod, "OPTIMIZE_SCENARIOS", False)
+    assert not stress_mod.share_unreachable([{"net_return": -1.0}] * 5, 10, 80.0)
+
+
+def test_run_batch_stops_after_an_abort():
+    from sqx.stress import _run_batch
+
+    seen: list[int] = []
+
+    def scenario(k: int) -> dict:
+        seen.append(k)
+        return {"net_return": float(k)}
+
+    out = _run_batch(scenario, list(range(20)), None, 5, "stage", None, None,
+                     abort=lambda res: len(res) >= 5)
+    assert len(out) == 5 and seen == [0, 1, 2, 3, 4]
+
+
+def test_stress_does_not_replace_banks_by_default():
+    """Deleting a group is destructive, so it has to be asked for."""
+    import inspect
+    from sqx.stress_runner import StressManager
+
+    params = inspect.signature(StressManager.start).parameters
+    assert params["clear_banks"].default is False

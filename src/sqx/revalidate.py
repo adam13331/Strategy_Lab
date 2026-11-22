@@ -12,10 +12,12 @@ what the strategy would do now.
 from __future__ import annotations
 
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any
 
 from .engine import Context, IndicatorCache, load_context, run_backtest
+from .runtime import load_runtime
 from .store import store
 from .strategy import Acceptance, Session, SplitPlan
 from .validation import evaluate, quick_checks
@@ -111,33 +113,45 @@ def revalidate_bank(bank_id: str, limit: int | None = None,
     out: list[dict[str, Any]] = []
     contexts: dict[tuple[str, str], Context] = {}
     split = kwargs.pop("split", None) or SplitPlan()
+    spec_kwargs = {k: v for k, v in kwargs.items()
+                   if k in ("oos_pct", "acceptance", "with_quick_checks")}
+
+    # One context per market/timeframe, loaded before the pool starts.
     for row in rows:
         spec = row.get("spec") or {}
         symbol = row.get("symbol") or spec.get("symbol")
         timeframe = row.get("timeframe") or spec.get("timeframe")
         key = (symbol, timeframe)
+        if key not in contexts:
+            contexts[key] = load_context(
+                symbol, timeframe, kwargs.get("oos_pct", 40),
+                kwargs.get("session") or DEFAULT_SESSION,
+                execution_timeframe=timeframe,
+                purge_days=split.purge_days)
+
+    def one(row: dict[str, Any]) -> dict[str, Any]:
+        spec = row.get("spec") or {}
+        symbol = row.get("symbol") or spec.get("symbol")
+        timeframe = row.get("timeframe") or spec.get("timeframe")
         try:
-            if key not in contexts:
-                # One context per market/timeframe: revalidating a bank should
-                # not reload the same bars for every strategy.
-                contexts[key] = load_context(
-                    symbol, timeframe, kwargs.get("oos_pct", 40),
-                    kwargs.get("session") or DEFAULT_SESSION,
-                    execution_timeframe=timeframe,
-                    purge_days=split.purge_days)
-            res = revalidate_spec(spec, symbol, timeframe,
-                                  previous=row.get("metrics_oos") or {},
-                                  split=split,
-                                  ctx=contexts[key],
-                                  **{k: v for k, v in kwargs.items()
-                                     if k in ("oos_pct", "acceptance",
-                                              "with_quick_checks")})
+            return revalidate_spec(spec, symbol, timeframe,
+                                   previous=row.get("metrics_oos") or {},
+                                   split=split, ctx=contexts[(symbol, timeframe)],
+                                   **spec_kwargs)
         except Exception as exc:  # noqa: BLE001 - one bad row must not stop the bank
-            res = {"strategy_id": row.get("strategy_id"), "bank_id": bank_id,
-                   "symbol": symbol, "timeframe": timeframe,
-                   "status": "error", "accepted": False,
-                   "reason": f"{type(exc).__name__}: {exc}"}
-        res["strategy_id"] = row.get("strategy_id")
+            return {"strategy_id": row.get("strategy_id"), "bank_id": bank_id,
+                    "symbol": symbol, "timeframe": timeframe,
+                    "status": "error", "accepted": False,
+                    "reason": f"{type(exc).__name__}: {exc}"}
+
+    # The rows are independent and the contexts are read-only, so the bank is
+    # revalidated with the same worker count a run uses.
+    workers = max(1, load_runtime().effective_workers())
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(one, rows))
+
+    for res in results:            # persistence stays on the calling thread
+        res["strategy_id"] = res.get("strategy_id")
         res["bank_id"] = bank_id
         out.append(res)
         if persist:

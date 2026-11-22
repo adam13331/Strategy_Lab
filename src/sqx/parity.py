@@ -13,7 +13,7 @@ from __future__ import annotations
 import csv
 import json
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -453,11 +453,6 @@ def format_report(result: dict[str, Any]) -> str:
                 f"{m['entry_dt_sec']}s/{m['exit_dt_sec']}s, "
                 f"dp entry/exit {m['entry_delta_pips']}/{m['exit_delta_pips']} pips")
     return "\n".join(lines)
-
-
-def iter_trades(df: pd.DataFrame) -> Iterable[dict[str, Any]]:
-    for row in df.to_dict("records"):
-        yield row
 
 
 # ------------------------------------------------------------------- SQX CSV

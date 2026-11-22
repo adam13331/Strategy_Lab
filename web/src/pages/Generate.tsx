@@ -2,10 +2,11 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { api, fmt } from "../api";
 import {
   Badge, DaysPicker, ErrorBox, Field, Icon, Loading, Num, PageHeader, RangeRow,
-  Section, Seg, Tabs, Toggle,
+  ReplaceBanks, Section, Seg, Tabs, Toggle,
 } from "../components";
 import { AcceptancePanel } from "./Acceptance";
 import { IndicatorsPanel } from "./Indicators";
+import type { RunRequest } from "../api-types";
 import type { Config, IndicatorDef, Policy, RunInfo, SymbolInfo, Trailing } from "../types";
 
 const TFS = ["M1", "M5", "M15", "M30", "H1", "H4", "D1"];
@@ -61,6 +62,7 @@ export function GeneratePage({ config, setConfig, catalogue, symbols, refresh, o
   const [pre, setPre] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [buildingTf, setBuildingTf] = useState(false);
+  const [replaceBanks, setReplaceBanks] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [active, setActive] = useState<RunInfo | null>(null);
@@ -147,7 +149,8 @@ export function GeneratePage({ config, setConfig, catalogue, symbols, refresh, o
       const p = pre?.ok ? pre : await api.post<any>("/api/preflight", config);
       setPre(p);
       if (!p.ok) { setError(p.errors.join(" · ")); setBusy(false); return; }
-      const r = await api.post<any>("/api/runs", { config, clear_banks: true });
+      const body: RunRequest = { config, clear_banks: replaceBanks };
+      const r = await api.post<{ run_id: string }, RunRequest>("/api/runs", body);
       setConfirming(false);
       onStarted(r.run_id);
     } catch (e) { setError(String(e)); }
@@ -206,7 +209,8 @@ export function GeneratePage({ config, setConfig, catalogue, symbols, refresh, o
         </select>
         <button className="btn small" onClick={saveProfile}>Save profile</button>
         {profiles.length > 0 && (
-          <button className="btn small icon" title="Delete a profile" onClick={() => {
+          <button className="btn small icon" title="Delete a profile"
+            aria-label="Delete a profile" onClick={() => {
             const name = window.prompt(`Delete which profile? ${profiles.map((p) => p.name).join(", ")}`);
             if (name) persistProfiles(profiles.filter((p) => p.name !== name));
           }}><Icon name="trash" size={14} /></button>
@@ -237,6 +241,8 @@ export function GeneratePage({ config, setConfig, catalogue, symbols, refresh, o
               <button className="btn primary" onClick={start} disabled={busy}>
                 {busy ? "Starting…" : "Start generation"}
               </button>
+              <ReplaceBanks group="initial_generation" value={replaceBanks}
+                onChange={setReplaceBanks} />
               <span className="muted small">
                 {config.symbols.join(", ")} · {config.timeframe} · target {config.target_accepted} accepted
               </span>

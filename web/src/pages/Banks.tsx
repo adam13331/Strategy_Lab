@@ -30,8 +30,9 @@ function RobustTable({ metrics }: { metrics: Record<string, { median: number; p0
   );
 }
 
-export function BanksPage({ initialBankId, openRun }: {
+export function BanksPage({ initialBankId, openRun, onProof }: {
   initialBankId?: string; openRun?: (runId: string) => void;
+  onProof?: (id: string, tab: "stress" | "walkforward") => void;
 }) {
   const [banks, setBanks] = React.useState<BankInfo[]>([]);
   const [bankId, setBankId] = React.useState<string | undefined>(initialBankId);
@@ -219,6 +220,14 @@ export function BanksPage({ initialBankId, openRun }: {
               <Section title={`Strategy ${detail.strategy_id}`}
                 subtitle="Full rules, scenario-robust metrics, equity and trades."
                 right={<div className="head-actions">
+                  {onProof && (
+                    <>
+                      <button className="btn small" title="Re-run the stress pipeline on this strategy alone"
+                        onClick={() => onProof(detail.strategy_id, "stress")}>Stress again</button>
+                      <button className="btn small" title="Walk-forward on this strategy alone"
+                        onClick={() => onProof(detail.strategy_id, "walkforward")}>Validate</button>
+                    </>
+                  )}
                   <button className="btn small" onClick={() => exportEa(detail.strategy_id)}>Export MQ5</button>
                   <button className="btn small" onClick={() => exportJson(detail.strategy_id)}>Export JSON</button>
                 </div>}>

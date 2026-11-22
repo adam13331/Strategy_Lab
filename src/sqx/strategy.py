@@ -7,16 +7,10 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from .indicators import (INDICATORS, catalogue, default_indicator_config,
-    STRATEGY_PROFILES, STRATEGY_TYPE_INDICATORS, INDICATOR_PROFILES,
-    INDICATOR_GROUPS, STRATEGY_TYPES, TREND_FOLLOWING_INDICATORS,
-    MEAN_REVERSION_INDICATORS, BREAKOUT_INDICATORS,
-    ALL_STRATEGY_TYPES, strategy_type_indicators)
-try:
-    from . import mql5_code as _mql5_code
-    _VALIDATED = getattr(_mql5_code, "VALIDATED", set(INDICATORS))
-except Exception:  # noqa: BLE001
-    _VALIDATED = set(INDICATORS)
+from .indicators import INDICATORS, catalogue, default_indicator_config
+# Every catalogue indicator is a StrategyQuant port that the exported EA
+# attaches with iCustom, so the catalogue is the list of validated ids.
+_VALIDATED = set(INDICATORS)
 
 OPERATORS = ["gt", "lt", "ge", "le", "cross_above", "cross_below"]
 
@@ -148,6 +142,10 @@ class Acceptance(BaseModel):
     min_oos_is_sharpe: float = 0.0
     min_oos_is_return_dd: float = 0.0
     min_oos_is_profit_factor: float = 0.0
+    # Promotion score penalty per condition above the first.  Selection (the
+    # gates above) is unchanged on purpose: complexity biases the ranking of
+    # what gets promoted, it must not reject a strategy for being simple.
+    complexity_penalty: float = Field(0.02, ge=0.0, le=1.0)
 
 
 class QuickChecks(BaseModel):
@@ -180,12 +178,6 @@ class SplitPlan(BaseModel):
     purge_days: int = Field(2, ge=0, le=30)
     oos_report_only: bool = True
     quick_checks: QuickChecks = Field(default_factory=QuickChecks)
-
-
-class AutoCorrelation(BaseModel):
-    enabled: bool = False
-    threshold: float = 0.95
-    method: Literal["pearson", "spearman"] = "pearson"
 
 
 class GenerateConfig(BaseModel):
@@ -233,10 +225,29 @@ def default_config(symbols: list[str] | None = None) -> GenerateConfig:
 
 
 # ------------------------------------------------------------------ helpers
+# A4: at most this many steps across any single numeric parameter.
+GRID_MAX_VALUES = 6
+
+
 def _grid(rng: random.Random, lo: float, hi: float, step: float, integer: bool = True):
+    """One value from [lo, hi], on a grid of at most GRID_MAX_VALUES + 1 stops.
+
+    Coarse on purpose. An indicator can only be cached -- and its condition mask
+    reused by the next candidate -- if the sampler comes back to a parameter set
+    it already drew. Sampling every integer of a 5..40 range (and every 0.5 of a
+    30..95 percentage) made that essentially never happen: measured reuse was
+    18% after 200 attempts, so every attempt paid full compute for the same
+    indicator. The configured range still applies; only its resolution is
+    coarsened.
+    """
     if hi < lo:
         lo, hi = hi, lo
     step = step if step and step > 0 else 1
+    span = hi - lo
+    if span > 0:
+        min_step = span / GRID_MAX_VALUES
+        if step < min_step:
+            step = round(min_step / step) * step or min_step
     n = int(round((hi - lo) / step))
     value = lo + rng.randint(0, n) * step
     value = min(max(value, lo), hi)
@@ -285,45 +296,6 @@ def _condition(rng: random.Random, ind_id: str,
         "params": params,
         "operand": operand,
     }
-
-
-def _normalize_strategy_type(value: Any) -> str:
-    key = str(value or "").strip().lower().replace(" ", "_").replace("-", "_")
-    if key in ("", "all", "mixed", "any", "default"):
-        return "all"
-    return key
-
-
-def _selected_strategy_types(cfg: GenerateConfig) -> list[str]:
-    out: list[str] = []
-    for attr in ("strategy_type", "strategy_profile", "indicator_profile",
-                 "generation_profile"):
-        v = getattr(cfg, attr, None)
-        key = _normalize_strategy_type(v)
-        if key != "all":
-            out.append(key)
-    # de-duplicate while preserving order
-    seen: set[str] = set()
-    uniq: list[str] = []
-    for k in out:
-        if k not in seen:
-            seen.add(k)
-            uniq.append(k)
-    return uniq
-
-
-def _profile_indicator_ids(cfg: GenerateConfig) -> set[str] | None:
-    types = _selected_strategy_types(cfg)
-    if not types:
-        return None
-    ids: set[str] = set()
-    for t in types:
-        got = strategy_type_indicators(t)
-        if got:
-            ids.update(got)
-    if not ids:
-        return None
-    return ids
 
 
 def _enabled_rule_indicators(cfg: GenerateConfig) -> list[str]:
@@ -547,15 +519,3 @@ def describe(spec: dict[str, Any]) -> dict[str, Any]:
         "opposite_signal": e["opposite_signal"],
         "max_bars": e["max_bars_in_trade"],
     }
-
-
-# Re-export indicator strategy-type groupings under a few common names.
-STRATEGY_PROFILES = STRATEGY_PROFILES
-STRATEGY_TYPE_INDICATORS = STRATEGY_TYPE_INDICATORS
-INDICATOR_PROFILES = INDICATOR_PROFILES
-INDICATOR_GROUPS = INDICATOR_GROUPS
-STRATEGY_TYPES = STRATEGY_TYPES
-TREND_FOLLOWING_INDICATORS = TREND_FOLLOWING_INDICATORS
-MEAN_REVERSION_INDICATORS = MEAN_REVERSION_INDICATORS
-BREAKOUT_INDICATORS = BREAKOUT_INDICATORS
-ALL_STRATEGY_TYPES = ALL_STRATEGY_TYPES

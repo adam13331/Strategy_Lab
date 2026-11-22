@@ -1,0 +1,16 @@
+bank bank_5201e038: 12 strategies, workers 4, stages parameter_sensitivity, price_cost_sensitivity, trade_shuffling
+duplicate strategy specs: 0
+stage-1 scenarios: 180 requested, 180 unique (0.0% repeats)
+strategy-major       pass 0     130.8 s     216 backtests    0 survivors
+stage-major          pass 0      96.9 s     204 backtests    0 survivors
+stage-major-early    pass 0      62.4 s     146 backtests    0 survivors
+stage-major-early    pass 1      62.4 s     146 backtests    0 survivors
+stage-major          pass 1      97.9 s     204 backtests    0 survivors
+strategy-major       pass 1     104.5 s     216 backtests    0 survivors
+
+verdict check (exhaustive vs early-abort): identical
+  strategy-major       speedup 1.00x
+  stage-major          speedup 1.08x
+  stage-major-early    speedup 1.68x
+
+wrote bench/results/stress_order.json

@@ -8,12 +8,14 @@ iCustom wiring of an exported EA.
 
 from __future__ import annotations
 
+import re
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from sqx import indicators
-from sqx.mql5_ea import build_ea
+from sqx.mql5_ea import build_ea, build_portfolio_ea
 
 
 def _frame(high, low, close, open_=None, volume=None) -> pd.DataFrame:
@@ -235,3 +237,32 @@ def test_indicator_scan_matches_file_names_case_insensitively(tmp_path):
     assert "SqADX" not in result["missing"]
     assert "iHigh" not in result["missing"]
     assert result["folder"] == "SQX indicators"
+
+
+def test_portfolio_ea_keeps_each_strategy_isolated():
+    """One EA with several strategies must not let them share positions."""
+    spec = _ea_spec()
+    code = build_portfolio_ea([spec, spec], ["sid_a", "sid_b"])
+
+    # Every module gets its own position lookup and its own journal filter.
+    assert code.count("SQX_PosTicket()") >= 2
+    assert "POSITION_MAGIC) != s0_InpMagic" in code
+    assert "POSITION_MAGIC) != s1_InpMagic" in code
+    assert "DEAL_MAGIC) != s0_InpMagic" in code
+    assert "DEAL_MAGIC) != s1_InpMagic" in code
+    # Position handling may never fall back to "any position on this symbol".
+    assert "PositionSelect(SYM())" not in code
+
+    # The master drives every module exactly once.
+    assert code.count("s0_OnTick();") == 1
+    assert code.count("s1_OnTick();") == 1
+    assert "s0_OnInit()" in code and "s1_OnInit()" in code
+
+    # No *top-level* declaration (column 0) is duplicated across the modules;
+    # locals inside the two copies of a function are allowed to repeat.
+    decls = [line.strip() for line in code.splitlines()
+             if line[:1] not in (" ", "\t")
+             and re.match(r"^(input\s+)?(int|double|bool|string|ulong|datetime|CTrade)\s+\w+",
+                          line.strip())]
+    assert len(decls) == len(set(decls)), sorted(
+        d for d in set(decls) if decls.count(d) > 1)
