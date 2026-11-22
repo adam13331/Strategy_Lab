@@ -1,6 +1,6 @@
 <div align="center">
 
-# SQX Strategy Lab
+# Strategy Lab
 
 **A local, self-hosted strategy research lab in the spirit of StrategyQuant X.**
 
