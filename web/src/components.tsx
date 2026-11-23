@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import type { BankInfo } from "./types";
 
@@ -430,5 +430,116 @@ export function ReplaceBanks({ group, sourceRunId, value, onChange }: {
         {count ? <span className="muted"> (deletes {count})</span> : null}
       </span>
     </label>
+  );
+}
+
+/* Every databank with a delete action, used where a run or the stress
+   pipeline writes its output (generation and validation). */
+export function BankList({ title = "Databanks", subtitle }: {
+  title?: string; subtitle?: string;
+}) {
+  const [banks, setBanks] = useState<BankInfo[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try { setBanks(await api.get<BankInfo[]>("/api/banks")); }
+    catch (e) { setError(String(e)); }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  async function remove(bank: BankInfo) {
+    if (!window.confirm(`Delete databank ${bank.bank_id} (${bank.count} strategies)?`)) return;
+    setBusy(bank.bank_id); setError(null);
+    try {
+      const r = await fetch(`/api/banks/${encodeURIComponent(bank.bank_id)}`,
+        { method: "DELETE" });
+      if (!r.ok) throw new Error(await r.text());
+      await load();
+    } catch (e) { setError(String(e)); }
+    setBusy(null);
+  }
+
+  return (
+    <Section title={title} subtitle={subtitle}>
+      <ErrorBox error={error} />
+      {banks.length === 0 ? (
+        <div className="empty small">No databanks yet.</div>
+      ) : (
+        <table className="table">
+          <thead><tr><th>Databank</th><th>Name</th><th>Group</th>
+            <th className="num">Strategies</th><th>Created</th><th /></tr></thead>
+          <tbody>
+            {banks.map((b) => (
+              <tr key={b.bank_id}>
+                <td className="mono">{b.bank_id}</td>
+                <td>{b.name}</td>
+                <td>{b.group || "—"}</td>
+                <td className="num">{b.count}</td>
+                <td className="mono">{String(b.created_at || "").slice(0, 10)}</td>
+                <td>
+                  <button className="btn tiny danger" disabled={busy === b.bank_id}
+                    onClick={() => remove(b)}>
+                    {busy === b.bank_id ? "Deleting…" : "Delete"}
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Section>
+  );
+}
+
+/* ------------------------------------------------------------------ tables */
+export type Column<T> = {
+  key: string;
+  label?: React.ReactNode;
+  className?: string;
+  render?: (row: T, index: number) => React.ReactNode;
+};
+
+function cellValue<T>(row: T, key: string): React.ReactNode {
+  const value = (row as Record<string, unknown>)[key];
+  return value === null || value === undefined ? "—" : (value as React.ReactNode);
+}
+
+/* One table for the list pages: columns describe the cells, the component owns
+   the empty and loading states. */
+export function DataTable<T>({ columns, rows, rowKey, loading, loadingText, empty }: {
+  columns: Column<T>[];
+  rows: T[];
+  rowKey: (row: T, index: number) => React.Key;
+  loading?: boolean;
+  loadingText?: string;
+  empty?: React.ReactNode;
+}) {
+  if (loading) return <Loading what={loadingText} />;
+  if (!rows.length) {
+    return empty === undefined
+      ? <div className="empty small">Nothing to show yet.</div>
+      : <>{empty}</>;
+  }
+  return (
+    <table className="table">
+      <thead>
+        <tr>
+          {columns.map((c) => <th key={c.key} className={c.className}>{c.label}</th>)}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row, i) => (
+          <tr key={rowKey(row, i)}>
+            {columns.map((c) => (
+              <td key={c.key} className={c.className}>
+                {c.render ? c.render(row, i) : cellValue(row, c.key)}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

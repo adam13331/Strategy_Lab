@@ -48,7 +48,7 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
   const [bankId, setBankId] = useState<string | undefined>(undefined);
   // A single strategy handed from a run or the library to the Validate page.
-  const [proof, setProof] = useState<{ id?: string; tab?: "stress" | "walkforward" }>({});
+  const [proof, setProof] = useState<{ id?: string }>({});
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
 
@@ -109,9 +109,9 @@ export default function App() {
 
   function go(p: string) { setPage(p as Page); }
 
-  function openProof(id: string, tab: "stress" | "walkforward") {
+  function openProof(id: string) {
     setSelectedId(id);
-    setProof({ id, tab });
+    setProof({ id });
     setPage("validate");
   }
 
@@ -185,7 +185,7 @@ export default function App() {
         )}
         {page === "validate" && (
           <ValidatePage runs={runs}
-            initialStrategyId={proof.id} initialTab={proof.tab}
+            initialStrategyId={proof.id}
             goBanks={(id) => { setBankId(id); setPage("library"); }} />
         )}
         {page === "portfolio" && <PortfolioPage />}

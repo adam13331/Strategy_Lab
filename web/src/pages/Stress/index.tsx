@@ -1,0 +1,253 @@
+import React from "react";
+import { api } from "../../api";
+import { ErrorBox, Num, ReplaceBanks, Section } from "../../components";
+import type { RunInfo, StressConfig, StressRun } from "../../types";
+import { StressResults } from "./Results";
+import { StressRunList } from "./RunList";
+import { StageForm } from "./StageForm";
+import { head } from "./shared";
+
+/* The stress page container: source-run selection, live run state and the
+   request that starts a pipeline. The stage form, run list and verdicts live
+   in their own modules. */
+export function StressPanel({ runs, goBanks, initialStrategyId }: {
+  runs: RunInfo[]; goBanks?: (bankId?: string) => void;
+  initialStrategyId?: string;
+}) {
+  const withAccepted = runs.filter((r) => (r.stats?.accepted ?? 0) > 0);
+  const initialSource = (withAccepted.find((r) => r.status === "completed")
+    || withAccepted[0] || runs[0])?.run_id || "";
+  const [sourceRunId, setSourceRunId] = React.useState(initialSource);
+  const [config, setConfig] = React.useState<StressConfig | null>(null);
+  const [stressRuns, setStressRuns] = React.useState<StressRun[]>([]);
+  const [stressId, setStressId] = React.useState<string | undefined>(undefined);
+  const [current, setCurrent] = React.useState<StressRun | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [starting, setStarting] = React.useState(false);
+  const [replaceBanks, setReplaceBanks] = React.useState(false);
+  const [note, setNote] = React.useState<string | null>(null);
+  // null means "every accepted strategy of the source run"; an array is an
+  // explicit hand-picked selection, which the backend accepts across runs and
+  // banks.
+  const [picked, setPicked] = React.useState<string[] | null>(
+    initialStrategyId ? [initialStrategyId] : null);
+  const [runStrategies, setRunStrategies] = React.useState<
+    { strategy_id: string; symbol: string; timeframe: string }[]>([]);
+  const es = React.useRef<EventSource | null>(null);
+
+  const refreshList = React.useCallback(async () => {
+    try { setStressRuns(await api.get<StressRun[]>("/api/stress")); }
+    catch (e) { setError(String(e)); }
+  }, []);
+
+  React.useEffect(() => { refreshList(); }, [refreshList]);
+
+  React.useEffect(() => {
+    if (!sourceRunId) { setConfig(null); return; }
+    let alive = true;
+    api.get<StressConfig>(`/api/stress/defaults?source_run_id=${encodeURIComponent(sourceRunId)}`)
+      .then((c) => { if (alive) setConfig({ ...c, source_run_id: sourceRunId }); })
+      .catch((e) => { if (alive) setError(String(e)); });
+    return () => { alive = false; };
+  }, [sourceRunId]);
+
+  React.useEffect(() => {
+    if (!stressId) { setCurrent(null); return; }
+    let alive = true;
+    es.current?.close();
+    api.get<StressRun>(`/api/stress/${stressId}`)
+      .then((r) => { if (alive) setCurrent(r); })
+      .catch((e) => { if (alive) setError(String(e)); });
+    const source = new EventSource(`/api/stress/${stressId}/events`);
+    es.current = source;
+    source.onmessage = (ev) => {
+      try {
+        const data = JSON.parse(ev.data);
+        setCurrent((prev) => ({ ...(prev || {}), ...data } as StressRun));
+        if (data.done) { source.close(); refreshList(); }
+      } catch {}
+    };
+    source.onerror = () => source.close();
+    return () => { alive = false; source.close(); };
+  }, [stressId]);
+
+  React.useEffect(() => {
+    if (!sourceRunId) { setRunStrategies([]); return; }
+    let alive = true;
+    api.get<{ items: { strategy_id: string; symbol: string; timeframe: string }[] }>(
+      `/api/strategies?run_id=${encodeURIComponent(sourceRunId)}&limit=500`)
+      .then((r) => { if (alive) setRunStrategies(r.items || []); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [sourceRunId]);
+
+  // A strategy handed over from a run page or the library pins the selection to
+  // itself and points the source run at the run it came from.
+  React.useEffect(() => {
+    if (!initialStrategyId) return;
+    let alive = true;
+    setPicked([initialStrategyId]);
+    api.get<{ run_id?: string }>(`/api/strategies/${initialStrategyId}`)
+      .then((rec) => { if (alive && rec?.run_id) setSourceRunId(rec.run_id); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [initialStrategyId]);
+
+  const sourceRun = runs.find((r) => r.run_id === sourceRunId);
+  const options = React.useMemo(() => {
+    const rows = new Map<string, string>();
+    for (const s of runStrategies)
+      rows.set(s.strategy_id, `${s.strategy_id} · ${s.symbol} ${s.timeframe}`);
+    for (const id of picked || [])
+      if (!rows.has(id)) rows.set(id, `${id} · picked`);
+    return [...rows.entries()];
+  }, [runStrategies, picked]);
+  const strategies = picked === null
+    ? (runStrategies.length || sourceRun?.stats?.accepted || sourceRun?.accepted || 0)
+    : picked.length;
+
+  function togglePick(id: string) {
+    setPicked((cur) => {
+      const base = cur === null
+        ? (runStrategies.length ? runStrategies.map((s) => s.strategy_id) : [id])
+        : [...cur];
+      return base.includes(id) ? base.filter((x) => x !== id) : [...base, id];
+    });
+  }
+
+  const altCount = config?.cross_market.alternate_symbols?.length ?? 0;
+  const perStrategy = config ? (
+    (config.parameter.enabled ? config.parameter.rounds : 0)
+    + (config.price_cost.enabled ? config.price_cost.rounds * 2 : 0)
+    + (config.shuffle.enabled ? config.shuffle.rounds : 0)
+    + (config.monte_carlo.enabled ? config.monte_carlo.rounds : 0)
+    + (config.cross_market.enabled ? altCount : 0)
+    + (config.skip_trades?.enabled ? config.skip_trades.rounds : 0)
+    + (config.block_randomize?.enabled ? config.block_randomize.rounds : 0)
+    + (config.degrade_execution?.enabled ? config.degrade_execution.rounds : 0)
+    + (config.start_bar?.enabled ? config.start_bar.rounds : 0)
+    + (config.spread_slippage?.enabled ? config.spread_slippage.rounds : 0)
+  ) : 0;
+  const totalTests = strategies * perStrategy;
+
+  function patch<K extends keyof StressConfig>(key: K, value: StressConfig[K]) {
+    setConfig((c) => (c ? { ...c, [key]: value } : c));
+  }
+  function patchStage(stage: keyof StressConfig, key: string,
+    value: number | boolean | string | string[] | null) {
+    setConfig((c) => (c ? { ...c, [stage]: { ...(c[stage] as any), [key]: value } } : c));
+  }
+
+  async function start() {
+    if (!config) return;
+    setStarting(true); setError(null);
+    try {
+      const payload = picked && picked.length
+        ? { ...config, strategy_ids: picked }
+        : config;
+      const r = await api.post<{ stress_id: string; deleted_banks?: number }>(
+        "/api/stress",
+        { config: payload, name: config.bank_name || undefined,
+          clear_banks: replaceBanks });
+      setStressId(r.stress_id);
+      if (r.deleted_banks) setNote(`Replaced ${r.deleted_banks} earlier bank(s).`);
+      await refreshList();
+    } catch (e) { setError(String(e)); }
+    finally { setStarting(false); }
+  }
+
+  async function stop() {
+    if (!stressId) return;
+    try { await api.post(`/api/stress/${stressId}/stop`); }
+    catch (e) { setError(String(e)); }
+  }
+
+  const live = current && ["queued", "running", "stopping"].includes(current.status);
+
+  return (
+    <>
+      {live && (
+        <div className="head-actions" style={{ justifyContent: "flex-end", marginBottom: 12 }}>
+          <button className="btn danger" onClick={stop}>Stop</button>
+        </div>
+      )}
+      <ErrorBox error={error} />
+      {note && <div className="ok-box">{note}</div>}
+
+      {!config ? (
+        <div className="empty">Import data and accept some strategies first.</div>
+      ) : (
+        <Section title="Pipeline configuration"
+          subtitle="Stages run in order. The first failure rejects the strategy; later stages are recorded as not run.">
+          <div className="form-grid">
+            <label className="field span-2">
+              <span className="field-label">Source run</span>
+              <select value={sourceRunId} onChange={(e) => setSourceRunId(e.target.value)}>
+                {runs.map((r) => (
+                  <option key={r.run_id} value={r.run_id}>
+                    {r.run_id} · {r.name || r.status} · {r.stats?.accepted ?? 0} accepted
+                  </option>
+                ))}
+              </select>
+              <span className="hint">Leave it to test a whole run, or pick
+                strategies below to test only those.</span>
+            </label>
+            <label className="field">
+              <span className="field-label">Bank name (optional)</span>
+              <input value={config.bank_name || ""} placeholder="Stress survivors"
+                onChange={(e) => patch("bank_name", e.target.value || null)} />
+            </label>
+            <label className="field">
+              <span className="field-label">Random seed</span>
+              <Num value={config.seed} step={1} onChange={(v) => patch("seed", v)} />
+            </label>
+            <div className="field span-2">
+              <span className="field-label">Strategies to test</span>
+              <div className="head-actions" style={{ marginBottom: 8 }}>
+                <button className="btn tiny" onClick={() => setPicked(null)}>All in run</button>
+                <button className="btn tiny" onClick={() => setPicked([])}>None</button>
+                <span className="hint">{strategies} selected</span>
+              </div>
+              {options.length ? (
+                <div style={{ display: "grid", gap: 4, maxHeight: 220, overflow: "auto" }}>
+                  {options.map(([id, label]) => (
+                    <label key={id} style={{ display: "flex", gap: 8,
+                      alignItems: "center", cursor: "pointer" }}>
+                      <input type="checkbox"
+                        checked={picked === null || picked.includes(id)}
+                        onChange={() => togglePick(id)} />
+                      <span className="mono">{label}</span>
+                    </label>
+                  ))}
+                </div>
+              ) : (
+                <span className="hint">This run has no accepted strategies; open one
+                  from the library to test it on its own.</span>
+              )}
+            </div>
+          </div>
+
+          <StageForm config={config} patchStage={patchStage} />
+
+          <div className="callout" style={{ marginTop: 20 }}>
+            <strong>{head(totalTests)}</strong> scenarios up front
+            <span className="muted"> · {perStrategy} per strategy × {strategies} strategies.
+              Stages run sequentially, so a failing strategy stops early.</span>
+          </div>
+          <div className="head-actions" style={{ marginTop: 16 }}>
+            <button className="btn primary" disabled={!strategies || !perStrategy || starting}
+              onClick={start}>{starting ? "Starting…" : "Start stress pipeline"}</button>
+            <ReplaceBanks group="stress_testing" value={replaceBanks}
+              sourceRunId={picked && picked.length ? null : sourceRunId}
+              onChange={setReplaceBanks} />
+            {!strategies && <span className="hint">The source run has no accepted strategies.</span>}
+          </div>
+        </Section>
+      )}
+
+      <StressRunList runs={stressRuns} selectedId={stressId} onSelect={setStressId} />
+
+      {current && <StressResults current={current} goBanks={goBanks} />}
+    </>
+  );
+}

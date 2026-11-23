@@ -73,7 +73,7 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
   selectedId?: string; setSelectedId: (id?: string) => void;
   refreshRuns: () => Promise<void>; openStrategy: (id: string) => void;
   goGenerate: () => void;
-  onProof?: (id: string, tab: "stress" | "walkforward") => void;
+  onProof?: (id: string) => void;
 }) {
   const [run, setRun] = useState<RunInfo | null>(null);
   const [rows, setRows] = useState<StrategyRow[]>([]);
@@ -309,12 +309,8 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
             <div className="head-actions">
               <Badge tone="accent">score {fmt(detail.score, 3)}</Badge>
               {onProof && (
-                <>
-                  <button className="btn small" title="Send only this strategy to the stress pipeline"
-                    onClick={() => onProof(detail.strategy_id, "stress")}>Stress</button>
-                  <button className="btn small" title="Walk-forward on only this strategy"
-                    onClick={() => onProof(detail.strategy_id, "walkforward")}>Validate</button>
-                </>
+                <button className="btn small" title="Send only this strategy to the stress pipeline"
+                  onClick={() => onProof(detail.strategy_id)}>Stress</button>
               )}
               <button className="btn small" onClick={() => exportEa(detail.strategy_id)}>
                 <Icon name="download" size={14} />MQ5
