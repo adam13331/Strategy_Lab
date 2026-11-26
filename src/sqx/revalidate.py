@@ -57,7 +57,8 @@ def revalidate_spec(spec: dict[str, Any], symbol: str, timeframe: str,
     if ctx is None:
         ctx = load_context(symbol, timeframe, oos_pct,
                            session or DEFAULT_SESSION,
-                           execution_timeframe=timeframe,
+                           execution_timeframe=execution_timeframe(
+                               timeframe, (spec.get("meta") or {}).get("precision")),
                            purge_days=split.purge_days)
     result = run_backtest(spec, ctx, IndicatorCache())
     verdict = evaluate(result, acceptance, split)
@@ -126,7 +127,8 @@ def revalidate_bank(bank_id: str, limit: int | None = None,
             contexts[key] = load_context(
                 symbol, timeframe, kwargs.get("oos_pct", 40),
                 kwargs.get("session") or DEFAULT_SESSION,
-                execution_timeframe=timeframe,
+                execution_timeframe=execution_timeframe(
+                    timeframe, (spec.get("meta") or {}).get("precision")),
                 purge_days=split.purge_days)
 
     def one(row: dict[str, Any]) -> dict[str, Any]:

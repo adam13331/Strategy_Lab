@@ -16,6 +16,75 @@ const DEFAULT_SPLIT = {
 
 type Upd = (fn: (c: Config) => void) => void;
 
+type PresetName = "few" | "normal" | "too_much";
+
+/* The three quality presets next to the target count. They set the whole
+   acceptance profile: in-sample gates, the OOS/IS decay ratios OOS has to keep,
+   and the builder cross-checks. Fewer wanted strategies means stricter values. */
+const PRESETS: Record<PresetName, {
+  label: string; hint: string;
+  gates: Config["acceptance"]["is_gates"];
+  decay: Partial<Config["acceptance"]>;
+  quick: Partial<Config["split"]["quick_checks"]>;
+}> = {
+  few: {
+    label: "Few",
+    hint: "Strictest gates · fewest survivors",
+    gates: {
+      min_trades: 100, min_sharpe: 0.6, max_stagnation_days: 120,
+      min_return_dd: 2.0, max_drawdown_pct: 20, min_profit_factor: 1.3,
+      min_win_rate: 0,
+    },
+    decay: {
+      min_oos_is_net_return: 0.5, min_oos_is_sharpe: 0.7,
+      min_oos_is_return_dd: 0.6, min_oos_is_profit_factor: 0.8,
+    },
+    quick: {
+      start_bar_offsets: 5, max_sharpe_drop_pct: 30, cost_multiplier: 3,
+      cost_max_sharpe_drop_pct: 40, skip_trade_pct: 0.1,
+      skip_max_net_drop_pct: 40,
+    },
+  },
+  normal: {
+    label: "Normal",
+    hint: "Balanced gates · steady flow",
+    gates: {
+      min_trades: 60, min_sharpe: 0.5, max_stagnation_days: 150,
+      min_return_dd: 1.5, max_drawdown_pct: 25, min_profit_factor: 1.25,
+      min_win_rate: 0,
+    },
+    decay: {
+      min_oos_is_net_return: 0.5, min_oos_is_sharpe: 0.6,
+      min_oos_is_return_dd: 0.6, min_oos_is_profit_factor: 0.8,
+    },
+    quick: {
+      start_bar_offsets: 4, max_sharpe_drop_pct: 35, cost_multiplier: 2.5,
+      cost_max_sharpe_drop_pct: 45, skip_trade_pct: 0.1,
+      skip_max_net_drop_pct: 45,
+    },
+  },
+  too_much: {
+    label: "Too much",
+    hint: "Loosest gates · most survivors",
+    gates: {
+      min_trades: 40, min_sharpe: 0.3, max_stagnation_days: 240,
+      min_return_dd: 1.0, max_drawdown_pct: 35, min_profit_factor: 1.15,
+      min_win_rate: 0,
+    },
+    decay: {
+      min_oos_is_net_return: 0.4, min_oos_is_sharpe: 0.5,
+      min_oos_is_return_dd: 0.5, min_oos_is_profit_factor: 0.7,
+    },
+    quick: {
+      start_bar_offsets: 3, max_sharpe_drop_pct: 45, cost_multiplier: 2,
+      cost_max_sharpe_drop_pct: 55, skip_trade_pct: 0.1,
+      skip_max_net_drop_pct: 55,
+    },
+  },
+};
+
+const PRESET_ORDER: PresetName[] = ["few", "normal", "too_much"];
+
 /* Markets, search target and the in-sample/out-of-sample split. */
 export function SetupTab({ config, upd, symbols, refresh, go }: {
   config: Config; upd: Upd; symbols: SymbolInfo[];
@@ -24,6 +93,7 @@ export function SetupTab({ config, upd, symbols, refresh, go }: {
   const [buildingTf, setBuildingTf] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [preset, setPreset] = useState<PresetName | null>(null);
   const split = config.split ?? DEFAULT_SPLIT;
 
   const missingTf = useMemo(() => {
@@ -46,13 +116,14 @@ export function SetupTab({ config, upd, symbols, refresh, go }: {
     setBuildingTf(false);
   }
 
-  function applyPreset(name: "conservative" | "balanced" | "aggressive") {
+  function applyPreset(name: PresetName) {
+    const p = PRESETS[name];
     upd((c) => {
-      const targets = { conservative: [25, 30], balanced: [50, 20], aggressive: [100, 10] } as const;
-      const [target, isTrades] = targets[name];
-      c.target_accepted = target;
-      c.acceptance.is_gates.min_trades = isTrades;
+      c.acceptance = { ...c.acceptance, ...p.decay, is_gates: { ...p.gates } };
+      const base = c.split ?? split;
+      c.split = { ...base, quick_checks: { ...base.quick_checks, ...p.quick } };
     });
+    setPreset(name);
   }
 
   return (
@@ -101,7 +172,7 @@ export function SetupTab({ config, upd, symbols, refresh, go }: {
                 { value: "both", label: "Both" }]}
               onChange={(v) => upd((c) => { c.direction = v; })} />
           </Field>
-          <Field label="Fills" hint="Only 1-minute OHLC modelling is supported.">
+          <Field label="Fills" hint="Every fill, stop, target and trailing step is simulated on the 1-minute bars between signal closes, like MT5's 1 minute OHLC model.">
             <select value={config.model ?? 1} onChange={(e) => upd((c) => {
               const v = Number(e.target.value);
               c.model = v; c.generation_model = v; c.backtest_quality = v; c.modelling_quality = v;
@@ -123,15 +194,24 @@ export function SetupTab({ config, upd, symbols, refresh, go }: {
           <Field label="Random seed" hint="Same seed, config and data reproduce the accepted set.">
             <Num value={config.seed} onChange={(v) => upd((c) => { c.seed = v; })} />
           </Field>
-          <Field label="Preset" className="span-2" hint="Sets the target and the minimum-trade gates.">
+          <Field label="How strict" className="span-2"
+            hint="Sets the in-sample gates, the OOS/IS decay ratios and the cross-checks together. Fine-tune any of them in Acceptance afterwards; the target count above is left alone.">
             <div className="preset-grid">
-              {(["conservative", "balanced", "aggressive"] as const).map((p) => (
-                <button key={p} className="preset-card" onClick={() => applyPreset(p)}>
-                  <strong>{p[0].toUpperCase() + p.slice(1)}</strong>
-                  <span className="muted small">{p === "conservative" ? "Few, strict" : p === "balanced" ? "Steady" : "Many, loose"}</span>
+              {PRESET_ORDER.map((p) => (
+                <button key={p} className={`preset-card ${preset === p ? "active" : ""}`}
+                  onClick={() => applyPreset(p)}>
+                  <strong>{PRESETS[p].label}</strong>
+                  <span className="muted small">{PRESETS[p].hint}</span>
                 </button>
               ))}
             </div>
+            {preset && (
+              <span className="hint">
+                {PRESETS[preset].label}: {PRESETS[preset].gates.min_trades} IS trades ·
+                Sharpe ≥ {PRESETS[preset].gates.min_sharpe} · R/DD ≥ {PRESETS[preset].gates.min_return_dd} ·
+                OOS/IS Sharpe ≥ {PRESETS[preset].decay.min_oos_is_sharpe}
+              </span>
+            )}
           </Field>
         </div>
       </Section>

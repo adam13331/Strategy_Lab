@@ -2,6 +2,7 @@ import React from "react";
 import { api, fmt, pct } from "../api";
 import { ErrorBox, LineChart, Loading, Section } from "../components";
 import type { BankInfo, BankStrategy, Metrics } from "../types";
+import { ManualSpecPanel, RetestPanel } from "./BanksTools";
 
 function RobustTable({ metrics }: { metrics: Record<string, { median: number; p05: number }> }) {
   const rows: { l: string; k: string; f?: (n: number) => string }[] = [
@@ -43,6 +44,11 @@ export function BanksPage({ initialBankId, openRun, onProof }: {
   const [trades, setTrades] = React.useState<any[]>([]);
   const [error, setError] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
+  const [sort, setSort] = React.useState("score");
+  const [segment, setSegment] = React.useState("oos");
+  const [minTrades, setMinTrades] = React.useState(0);
+  const [minSharpe, setMinSharpe] = React.useState(0);
+  const [gridTotal, setGridTotal] = React.useState(0);
 
   async function exportEa(strategyId: string) {
     if (!bankId) return;
@@ -114,14 +120,29 @@ export function BanksPage({ initialBankId, openRun, onProof }: {
     }).catch((e) => setError(String(e)));
   }, []);
 
-  React.useEffect(() => {
-    if (!bankId) { setRows([]); return; }
+  const loadRows = React.useCallback(async () => {
+    if (!bankId) { setRows([]); setGridTotal(0); return; }
     setLoading(true);
-    api.get<BankInfo & { strategies: BankStrategy[] }>(`/api/banks/${bankId}`)
-      .then((b) => setRows(b.strategies || []))
-      .catch((e) => setError(String(e)))
-      .finally(() => setLoading(false));
-  }, [bankId]);
+    try {
+      const q = new URLSearchParams({
+        sort, segment, limit: "1000",
+        min_trades: String(minTrades), min_sharpe: String(minSharpe),
+      });
+      const d = await api.get<{ items: BankStrategy[]; total: number }>(
+        `/api/banks/${bankId}/strategies?${q.toString()}`);
+      setRows(d.items || []);
+      setGridTotal(d.total ?? (d.items || []).length);
+    } catch (e) { setError(String(e)); }
+    finally { setLoading(false); }
+  }, [bankId, sort, segment, minTrades, minSharpe]);
+
+  React.useEffect(() => { loadRows(); }, [loadRows]);
+
+  async function refreshAll() {
+    const bs = await api.get<BankInfo[]>("/api/banks");
+    setBanks(bs);
+    await loadRows();
+  }
 
   React.useEffect(() => {
     if (!bankId || !selected) { setDetail(null); setEquity([]); setTrades([]); return; }
@@ -183,7 +204,32 @@ export function BanksPage({ initialBankId, openRun, onProof }: {
           </div>
 
           <Section title="Surviving strategies"
-            subtitle="Robustness columns show the median and 5th percentile across all stress scenarios.">
+            subtitle="Robustness columns show the median and 5th percentile across all stress scenarios."
+            right={
+              <div className="toolbar-right">
+                <select value={sort} onChange={(e) => setSort(e.target.value)} title="Sort by">
+                  <option value="score">Score</option>
+                  <option value="sharpe">Sharpe</option>
+                  <option value="return_dd">Return / DD</option>
+                  <option value="net_return">Net return</option>
+                  <option value="profit_factor">Profit factor</option>
+                  <option value="win_rate">Win rate</option>
+                  <option value="max_dd">Max drawdown</option>
+                  <option value="trades">Trades</option>
+                </select>
+                <select value={segment} onChange={(e) => setSegment(e.target.value)} title="Segment">
+                  <option value="oos">OOS</option>
+                  <option value="is">IS</option>
+                </select>
+                <input className="search" style={{ maxWidth: 110 }} type="number" min={0}
+                  value={minTrades} title="Minimum trades"
+                  onChange={(e) => setMinTrades(Number(e.target.value))} placeholder="min trades" />
+                <input className="search" style={{ maxWidth: 110 }} type="number" min={0}
+                  value={minSharpe} title="Minimum Sharpe"
+                  onChange={(e) => setMinSharpe(Number(e.target.value))} placeholder="min Sharpe" />
+                <span className="mono small muted">{rows.length} / {gridTotal}</span>
+              </div>
+            }>
             {loading && !rows.length ? <Loading what="Loading bank" /> : (
               <div className="bank-strategies-wrap">
                 <table className="table strategy-table strategy-table-compact">
@@ -215,6 +261,9 @@ export function BanksPage({ initialBankId, openRun, onProof }: {
             )}
           </Section>
 
+          <RetestPanel bankId={bankId || ""} onDone={refreshAll} />
+          <ManualSpecPanel bankId={bankId || ""} onDone={refreshAll} />
+
           {detail && (
             <div className="detail">
               <Section title={`Strategy ${detail.strategy_id}`}
@@ -242,6 +291,14 @@ export function BanksPage({ initialBankId, openRun, onProof }: {
                       {detail.rules?.exits?.length > 0 && (
                         <div><span className="rule-side exit">EXIT</span>
                           <ul>{detail.rules.exits.map((x: string, i: number) => <li key={i}>{x}</li>)}</ul></div>
+                      )}
+                      {detail.rules?.exits_long?.length > 0 && (
+                        <div><span className="rule-side long">LONG EXIT</span>
+                          <ul>{detail.rules.exits_long.map((x: string, i: number) => <li key={i}>{x}</li>)}</ul></div>
+                      )}
+                      {detail.rules?.exits_short?.length > 0 && (
+                        <div><span className="rule-side short">SHORT EXIT</span>
+                          <ul>{detail.rules.exits_short.map((x: string, i: number) => <li key={i}>{x}</li>)}</ul></div>
                       )}
                       <div className="rule-line">{detail.rules?.stop_loss}</div>
                       <div className="rule-line">{detail.rules?.take_profit}</div>

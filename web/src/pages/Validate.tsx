@@ -3,8 +3,9 @@ import { BankList, PageHeader } from "../components";
 import type { RunInfo } from "../types";
 import { StressPanel } from "./Stress";
 
-/* Validation is the stress pipeline only: the walk-forward, what-if and
-   revalidate tabs were removed so this page has a single job. */
+/* Validation is the stress pipeline only. The page is tabbed like Generate, so
+   configuration, past runs and per-strategy verdicts each get their own view
+   instead of one long scroll. */
 export function ValidatePage({ runs, goBanks, initialStrategyId }: {
   runs: RunInfo[]; goBanks?: (bankId?: string) => void;
   initialStrategyId?: string;

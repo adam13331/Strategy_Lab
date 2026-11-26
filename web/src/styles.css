@@ -386,6 +386,17 @@ select {
 .run-card:hover { border-color: var(--border-strong); background: var(--surface-2); }
 .run-card.selected { border-color: var(--border-strong); background: var(--surface-3); }
 .run-card-right { display: flex; align-items: center; gap: 14px; }
+.run-card.compact { flex: 0 0 240px; padding: 9px 11px; gap: 10px; }
+.run-slider {
+  display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 8px;
+  scroll-snap-type: x mandatory;
+}
+.run-slider .run-card { scroll-snap-align: start; }
+.live-bar {
+  display: flex; align-items: center; gap: 14px; padding: 9px 14px;
+  margin-bottom: 14px; border: 1px solid var(--accent);
+  background: var(--accent-soft); border-radius: var(--r-control); font-size: 12.5px;
+}
 .config-list { display: flex; flex-direction: column; gap: 0; font-size: 12px; }
 .config-list > div {
   display: flex; justify-content: space-between; gap: 14px;

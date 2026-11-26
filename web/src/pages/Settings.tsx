@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api, fmt } from "../api";
 import { ErrorBox, Field, Loading, Num, Section, Toggle } from "../components";
+import type { BankInfo } from "../types";
 
 type Perf = "low_memory" | "balanced" | "high_throughput";
 
@@ -44,12 +45,18 @@ export function SettingsPage() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [bankCount, setBankCount] = useState<number | null>(null);
+  const [clearing, setClearing] = useState(false);
 
   async function load() {
     try {
-      const d = await api.get<Payload>("/api/settings");
+      const [d, banks] = await Promise.all([
+        api.get<Payload>("/api/settings"),
+        api.get<BankInfo[]>("/api/banks").catch(() => [] as BankInfo[]),
+      ]);
       setPayload(d);
       setSettings(d.settings);
+      setBankCount(banks.length);
     } catch (e) { setError(String(e)); }
   }
 
@@ -83,6 +90,20 @@ export function SettingsPage() {
       setPayload(d);
       setMessage(`Freed ${mb(d.freed_bytes)} of indicator cache.`);
     } catch (e) { setError(String(e)); }
+  }
+
+  async function clearBanks() {
+    if (!window.confirm("Delete every databank and all of its strategies? "
+      + "This cannot be undone.")) return;
+    setClearing(true); setError(null); setMessage(null);
+    try {
+      const d = await api.post<{ deleted: number; removed_dirs: number }>(
+        "/api/settings/clear-banks");
+      setBankCount(0);
+      setMessage(`Deleted ${d.deleted} databank${d.deleted === 1 ? "" : "s"} `
+        + "and all their strategies.");
+    } catch (e) { setError(String(e)); }
+    finally { setClearing(false); }
   }
 
   if (!payload || !settings) return <Loading what="Loading settings" />;
@@ -198,6 +219,24 @@ export function SettingsPage() {
             onChange={(v) => upd((s) => { s.clear_cache_after_run = v; })}
             label="Clear the cache automatically when a run finishes"
           />
+        </div>
+      </Section>
+
+      <Section
+        title="Databanks"
+        subtitle="Every databank written by generation, validation or the stress pipeline, across all groups. Deleting removes the banks with their strategies and stored equity and trades."
+        right={
+          <button className="btn danger" onClick={clearBanks}
+            disabled={clearing || bankCount === 0}>
+            {clearing ? "Deleting…" : "Delete all databanks"}
+          </button>
+        }
+      >
+        <div className="stat-grid">
+          <div className="stat">
+            <span className="stat-label">Databanks</span>
+            <span className="stat-value">{bankCount === null ? "—" : bankCount}</span>
+          </div>
         </div>
       </Section>
     </div>

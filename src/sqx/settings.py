@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DATA_DIR = ROOT / "data"
+# Tests and side-by-side runs can point at another data directory; the app's
+# default stays <repo>/data.
+DATA_DIR = Path(os.environ.get("SQX_DATA_DIR") or (ROOT / "data"))
 RAW_DIR = DATA_DIR / "raw"
 PARQUET_DIR = DATA_DIR / "parquet"
 CACHE_DIR = DATA_DIR / "cache"
@@ -60,5 +63,11 @@ def result_dir(run_id: str) -> Path:
 
 def bank_dir(bank_id: str) -> Path:
     p = RESULTS_DIR / "banks" / bank_id
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def mt5_dir(strategy_id: str) -> Path:
+    p = RESULTS_DIR / "mt5" / strategy_id
     p.mkdir(parents=True, exist_ok=True)
     return p

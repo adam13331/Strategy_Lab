@@ -12,6 +12,8 @@ import re
 from typing import Any
 
 from .indicators import INDICATORS
+from .instruments import infer
+from .strategy import all_exit_conditions, exit_conditions
 
 TF_ENUM = {
     "M1": "PERIOD_M1",
@@ -94,7 +96,11 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
 
     long_conds = entry.get("long", []) or []
     short_conds = entry.get("short", []) or []
-    exit_conds = ex.get("conditions", []) or []
+    # Exit rules per side: a long and a short each close on their own set, so
+    # the two expressions are built separately.
+    exit_long_conds = exit_conditions(ex, "long")
+    exit_short_conds = exit_conditions(ex, "short")
+    exit_conds = all_exit_conditions(ex)
     for c in long_conds + short_conds + exit_conds:
         ind_id = c.get("indicator")
         if ind_id and ind_id not in INDICATORS:
@@ -149,9 +155,13 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
     def run_expr(conds: list[dict[str, Any]]) -> str:
         return " && ".join(cond_expr(c) for c in conds) if conds else "true"
 
-    long_expr = run_expr(long_conds)
-    short_expr = run_expr(short_conds)
-    exit_expr = run_expr(exit_conds)
+    # An empty condition list means "no signal" in the engine, not "always".
+    # Generating `true` for an empty exit list made every exported EA close a
+    # position on the first tick after it opened.
+    long_expr = run_expr(long_conds) if long_conds else "false"
+    short_expr = run_expr(short_conds) if short_conds else "false"
+    exit_long_expr = run_expr(exit_long_conds) if exit_long_conds else "false"
+    exit_short_expr = run_expr(exit_short_conds) if exit_short_conds else "false"
 
     sl = ex.get("stop_loss", {}) or {}
     tp = ex.get("take_profit", {}) or {}
@@ -218,18 +228,30 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
     add("")
     add("CTrade trade;")
     add("")
+    tf_const = TF_ENUM.get(str(plan_tf).upper(), "PERIOD_CURRENT")
     add('input string          InpSymbol    = "";              // Symbol (empty = chart symbol)')
-    add("input ENUM_TIMEFRAMES InpTimeframe = PERIOD_CURRENT;  // Signal timeframe")
+    add(f"input ENUM_TIMEFRAMES InpTimeframe = {tf_const};  // Signal timeframe (generated on {plan_tf})")
     add(f"input double          InpLots      = {fixed_lot};      // Fixed lot size")
     add(f"input int             InpMagic     = {_magic(strategy_id)};  // Magic number")
     add("input ulong           InpDeviation = 30;               // Max deviation (points)")
-    # instrument / cost inputs (baked from the spec; overridable in the tester)
-    pip_size_val = 0.01 if str(plan_symbol).upper().endswith("JPY") else 0.0001
+    # instrument / cost inputs (baked from the stored instrument record, or
+    # inferred when the symbol has none; overridable in the tester)
+    from .store import store as _store
+    try:
+        _inst = _store.instrument(plan_symbol) if plan_symbol else None
+    except Exception:  # noqa: BLE001 - export must work without a database
+        _inst = None
+    inst = _inst or infer(plan_symbol or "UNKNOWN")
+    pip_size_val = float(inst["pip_size"])
+    contract_val = float(inst["contract_size"])
+    digits_val = int(inst["digits"])
     spread_val = float((risk.get("spread_pips", 0) or 0))
     slip_val = float((risk.get("slippage_pips", 0) or 0))
     comm_val = float((risk.get("commission_per_lot", 0) or 0))
     cooldown_val = int(ex.get("cooldown_bars", 0) or 0)
-    add(f"input double          InpPipSize        = {_num(pip_size_val)};  // Pip size")
+    add(f"input double          InpPipSize        = {_num(pip_size_val)};  // Pip size (instrument)")
+    add(f"input double          InpContractSize   = {_num(contract_val)};  // Contract size (units/price point)")
+    add(f"input int             InpDigits        = {digits_val};         // Price digits (instrument)")
     add(f"input double          InpSpreadPips     = {_num(spread_val)};    // Spread (pips)")
     add(f"input double          InpSlippagePips  = {_num(slip_val)};     // Slippage (pips)")
     add(f"input double          InpCommissionPerLot = {_num(comm_val)};  // Commission per lot")
@@ -366,19 +388,28 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
     add("void OnTick()")
     add("{")
     add("   static datetime lastSignalBar = 0;")
+    add("   static datetime lastM1Bar = 0;")
+    add("   static ulong lastTicket = 0;")
+    add("   static int barsInTrade = 0;")
     add("   static int cooldownLeft = 0;")
     add("   static bool longSignal = false;")
     add("   static bool shortSignal = false;")
-    add("   static bool exitSignal = false;")
+    add("   static bool exitLongSignal = false;")
+    add("   static bool exitShortSignal = false;")
     for period in sorted(atr_periods):
         add(f"   static double atr_{period} = 0.0;")
     add("")
+    # Keep the per-tick path small: one timeseries read, the cooldown tick,
+    # and a position lookup. Signals are refreshed once per signal bar; a flat
+    # EA exits before any position, session or indicator work.
     add("   datetime curM1 = iTime(SYM(), PERIOD_M1, 0);")
     add("   if(curM1 == 0) return;")
-    # Run on every tick for trailing stops / intrabar exits; signal refresh is")
-    # gated by newSignalBar below. Cooldown is decremented once per M1 bar.")
-    add("   static datetime lastCooldownBar = 0;")
-    add("   if(curM1 != lastCooldownBar) { if(cooldownLeft > 0) cooldownLeft--; lastCooldownBar = curM1; }")
+    add("   bool newM1Bar = (curM1 != lastM1Bar);")
+    add("   if(newM1Bar)")
+    add("   {")
+    add("      lastM1Bar = curM1;")
+    add("      if(cooldownLeft > 0) cooldownLeft--;")
+    add("   }")
     add("")
     add("   bool newSignalBar = false;")
     add("   datetime curSignal = iTime(SYM(), InpTimeframe, 0);")
@@ -410,77 +441,19 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
     add("")
     add(f"      longSignal = sessionOk && dayOk && ({long_expr});")
     add(f"      shortSignal = sessionOk && dayOk && ({short_expr});")
-    add(f"      exitSignal = ({exit_expr});")
+    add(f"      exitLongSignal = ({exit_long_expr});")
+    add(f"      exitShortSignal = ({exit_short_expr});")
     add("   }")
-    add("")
-    add("   MqlDateTime dt2;")
-    add("   TimeToStruct(TimeGMT(), dt2);")
-    add("   int hour = dt2.hour;")
-    add("   int minute = dt2.min;")
     add("")
     add("   ulong posTicket = SQX_PosTicket();")
-    add("   if(posTicket != 0)")
+    add("")
+    # Flat: the only possible action is an entry. Leave before touching the
+    # position, session or trailing code.
+    add("   if(posTicket == 0)")
     add("   {")
-    add("      long posType = (long)PositionGetInteger(POSITION_TYPE);")
-    add("      datetime entryTime = (datetime)PositionGetInteger(POSITION_TIME);")
-    add("      int barsInTrade = iBarShift(SYM(), PERIOD_M1, entryTime, false);")
+    add("      if(cooldownLeft > 0) return;")
+    add("      if(!longSignal && !shortSignal) return;")
     add("")
-    add(f"      if({trailing_on})")
-    add("      {")
-    add(f"         double trailDist = {trailing_mult} * atr_{trailing_period};")
-    add("         if(trailDist > 0.0)")
-    add("         {")
-    add("            double posSL = PositionGetDouble(POSITION_SL);")
-    add("            double posTP = PositionGetDouble(POSITION_TP);")
-    add("            if(posType == POSITION_TYPE_BUY)")
-    add("            {")
-    add("               double bid = SymbolInfoDouble(SYM(), SYMBOL_BID);")
-    add("               double newSL = bid - trailDist;")
-    add("               if(newSL > posSL && newSL < bid) trade.PositionModify(posTicket, newSL, posTP);")
-    add("            }")
-    add("            else")
-    add("            {")
-    add("               double ask = SymbolInfoDouble(SYM(), SYMBOL_ASK);")
-    add("               double newSL = ask + trailDist;")
-    add("               if((posSL == 0.0 || newSL < posSL) && newSL > ask) trade.PositionModify(posTicket, newSL, posTP);")
-    add("            }")
-    add("         }")
-    add("      }")
-    add("")
-    add(f"      if({max_bars} > 0 && barsInTrade >= {max_bars})")
-    add("      {")
-    add("         trade.PositionClose(posTicket);")
-    add("         cooldownLeft = InpCooldownBars;")
-    add("         return;")
-    add("      }")
-    if close_session:
-        add(f"      if(hour == {end_hour} && minute == 0)")
-        add("      {")
-        add("         trade.PositionClose(posTicket);")
-        add("         cooldownLeft = InpCooldownBars;")
-        add("         return;")
-        add("      }")
-    if reverse:
-        add("      if(posType == POSITION_TYPE_BUY && shortSignal)")
-        add("      {")
-        add("         trade.PositionClose(posTicket);")
-        add("         cooldownLeft = 0;")
-        add("      }")
-        add("      if(posType == POSITION_TYPE_SELL && longSignal)")
-        add("      {")
-        add("         trade.PositionClose(posTicket);")
-        add("         cooldownLeft = 0;")
-        add("      }")
-    add("      if(exitSignal)")
-    add("      {")
-    add("         trade.PositionClose(posTicket);")
-    add("         cooldownLeft = InpCooldownBars;")
-    add("         return;")
-    add("      }")
-    add("   }")
-    add("")
-    add("   if(posTicket == 0 && cooldownLeft == 0)")
-    add("   {")
     add(f"      double slDist = {sl_expr};")
     add(f"      double tpDist = {tp_expr};")
     allow_long = "true" if direction in ("long", "both") else "false"
@@ -501,6 +474,73 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
     add('         trade.Sell(InpLots, SYM(), bid, sl, tp, "SQX");')
     add("         shortSignal = false;")
     add("      }")
+    add("      return;")
+    add("   }")
+    add("")
+    # Open position: count M1 bars from the counter instead of iBarShift on
+    # every tick, and keep trailing alone on the per-tick path.
+    add("   if(posTicket != lastTicket)")
+    add("   {")
+    add("      lastTicket = posTicket;")
+    add("      barsInTrade = 0;")
+    add("   }")
+    add("   if(newM1Bar) barsInTrade++;")
+    add("")
+    add("   long posType = (long)PositionGetInteger(POSITION_TYPE);")
+    add("")
+    add(f"   if({trailing_on})")
+    add("   {")
+    add(f"      double trailDist = {trailing_mult} * atr_{trailing_period};")
+    add("      if(trailDist > 0.0)")
+    add("      {")
+    add("         double posSL = PositionGetDouble(POSITION_SL);")
+    add("         double posTP = PositionGetDouble(POSITION_TP);")
+    add("         if(posType == POSITION_TYPE_BUY)")
+    add("         {")
+    add("            double bid = SymbolInfoDouble(SYM(), SYMBOL_BID);")
+    add("            double newSL = bid - trailDist;")
+    add("            if(newSL > posSL && newSL < bid) trade.PositionModify(posTicket, newSL, posTP);")
+    add("         }")
+    add("         else")
+    add("         {")
+    add("            double ask = SymbolInfoDouble(SYM(), SYMBOL_ASK);")
+    add("            double newSL = ask + trailDist;")
+    add("            if((posSL == 0.0 || newSL < posSL) && newSL > ask) trade.PositionModify(posTicket, newSL, posTP);")
+    add("         }")
+    add("      }")
+    add("   }")
+    add("")
+    add(f"   if({max_bars} > 0 && barsInTrade >= {max_bars})")
+    add("   {")
+    add("      trade.PositionClose(posTicket);")
+    add("      cooldownLeft = InpCooldownBars;")
+    add("      return;")
+    add("   }")
+    if close_session:
+        add("   MqlDateTime dt2;")
+        add("   TimeToStruct(TimeGMT(), dt2);")
+        add(f"   if(dt2.hour == {end_hour} && dt2.min == 0)")
+        add("   {")
+        add("      trade.PositionClose(posTicket);")
+        add("      cooldownLeft = InpCooldownBars;")
+        add("      return;")
+        add("   }")
+    if reverse:
+        add("   if(newSignalBar && posType == POSITION_TYPE_BUY && shortSignal)")
+        add("   {")
+        add("      trade.PositionClose(posTicket);")
+        add("      cooldownLeft = 0;")
+        add("   }")
+        add("   if(newSignalBar && posType == POSITION_TYPE_SELL && longSignal)")
+        add("   {")
+        add("      trade.PositionClose(posTicket);")
+        add("      cooldownLeft = 0;")
+        add("   }")
+    add("   if((posType == POSITION_TYPE_BUY && exitLongSignal)")
+    add("      || (posType == POSITION_TYPE_SELL && exitShortSignal))")
+    add("   {")
+    add("      trade.PositionClose(posTicket);")
+    add("      cooldownLeft = InpCooldownBars;")
     add("   }")
     add("}")
     add("")
@@ -529,7 +569,8 @@ def _module_code(spec: dict[str, Any], strategy_id: str, index: int,
     # Prefix the top-level identifiers (inputs, handles, buffers, helpers)
     # that must be unique per strategy.
     for token in ("trade", "SYM", "InpSymbol", "InpTimeframe", "InpLots",
-                  "InpMagic", "InpDeviation", "InpPipSize", "InpSpreadPips",
+                  "InpMagic", "InpDeviation", "InpPipSize", "InpContractSize",
+                  "InpDigits", "InpSpreadPips",
                   "InpSlippagePips", "InpCommissionPerLot", "InpCooldownBars",
                   "InpJournal", "InpTradesFile", "SQX_JournalName",
                   "SQX_WriteJournalFromHistory", "SQX_PosTicket"):

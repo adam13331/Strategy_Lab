@@ -9,14 +9,13 @@ import { RunsPage } from "./pages/Runs";
 import { ValidatePage } from "./pages/Validate";
 import { PortfolioPage } from "./pages/Portfolio";
 import { BanksPage } from "./pages/Banks";
-import { MT5BacktesterPage } from "./pages/MT5Backtester";
 import { SettingsPage } from "./pages/Settings";
 
 type Page =
   | "overview" | "data" | "generate" | "runs" | "validate"
-  | "portfolio" | "library" | "mt5" | "settings";
+  | "portfolio" | "library" | "settings";
 
-const NAV: { label: string; items: { id: Page; label: string; icon: "overview" | "data" | "generate" | "runs" | "validate" | "portfolio" | "library" | "terminal" | "settings" }[] }[] = [
+const NAV: { label: string; items: { id: Page; label: string; icon: "overview" | "data" | "generate" | "runs" | "validate" | "portfolio" | "library" | "settings" }[] }[] = [
   { label: "Work", items: [
     { id: "overview", label: "Overview", icon: "overview" },
     { id: "data", label: "Data", icon: "data" },
@@ -31,7 +30,6 @@ const NAV: { label: string; items: { id: Page; label: string; icon: "overview" |
   { label: "Ship", items: [
     { id: "portfolio", label: "Portfolio", icon: "portfolio" },
     { id: "library", label: "Library", icon: "library" },
-    { id: "mt5", label: "MT5", icon: "terminal" },
   ] },
   { label: "System", items: [
     { id: "settings", label: "Settings", icon: "settings" },
@@ -194,7 +192,6 @@ export default function App() {
             openRun={(id) => { setBankId(undefined); openRun(id); }}
             onProof={openProof} />
         )}
-        {page === "mt5" && <MT5BacktesterPage />}
         {page === "settings" && <SettingsPage key="settings" />}
       </main>
     </div>

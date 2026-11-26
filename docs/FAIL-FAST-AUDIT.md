@@ -24,13 +24,14 @@ Measured with `data/audit_*.py` (throwaway, git-ignored): `configs/default.json`
 
 Two things fall out immediately:
 
-1. **The M1 kernel is not on the generation path.** `runner._run` calls
-   `load_context(..., execution_timeframe=cfg.timeframe)` (runner.py:179), so generation
-   simulates on the signal timeframe. `precision` / `generation_precision` /
-   `fidelity` / `model` in `GenerateConfig` are stored and displayed but never select
-   an execution grid — the UI's "1 min OHLC" label is decorative during generation.
-   Consequently `docs/rewrite-plan.md`'s "port `_simulate` first" targets 0.4% of an
-   attempt, and the 4.4M-bar arrays the docs worry about are not in play.
+1. **The M1 kernel is not on the generation path** *(fixed: the fill quality now
+   selects the grid — see `docs/EXECUTION-SEMANTICS.md` §3)*.
+   `runner._run` called `load_context(..., execution_timeframe=cfg.timeframe)`, so
+   generation simulated on the signal timeframe; `precision` / `generation_precision`
+   / `fidelity` / `model` were stored and displayed but never selected an execution
+   grid — the UI's "1 min OHLC" label was decorative during generation.
+   Consequently `docs/rewrite-plan.md`'s "port `_simulate` first" targeted 0.4% of an
+   attempt, and the 4.4M-bar arrays the docs worry about were not in play.
 2. **Signal prep is not "signal prep", it is indicator math.** 90% of the time is
    `indicators.compute`; the boolean ANDs and the grid mapping are 3%.
 

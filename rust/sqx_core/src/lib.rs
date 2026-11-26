@@ -31,6 +31,7 @@ fn simulate(
     leverage: f64,
     contract: f64,
     pip: f64,
+    inverse_quote: i64,
     half_spread: f64,
     slippage: f64,
     commission: f64,
@@ -87,6 +88,9 @@ fn simulate(
 
     let n = cl.len();
     let max_trades = t_pnl.len();
+    // Quote-currency -> account-currency conversion: ``quote`` (1.0) or
+    // ``inverse_price`` (1 / price, FX quoted in JPY on a USD account).
+    let conv = |px: f64| if inverse_quote == 1 { 1.0 / px } else { 1.0 };
 
     let mut eq = balance;
     let mut peak = balance;
@@ -134,9 +138,9 @@ fn simulate(
                     raw + half_spread + slippage
                 };
                 let pnl = if pos == 1 {
-                    (exit_px - entry_px) * contract * lots_cur / exit_px
+                    (exit_px - entry_px) * contract * lots_cur * conv(exit_px)
                 } else {
-                    (entry_px - exit_px) * contract * lots_cur / exit_px
+                    (entry_px - exit_px) * contract * lots_cur * conv(exit_px)
                 };
                 eq += pnl - commission * lots_cur;
                 if trade_n < max_trades as i64 {
@@ -166,9 +170,9 @@ fn simulate(
                     raw + half_spread + slippage
                 };
                 let pnl = if pos == 1 {
-                    (exit_px - entry_px) * contract * lots_cur / exit_px
+                    (exit_px - entry_px) * contract * lots_cur * conv(exit_px)
                 } else {
-                    (entry_px - exit_px) * contract * lots_cur / exit_px
+                    (entry_px - exit_px) * contract * lots_cur * conv(exit_px)
                 };
                 eq += pnl - commission * lots_cur;
                 if trade_n < max_trades as i64 {
@@ -197,9 +201,9 @@ fn simulate(
                     raw + half_spread + slippage
                 };
                 let pnl = if pos == 1 {
-                    (exit_px - entry_px) * contract * lots_cur / exit_px
+                    (exit_px - entry_px) * contract * lots_cur * conv(exit_px)
                 } else {
-                    (entry_px - exit_px) * contract * lots_cur / exit_px
+                    (entry_px - exit_px) * contract * lots_cur * conv(exit_px)
                 };
                 eq += pnl - commission * lots_cur;
                 if trade_n < max_trades as i64 {
@@ -352,7 +356,7 @@ fn simulate(
                 if side != 0 {
                     if use_risk_pct == 1 && sl_mode != 0 {
                         let risk_money = eq * risk_pct / 100.0;
-                        let pv = if entry_px > 0.0 { pip * contract / entry_px } else { 0.0 };
+                        let pv = if entry_px > 0.0 { pip * contract * conv(entry_px) } else { 0.0 };
                         let sl_pips = if pip > 0.0 { (entry_px - sl).abs() / pip } else { 0.0 };
                         if sl_pips > 0.0 && pv > 0.0 {
                             lots_cur = risk_money / (sl_pips * pv);
@@ -362,7 +366,7 @@ fn simulate(
                     } else {
                         lots_cur = lots;
                     }
-                    let max_lots = if contract > 0.0 { eq * leverage / contract } else { 0.0 };
+                    let max_lots = if contract > 0.0 { eq * leverage / (contract * entry_px * conv(entry_px)) } else { 0.0 };
                     if lots_cur > max_lots {
                         lots_cur = max_lots;
                     }
@@ -414,9 +418,9 @@ fn simulate(
             }
             if reason != 0 {
                 let pnl = if pos == 1 {
-                    (exit_px - entry_px) * contract * lots_cur / exit_px
+                    (exit_px - entry_px) * contract * lots_cur * conv(exit_px)
                 } else {
-                    (entry_px - exit_px) * contract * lots_cur / exit_px
+                    (entry_px - exit_px) * contract * lots_cur * conv(exit_px)
                 };
                 eq += pnl - commission * lots_cur;
                 if trade_n < max_trades as i64 {
@@ -455,9 +459,9 @@ fn simulate(
 
         // mark to market
         let eq_mark = if pos == 1 {
-            eq + (cl[i] - entry_px) * contract * lots_cur / cl[i]
+            eq + (cl[i] - entry_px) * contract * lots_cur * conv(cl[i])
         } else if pos == -1 {
-            eq + (entry_px - cl[i]) * contract * lots_cur / cl[i]
+            eq + (entry_px - cl[i]) * contract * lots_cur * conv(cl[i])
         } else {
             eq
         };
@@ -480,9 +484,9 @@ fn simulate(
             cl[i] + half_spread + slippage
         };
         let pnl = if pos == 1 {
-            (exit_px - entry_px) * contract * lots_cur / exit_px
+            (exit_px - entry_px) * contract * lots_cur * conv(exit_px)
         } else {
-            (entry_px - exit_px) * contract * lots_cur / exit_px
+            (entry_px - exit_px) * contract * lots_cur * conv(exit_px)
         };
         eq += pnl - commission * lots_cur;
         if trade_n < max_trades as i64 {

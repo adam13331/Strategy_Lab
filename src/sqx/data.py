@@ -9,6 +9,7 @@ from typing import Any
 import duckdb
 import numpy as np
 
+from .instruments import infer
 from .settings import RAW_DIR, m1_path, tf_path
 from .store import store
 
@@ -144,6 +145,9 @@ def import_csv(path: str | Path, symbol: str | None = None) -> dict[str, Any]:
         sha256=sha256_file(path),
         quality=quality,
     )
+    # Contract economics are inferred once; the Data page can override them.
+    store.ensure_instrument(
+        sym, **{k: v for k, v in infer(sym).items() if k != "symbol"})
     # old resamples are now stale
     for tf in ("M5", "M15", "M30", "H1", "H4", "D1", "W1", "MN1"):
         p = tf_path(sym, tf)

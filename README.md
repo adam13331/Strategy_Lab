@@ -208,7 +208,7 @@ from `web/dist` at `/`. The main groups:
 
 | Area | Endpoints |
 | --- | --- |
-| Health & settings | `GET /api/health`, `GET/POST /api/settings`, `POST /api/settings/clear-cache` |
+| Health & settings | `GET /api/health`, `GET/POST /api/settings`, `POST /api/settings/clear-cache`, `POST /api/settings/clear-banks` |
 | Data | `GET /api/symbols`, `GET /api/data/quality`, `GET /api/data/files`, `POST /api/data/import`, `POST /api/data/resample` |
 | Indicators | `GET /api/indicators` (catalogue + defaults) |
 | Generation | `POST /api/preflight`, `POST /api/runs`, `GET /api/runs[/{id}]`, `POST /api/runs/{id}/stop` |
@@ -257,7 +257,7 @@ src/sqx/
   engine.py         context loading, M1 simulation, metrics, gates, mask cache
   runner.py         background run loop, funnel, de-duplication, persistence
   metrics.py        SQX-compatible metric registry (DatabankColumn port)
-  stress.py         five-stage robustness primitives
+  stress/           five-stage pipeline: config, tools, prices, stages, pipeline
   stress_runner.py  background orchestration and survivor banking
   validation.py     IS/OOS validation records
   revalidate.py     re-running strategies and banks on fresh data
@@ -268,12 +268,13 @@ src/sqx/
   schemas.py        pydantic request bodies for the HTTP API
   runtime.py        runtime and cache settings (data/runtime.json)
   mql5_ea.py        exported Expert Advisor (with trade journal)
-  mt5.py            MT5 terminal bridge: compile, tester launch (polled), report parsing
+  mt5/              MT5 bridge: terminal check, Wine paths, compile, report, tester
   parity.py         trade-level comparison (MT5 and SQX exports)
   api.py            FastAPI routes (SSE for stress only)
   cli.py            Typer commands
-web/                React + Vite UI (12 pages); hooks.ts = useApi/usePolling,
-                    api-types.ts = generated from the FastAPI schema
+web/                React + Vite UI (pages/<Name>/ = container + panels)
+                    api-types.ts = generated from the FastAPI schema,
+                    components.tsx = widgets and DataTable
 rust/sqx_core/      optional PyO3 helpers (best_correlation); numba otherwise
 rust/sqx-gen/       batch-generator experiment, not wired into the app
 tests/              pytest suite

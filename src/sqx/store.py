@@ -76,6 +76,25 @@ CREATE TABLE IF NOT EXISTS symbols (
     imported_at TIMESTAMP,
     quality_json VARCHAR
 );
+CREATE TABLE IF NOT EXISTS instruments (
+    symbol VARCHAR PRIMARY KEY,
+    contract_size DOUBLE,
+    pip_size DOUBLE,
+    tick_size DOUBLE,
+    digits INTEGER,
+    min_lot DOUBLE,
+    lot_step DOUBLE,
+    commission_per_lot DOUBLE,
+    spread_pips DOUBLE,
+    slippage_pips DOUBLE,
+    quote_currency VARCHAR,
+    account_currency VARCHAR,
+    conversion VARCHAR,
+    conversion_rate DOUBLE,
+    tick_value DOUBLE,
+    source VARCHAR,
+    updated_at TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS bar_cache (
     symbol VARCHAR,
     timeframe VARCHAR,
@@ -179,6 +198,18 @@ CREATE TABLE IF NOT EXISTS bank_strategies (
     created_at TIMESTAMP,
     PRIMARY KEY (bank_id, strategy_id)
 );
+CREATE TABLE IF NOT EXISTS mt5_strategies (
+    strategy_id VARCHAR PRIMARY KEY,
+    name VARCHAR,
+    symbol VARCHAR,
+    timeframe VARCHAR,
+    metrics_json VARCHAR,
+    trades_count INTEGER,
+    start_ts VARCHAR,
+    end_ts VARCHAR,
+    source_file VARCHAR,
+    created_at TIMESTAMP
+);
 """
 
 
@@ -260,6 +291,49 @@ class Store:
                     json.dumps(kw.get("quality", {})),
                 ],
             )
+
+    def ensure_instrument(self, symbol: str, **kw: Any) -> None:
+        """Insert inferred economics only when the symbol has no record yet."""
+        if self.instrument(symbol) is not None:
+            return
+        self.upsert_instrument(symbol, **kw)
+
+    _INSTRUMENT_FIELDS = (
+        "contract_size", "pip_size", "tick_size", "digits", "min_lot",
+        "lot_step", "commission_per_lot", "spread_pips", "slippage_pips",
+        "quote_currency", "account_currency", "conversion",
+        "conversion_rate", "tick_value", "source",
+    )
+
+    def upsert_instrument(self, symbol: str, **kw: Any) -> None:
+        fields = [f for f in self._INSTRUMENT_FIELDS if kw.get(f) is not None]
+        cols = ", ".join(["symbol", *fields])
+        marks = ", ".join(["?"] * (len(fields) + 1))
+        with self._lock:
+            self.conn.execute(
+                f"INSERT OR REPLACE INTO instruments ({cols}, updated_at) "
+                f"VALUES ({marks}, now())",
+                [str(symbol).upper(), *[kw[f] for f in fields]],
+            )
+
+    def instrument(self, symbol: str) -> dict[str, Any] | None:
+        rows = _rows(self._read().execute(
+            "SELECT * FROM instruments WHERE symbol = ?", [str(symbol).upper()]
+        )).to_dict("records")
+        if not rows:
+            return None
+        rec = rows[0]
+        rec["updated_at"] = str(rec.get("updated_at"))
+        return rec
+
+    def instruments(self) -> list[dict[str, Any]]:
+        rows = _rows(self._read().execute(
+            "SELECT * FROM instruments ORDER BY symbol"))
+        out = []
+        for rec in rows.to_dict("records"):
+            rec["updated_at"] = str(rec.get("updated_at"))
+            out.append(rec)
+        return out
 
     def symbols(self) -> list[dict[str, Any]]:
         rows = _rows(self._read().execute(
@@ -351,6 +425,19 @@ class Store:
         return out
 
     # ------------------------------------------------------------------ results
+    def attempt_hashes(self, run_id: str) -> list[str]:
+        """Spec hashes this run already evaluated, so a resume can skip them."""
+        rows = self._read().execute(
+            """SELECT DISTINCT spec_hash FROM attempts
+               WHERE run_id = ? AND spec_hash IS NOT NULL""", [run_id]).fetchall()
+        return [r[0] for r in rows]
+
+    def strategy_hashes(self, run_id: str) -> list[str]:
+        rows = self._read().execute(
+            """SELECT spec_hash FROM strategies
+               WHERE run_id = ? AND spec_hash IS NOT NULL""", [run_id]).fetchall()
+        return [r[0] for r in rows]
+
     def insert_attempts(self, rows: list[tuple]) -> None:
         if not rows:
             return
@@ -694,6 +781,51 @@ class Store:
         r["group"] = grp
         r["created_at"] = str(r["created_at"])
         return r
+
+    # --------------------------------------------------------- mt5 backtests
+    def insert_mt5_strategy(self, strategy_id: str, name: str,
+                            metrics: dict[str, Any],
+                            source_file: str) -> None:
+        with self._lock:
+            self.conn.execute(
+                """INSERT OR REPLACE INTO mt5_strategies
+                   (strategy_id, name, symbol, timeframe, metrics_json,
+                    trades_count, start_ts, end_ts, source_file, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now())""",
+                [strategy_id, name, metrics.get("symbol"),
+                 metrics.get("timeframe"), json.dumps(metrics),
+                 int(metrics.get("trades") or 0), metrics.get("start"),
+                 metrics.get("end"), source_file],
+            )
+
+    def list_mt5_strategies(self) -> list[dict[str, Any]]:
+        rows = _rows(self._read().execute(
+            """SELECT * FROM mt5_strategies
+               ORDER BY created_at DESC"""))
+        out = []
+        for r in rows.to_dict("records"):
+            r["metrics"] = _json(r.pop("metrics_json"))
+            r["created_at"] = str(r["created_at"])
+            out.append(r)
+        return out
+
+    def get_mt5_strategy(self, strategy_id: str) -> dict[str, Any] | None:
+        rows = _rows(self._read().execute(
+            "SELECT * FROM mt5_strategies WHERE strategy_id = ?",
+            [strategy_id]))
+        if rows.empty:
+            return None
+        r = rows.to_dict("records")[0]
+        r["metrics"] = _json(r.pop("metrics_json"))
+        r["created_at"] = str(r["created_at"])
+        return r
+
+    def delete_mt5_strategy(self, strategy_id: str) -> bool:
+        with self._lock:
+            self.conn.execute(
+                "DELETE FROM mt5_strategies WHERE strategy_id = ?",
+                [strategy_id])
+        return True
 
     def get_strategy(self, strategy_id: str) -> dict[str, Any] | None:
         rows = _rows(self._read().execute(

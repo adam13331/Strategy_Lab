@@ -258,7 +258,7 @@ call sites).
 ## Status
 
 Executed after the plan was written. Checks: `pytest -q` → 178 passed;
-`cd web && npm run build` → clean (380 kB).
+`cd web && npm run build` → clean (383 kB).
 
 ### Phase 1 — done
 
@@ -272,7 +272,7 @@ Executed after the plan was written. Checks: `pytest -q` → 178 passed;
 | F6 | `/api/symbols` issues one bar-cache query and groups in Python | 1 query per page load |
 | F15 | `IndicatorCache` carries no arguments and documents the process-wide LRU | — |
 
-### Phase 2 — done except the table primitive
+### Phase 2 — done
 
 - F7: stress baselines are prepared with `ThreadPoolExecutor` after the shared
   contexts are loaded once; the stop event is checked per strategy. Preparation
@@ -283,7 +283,10 @@ Executed after the plan was written. Checks: `pytest -q` → 178 passed;
 - F9: `export_strategies` writes every source first and compiles up to four at a
   time.
 - F11: `web/src/hooks.ts` provides `useApi`/`usePolling` (used by the tester
-  launch polling). **Deferred:** the shared `DataTable` primitive.
+  launch polling) and `components.tsx` exports `DataTable` (columns + rows +
+  loading/empty states), used by the Portfolio and MT5 strategy tables. The
+  heatmap, correlation and stage-verdict tables keep their own markup because
+  every cell is styled or editable per row.
 - F12: `store.list_banks/delete_banks/create_bank/add_bank_strategy` take
   `group` only; the `bank_type`/`category`/`kind` keys are gone from the rows and
   from `web/src/types.ts`.
@@ -291,7 +294,7 @@ Executed after the plan was written. Checks: `pytest -q` → 178 passed;
   FastAPI schema; the Generate, Stress, Portfolio and MT5 pages annotate their
   request bodies with it.
 
-### Phase 3 — partial
+### Phase 3 — done
 
 - F10: `workflow.py` and its four routes are deleted, as is the unused
   `GET /api/runs/{id}/events`. `POST /api/preflight` was already wired into the
@@ -300,10 +303,17 @@ Executed after the plan was written. Checks: `pytest -q` → 178 passed;
   already present.
 - F18/F19: `src/sqx/schemas.py` holds every request model; README, `MAP.md` and
   this file describe the new layout.
-- **Deferred:** F13 (splitting `MT5Backtester`/`Portfolio`/`Stress`/`Generate`
-  into sections) and F17 (splitting `mt5.py`/`stress.py`). Both are mechanical
-  moves with a large diff and no behaviour change; they should be done one page
-  or module at a time, with the build green after each.
+- F13: `Generate`, `Stress`, `Portfolio` and `MT5Backtester` are now
+  `web/src/pages/<Page>/` folders: `index.tsx` keeps the state and the request
+  handlers, the panels (`SetupTab`, `ExecutionTab`, `RulesTab`, `StageForm`,
+  `Results`, `ProfileSection`, `Universe`, `TesterForm`, `StrategyTable`,
+  `TesterCard`, `TerminalSection`) are presentational. No behaviour change.
+- F17: `mt5.py` and `stress.py` are packages. `mt5/` splits into `terminal`,
+  `paths`, `compile`, `report`, `tester`; `stress/` into `config`, `tools`,
+  `prices`, `stages`, `pipeline`. Each `__init__.py` re-exports the old public
+  (and test-used private) names, so `from sqx.mt5 import check_terminal` and
+  `from sqx.stress import run_pipeline` are unchanged; only the two tests that
+  patched a moved symbol now patch its owning module.
 
 ### Not verified
 

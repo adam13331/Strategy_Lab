@@ -22,6 +22,9 @@ export const api = {
      (see api-types.ts) and have the object literal checked against it. */
   post: <T, Body = unknown>(path: string, body?: Body) =>
     req<T>(path, { method: "POST", body: JSON.stringify(body ?? {}) }),
+  put: <T, Body = unknown>(path: string, body?: Body) =>
+    req<T>(path, { method: "PUT", body: JSON.stringify(body ?? {}) }),
+  del: <T>(path: string) => req<T>(path, { method: "DELETE" }),
 };
 
 export const fmt = (n: number | null | undefined, digits = 2) =>
@@ -31,3 +34,12 @@ export const fmt = (n: number | null | undefined, digits = 2) =>
 
 export const pct = (n: number | null | undefined, digits = 2) =>
   n === null || n === undefined ? "—" : `${n.toFixed(digits)}%`;
+
+/* Elapsed time for long-running work: seconds, then minutes, then hours. */
+export const dur = (n: number | null | undefined) => {
+  if (n === null || n === undefined || Number.isNaN(n)) return "—";
+  const s = Math.max(0, Math.round(n));
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ${s % 60} s`;
+  return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
+};

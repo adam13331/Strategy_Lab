@@ -35,7 +35,8 @@ then the one module you actually need.
 | `strategy.py` | 521 | `GenerateConfig` (pydantic), sampler, `spec_hash`, rule text | `sample_strategy` (304), `_condition`, `_resolve_policy` |
 | `engine.py` | 1028 | `load_context`, signal building, numba `_simulate`, metrics, gates | `load_context` (55), `_simulate` (213), `run_backtest` (667) |
 | `runner.py` | 550 | generation loop, thread pool, funnel, de-dupe, persistence | `RunManager._run` |
-| `stress.py` | 1289 | five-stage sequential pipeline (params, price/cost, shuffle, MC, cross-market) | `run_pipeline` (753) |
+| `stress/` | 1461 | five-stage sequential pipeline (params, price/cost, shuffle, MC, cross-market); `config` = stage models, `tools` = seeds/percentiles/aggregation, `prices` = synthetic paths, `stages` = the runners, `pipeline` = ordered execution | `stress/pipeline.py` |
+| `mt5/` | 1325 | MetaTrader 5 bridge; `terminal` = install/MQL5 scan, `paths` = Wine helpers, `compile` = write + MetaEditor, `report` = tester report vs SQX, `tester` = run config + launch watch | `mt5/tester.py`, `mt5/compile.py` |
 | `stress_runner.py` | 664 | orchestration + banking for the stress pipeline | `StressManager._run` |
 | `schemas.py` | 102 | pydantic request models for the HTTP API (no FastAPI import) | top |
 | `api.py` | 833 | FastAPI routes, SSE stream (stress), static SPA serving | endpoint table below |
@@ -84,7 +85,10 @@ data/parquet/<SYM>/{m1,m30,...}.parquet
     "expiry_bars": 0, "oco": true
   },
   "exit": {
-    "conditions": [cond...],          // shared by both sides
+    "conditions_long": [cond...],     // indicator exits for long positions
+    "conditions_short": [cond...],    // ... and for short positions
+    "conditions": [cond...],          // legacy shared list; used for a side
+                                      // that has no per-side list of its own
     "opposite_signal": "ignore|reverse",
     "stop_loss":   {"mode": "stop_loss", "type": "fixed", "pips": 40}
                  | {"mode": "stop_loss", "type": "atr", "atr_period": 14, "atr_mult": 2.5}
@@ -173,10 +177,13 @@ Per-strategy artefacts: `data/results/<run_id>/<sid>_equity.parquet` (with `segm
 
 ## Web UI
 
-`web/src/App.tsx` holds the nav (no router): Overview, Data, Generation,
-Stress test, Strategy Banks, Settings →
-`web/src/pages/*.tsx`. `api.ts` is the fetch wrapper, `types.ts` mirrors the pydantic
-models, `components.tsx` the shared widgets. `npm run dev` proxies `/api` to :8000.
+`web/src/App.tsx` holds the nav (no router): Overview, Data, Generate, Runs,
+Validate, Portfolio, Library, Settings →
+`web/src/pages/*.tsx`, or `web/src/pages/<Page>/` where a page has its own panels
+(`Generate`, `Stress`, `Portfolio` keep the container in `index.tsx`). `api.ts` is
+the fetch wrapper, `types.ts` mirrors the pydantic models, `api-types.ts` the
+generated request models and `components.tsx` the shared widgets (including
+`DataTable`). `npm run dev` proxies `/api` to :8000.
 
 ## Benchmarks and the Rust port
 

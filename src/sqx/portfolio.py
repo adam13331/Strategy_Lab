@@ -363,63 +363,15 @@ def _simulate_challenge(returns: pd.Series, stages: dict[str, dict[str, Any]],
 
 
 # ------------------------------------------------------------------- compose
-def compose(bank_id: str, strategy_ids: list[str] | None = None,
-            max_corr: float = 0.5, vol_target: float = 0.12,
-            min_months: int = 6,
-            min_strategies: int = 1, max_strategies: int = 999,
-            profile: str = DEFAULT_PROFILE,
-            profile_overrides: dict[str, Any] | None = None,
-            stages: dict[str, Any] | None = None) -> dict[str, Any]:
-    bank = store.get_bank(bank_id)
-    if not bank:
-        raise ValueError("Strategy bank not found")
-    rows = store.list_bank_strategies(bank_id, limit=1000)
-    if strategy_ids:
-        wanted = set(strategy_ids)
-        rows = [r for r in rows if r["strategy_id"] in wanted]
-    if not rows:
-        raise ValueError("No strategies selected for the portfolio")
-    rows = rows[:MAX_STRATEGIES]
-
-    config = bank.get("config") or {}
-    base = float(((config.get("risk") or {}).get("balance") or DEFAULT_BASE))
-    resolved_stages = _stage_config(stages)
-
-    daily: dict[str, pd.Series] = {}
-    monthly: dict[str, pd.Series] = {}
-    info: dict[str, dict[str, Any]] = {}
-    for row in rows:
-        sid = row["strategy_id"]
-        rets = _daily_returns(bank_id, sid, base)
-        item = {
-            "strategy_id": sid,
-            "symbol": row.get("symbol"),
-            "timeframe": row.get("timeframe"),
-            "trades": (row.get("metrics_oos") or {}).get("trades")
-            or (row.get("metrics_is") or {}).get("trades"),
-            "sharpe": (row.get("metrics_oos") or {}).get("sharpe"),
-            "return_dd": (row.get("metrics_oos") or {}).get("return_dd"),
-            "has_data": rets is not None,
-            "months": 0,
-            "monthly_vol": 0.0,
-            "monthly_win_rate": 0.0,
-            "included": False,
-            "reason": "",
-        }
-        if rets is not None:
-            m = _monthly(rets)
-            if len(m) >= min_months:
-                daily[sid] = rets
-                monthly[sid] = m
-                item["months"] = int(len(m))
-                item["monthly_vol"] = round(float(m.std(ddof=1)) * 100, 2) if len(m) > 1 else 0.0
-                item["monthly_win_rate"] = round(float((m > 0).mean()) * 100, 1)
-            else:
-                item["reason"] = f"only {len(m)} months of history"
-        else:
-            item["reason"] = "no equity data in this bank"
-        info[sid] = item
-
+def _build_portfolios(daily: dict[str, pd.Series],
+                      monthly: dict[str, pd.Series],
+                      info: dict[str, dict[str, Any]], base: float, *,
+                      max_corr: float, vol_target: float, min_months: int,
+                      min_strategies: int, max_strategies: int,
+                      profile: str,
+                      profile_overrides: dict[str, Any] | None,
+                      resolved_stages: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """Select low-correlation strategies and build the three portfolio variants."""
     if not daily:
         raise ValueError(
             "None of the selected strategies has enough monthly history to compose")
@@ -502,8 +454,6 @@ def compose(bank_id: str, strategy_ids: list[str] | None = None,
     best = max(portfolios, key=lambda p: p["score"])
     months_index = mdf.index
     return {
-        "bank_id": bank_id,
-        "bank_name": bank.get("name"),
         "base_balance": base,
         "window": {
             "start": str(months_index.min()),
@@ -527,3 +477,73 @@ def compose(bank_id: str, strategy_ids: list[str] | None = None,
         "profile": get_profile(profile),
         "stages": resolved_stages if profile == "propfirm" else None,
     }
+
+
+def compose(bank_id: str, strategy_ids: list[str] | None = None,
+            max_corr: float = 0.5, vol_target: float = 0.12,
+            min_months: int = 6,
+            min_strategies: int = 1, max_strategies: int = 999,
+            profile: str = DEFAULT_PROFILE,
+            profile_overrides: dict[str, Any] | None = None,
+            stages: dict[str, Any] | None = None) -> dict[str, Any]:
+    bank = store.get_bank(bank_id)
+    if not bank:
+        raise ValueError("Strategy bank not found")
+    rows = store.list_bank_strategies(bank_id, limit=1000)
+    if strategy_ids:
+        wanted = set(strategy_ids)
+        rows = [r for r in rows if r["strategy_id"] in wanted]
+    if not rows:
+        raise ValueError("No strategies selected for the portfolio")
+    rows = rows[:MAX_STRATEGIES]
+
+    config = bank.get("config") or {}
+    base = float(((config.get("risk") or {}).get("balance") or DEFAULT_BASE))
+    resolved_stages = _stage_config(stages)
+
+    daily: dict[str, pd.Series] = {}
+    monthly: dict[str, pd.Series] = {}
+    info: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        sid = row["strategy_id"]
+        rets = _daily_returns(bank_id, sid, base)
+        item = {
+            "strategy_id": sid,
+            "symbol": row.get("symbol"),
+            "timeframe": row.get("timeframe"),
+            "trades": (row.get("metrics_oos") or {}).get("trades")
+            or (row.get("metrics_is") or {}).get("trades"),
+            "sharpe": (row.get("metrics_oos") or {}).get("sharpe"),
+            "return_dd": (row.get("metrics_oos") or {}).get("return_dd"),
+            "has_data": rets is not None,
+            "months": 0,
+            "monthly_vol": 0.0,
+            "monthly_win_rate": 0.0,
+            "included": False,
+            "reason": "",
+        }
+        if rets is not None:
+            m = _monthly(rets)
+            if len(m) >= min_months:
+                daily[sid] = rets
+                monthly[sid] = m
+                item["months"] = int(len(m))
+                item["monthly_vol"] = round(float(m.std(ddof=1)) * 100, 2) if len(m) > 1 else 0.0
+                item["monthly_win_rate"] = round(float((m > 0).mean()) * 100, 1)
+            else:
+                item["reason"] = f"only {len(m)} months of history"
+        else:
+            item["reason"] = "no equity data in this bank"
+        info[sid] = item
+
+    out = _build_portfolios(
+        daily, monthly, info, base,
+        max_corr=max_corr, vol_target=vol_target, min_months=min_months,
+        min_strategies=min_strategies, max_strategies=max_strategies,
+        profile=profile, profile_overrides=profile_overrides,
+        resolved_stages=resolved_stages,
+    )
+    out["bank_id"] = bank_id
+    out["bank_name"] = bank.get("name")
+    out["source"] = "bank"
+    return out

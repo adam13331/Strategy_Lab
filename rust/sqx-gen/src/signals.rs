@@ -314,13 +314,22 @@ pub fn run_backtest(
         ),
         ctx,
     );
-    let exit_tf = build_tf_signal(
-        ex["conditions"].as_array().unwrap_or(&empty),
-        catalogue,
-        ctx,
-        cache,
-    );
-    let exit_long = to_m1(&exit_tf, ctx);
+    // Per-side exits, with ``conditions`` as the shared fallback: the key being
+    // present (even when empty) is what makes a side use its own list.
+    let shared_exits: &Vec<Value> = ex
+        .get("conditions")
+        .and_then(|c| c.as_array())
+        .unwrap_or(&empty);
+    let long_exits = ex
+        .get("conditions_long")
+        .and_then(|c| c.as_array())
+        .unwrap_or(shared_exits);
+    let short_exits = ex
+        .get("conditions_short")
+        .and_then(|c| c.as_array())
+        .unwrap_or(shared_exits);
+    let exit_long = to_m1(&build_tf_signal(long_exits, catalogue, ctx, cache), ctx);
+    let exit_short = to_m1(&build_tf_signal(short_exits, catalogue, ctx, cache), ctx);
 
     let mut raw_orders = spec
         .get("execution")
@@ -408,7 +417,7 @@ pub fn run_backtest(
         entry_long: &long_sig,
         entry_short: &short_sig,
         exit_long: &exit_long,
-        exit_short: &exit_long,
+        exit_short: &exit_short,
         entry_ok: &ctx.entry_ok,
         force_close: &ctx.force_close,
         split_idx: ctx.split_idx as usize,

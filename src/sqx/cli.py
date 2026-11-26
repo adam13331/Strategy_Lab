@@ -123,7 +123,8 @@ def serve(host: str = "127.0.0.1", port: int = 8000, reload: bool = False) -> No
 def whatif(strategy_id: str, bank_id: Optional[str] = None,
            oos_pct: int = 40, max_per_day: int = 1) -> None:
     """Run the What-If variants on one stored strategy."""
-    from .engine import IndicatorCache, load_context, run_backtest
+    from .engine import (IndicatorCache, execution_timeframe, load_context,
+                         run_backtest)
     from .strategy import Session
     from .store import store
     from .whatif import summarize, variants
@@ -135,7 +136,8 @@ def whatif(strategy_id: str, bank_id: Optional[str] = None,
     symbol = rec.get("symbol") or spec["symbol"]
     timeframe = rec.get("timeframe") or spec["timeframe"]
     ctx = load_context(symbol, timeframe, oos_pct, Session().model_dump(),
-                       execution_timeframe=timeframe)
+                       execution_timeframe=execution_timeframe(
+                           timeframe, (spec.get("meta") or {}).get("precision")))
     res = run_backtest(spec, ctx, IndicatorCache())
     balance = float((spec.get("risk") or {}).get("balance", 10_000.0) or 10_000.0)
     report = variants(res, balance, max_trades_per_day=max(1, max_per_day))
@@ -147,7 +149,7 @@ def walkforward(strategy_id: str, bank_id: Optional[str] = None,
                 is_days: int = 252, oos_days: int = 63,
                 candidates: int = 8, oos_pct: int = 40) -> None:
     """Rolling walk-forward over the in-sample region of a stored strategy."""
-    from .engine import load_context
+    from .engine import execution_timeframe, load_context
     from .store import store
     from .strategy import Session
     from .wfo import WalkForwardConfig, summarize, walk_forward
@@ -159,7 +161,8 @@ def walkforward(strategy_id: str, bank_id: Optional[str] = None,
     symbol = rec.get("symbol") or spec["symbol"]
     timeframe = rec.get("timeframe") or spec["timeframe"]
     ctx = load_context(symbol, timeframe, oos_pct, Session().model_dump(),
-                       execution_timeframe=timeframe)
+                       execution_timeframe=execution_timeframe(
+                           timeframe, (spec.get("meta") or {}).get("precision")))
     cfg = WalkForwardConfig(is_days=is_days, oos_days=oos_days,
                             candidates=max(1, candidates))
     report = walk_forward(spec, ctx, cfg)

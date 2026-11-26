@@ -24,10 +24,35 @@ class ResampleRequest(BaseModel):
     timeframes: list[str]
 
 
+class InstrumentUpdate(BaseModel):
+    """Editable contract economics for one imported symbol."""
+
+    contract_size: float | None = None
+    pip_size: float | None = None
+    tick_size: float | None = None
+    digits: int | None = None
+    min_lot: float | None = None
+    lot_step: float | None = None
+    commission_per_lot: float | None = None
+    spread_pips: float | None = None
+    slippage_pips: float | None = None
+    quote_currency: str | None = None
+    account_currency: str | None = None
+    conversion: str | None = None
+    conversion_rate: float | None = None
+
+
 class RunRequest(BaseModel):
     config: GenerateConfig
     name: str | None = None
     clear_banks: bool = False
+
+
+class GenerationTemplateRequest(BaseModel):
+    """A saved generation config: the whole setup under one name."""
+
+    name: str
+    config: GenerateConfig
 
 
 class StressRequest(BaseModel):
@@ -91,6 +116,49 @@ class Mt5CompareRequest(BaseModel):
 
 class PortfolioRequest(BaseModel):
     bank_id: str = ""
+    strategy_ids: list[str] = []
+    max_corr: float = 0.5
+    vol_target: float = 0.12
+    min_months: int = 6
+    min_strategies: int = 1
+    max_strategies: int = 999
+    profile: str = "personal"
+    profile_overrides: dict[str, float] = {}
+    stages: dict[str, dict[str, Any]] = {}
+
+
+class ValidateSpecRequest(BaseModel):
+    spec: dict[str, Any]
+    symbol: str = ""
+    timeframe: str = ""
+    oos_pct: int = 40
+
+
+class ManualStrategyRequest(BaseModel):
+    spec: dict[str, Any]
+    bank_id: str = ""
+    symbol: str = ""
+    timeframe: str = ""
+
+
+class OptimizeBody(BaseModel):
+    bank_id: str = ""
+    metric: str = "sharpe"
+    max_variants: int = 24
+    max_params: int = 4
+    seed: int = 2026
+
+
+class ProfileBody(BaseModel):
+    bank_id: str = ""
+    rounds: int = 40
+    pct: float = 15.0
+    min_profitable_pct: float = 60.0
+    min_uniformity: float = 0.3
+    seed: int = 2026
+
+
+class Mt5PortfolioRequest(BaseModel):
     strategy_ids: list[str] = []
     max_corr: float = 0.5
     vol_target: float = 0.12

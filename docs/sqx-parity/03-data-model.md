@@ -82,7 +82,7 @@ databank column (`docs/sqx-parity/01-settings-schema.md` lists the columns).
 
 | SQX | Here | Gap |
 | --- | --- | --- |
-| `INSTRUMENTS.POINTVALUE/TICKSIZE/DEFAULTSPREAD` | none — `engine.run_backtest` passes `contract = 100000` and `pip_size()` guesses from the `JPY` suffix | **real gap**: money maths cannot match non-FX instruments (NQ, gold) until an instrument table exists |
+| `INSTRUMENTS.POINTVALUE/TICKSIZE/DEFAULTSPREAD` | `instruments` table (`src/sqx/instruments.py`): contract size, pip/tick size, digits, quote currency, conversion mode, cost defaults. Inferred on import, editable in Data | **implemented**; `engine.run_backtest` no longer assumes 100 000 units and FX suffix pips. Swap and per-side commission defaults are stored but swap is not modelled (v1 has no swap) |
 | `DATA` (one row per series) | `symbols` + `bar_cache` (DuckDB) + `data/parquet/<SYM>/<tf>.parquet` | our resampling is on demand; harmless, but date ranges must be compared per timeframe |
 | `SESSIONS`/`ELEMENTS` | `spec["session"]` (hours/weekdays in the config) | SQX sessions are named, per-broker and weekday-aware |
 | databank rows | `strategies` + `bank_strategies` tables | ours is one flat table per run/bank, no per-column views |
@@ -90,9 +90,10 @@ databank column (`docs/sqx-parity/01-settings-schema.md` lists the columns).
 
 ### Recommendation for Stage 4
 
-Add an `instruments` table (symbol, point value, tick size, tick step, default
-spread, commission, swap, quote currency) loaded from `INSTRUMENTS`-equivalent
-values, and make `engine.run_backtest` take contract economics from it instead
-of the `100000` literal. Until then, parity fixtures are only meaningful for
-the symbols whose economics happen to match the hard-coded assumption (FX
-non-JPY).
+Implemented: an `instruments` table (symbol, contract size, pip/tick size,
+digits, min lot/step, quote currency, conversion mode/rate, cost defaults) is
+inferred on import and editable from the Data page. `engine.run_backtest` and
+the EA export take contract economics from it instead of the `100000` literal;
+`quote`, `inverse_price` (JPY quote on a USD account) and `static` conversions
+are supported. Parity fixtures are now meaningful for non-FX symbols (gold,
+indices) as well. Swap remains unmodelled, as in v1.

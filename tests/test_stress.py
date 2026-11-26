@@ -256,7 +256,7 @@ def test_pipeline_stops_after_first_failed_stage():
         "tests_run": 15, "checks": [], "checks_passed": 0, "checks_total": 0,
         "metrics": {}, "extra": {},
     }
-    with patch("sqx.stress.run_parameter_stage", return_value=failed):
+    with patch("sqx.stress.pipeline.run_parameter_stage", return_value=failed):
         res = run_pipeline(spec, ctx, cfg, alternates=[])
     assert res["survival"] is False
     assert res["stages"]["parameter_sensitivity"]["status"] == "failed"
@@ -336,10 +336,10 @@ def test_share_unreachable_decides_the_verdict_early():
 
 
 def test_early_abort_can_be_switched_off(monkeypatch):
-    import sqx.stress as stress_mod
+    import sqx.stress.tools as stress_tools
 
-    monkeypatch.setattr(stress_mod, "OPTIMIZE_SCENARIOS", False)
-    assert not stress_mod.share_unreachable([{"net_return": -1.0}] * 5, 10, 80.0)
+    monkeypatch.setattr(stress_tools, "OPTIMIZE_SCENARIOS", False)
+    assert not stress_tools.share_unreachable([{"net_return": -1.0}] * 5, 10, 80.0)
 
 
 def test_run_batch_stops_after_an_abort():

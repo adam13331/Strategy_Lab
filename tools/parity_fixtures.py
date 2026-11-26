@@ -30,9 +30,10 @@ def _features(spec: dict[str, Any]) -> set[str]:
             if cond.get("indicator"):
                 feats.add(f"ind:{cond['indicator']}")
     ex = spec.get("exit") or {}
-    for cond in ex.get("conditions") or []:
-        if cond.get("indicator"):
-            feats.add(f"ind:{cond['indicator']}")
+    for key in ("conditions", "conditions_long", "conditions_short"):
+        for cond in ex.get(key) or []:
+            if cond.get("indicator"):
+                feats.add(f"ind:{cond['indicator']}")
     for key in ("stop_loss", "take_profit", "trailing"):
         pol = ex.get(key) or {}
         mode = pol.get("mode")

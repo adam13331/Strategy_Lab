@@ -1,6 +1,7 @@
 {
-  "max_ram_mb": 5873,
-  "performance": "high_throughput",
+  "max_ram_mb": 3000,
+  "performance": "low_memory",
   "workers": 0,
-  "clear_cache_after_run": true
+  "clear_cache_after_run": true,
+  "terminal_path": ""
 }

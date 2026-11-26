@@ -37,6 +37,14 @@ engine behaviour as the reference.  v2 may change the units of `max_bars` /
   9. mark-to-market / daily equity
 - The EA must run with `Period=M1` and read signals from `InpTimeframe`, walking
   M1 OHLC.  It must never be run on the signal timeframe.
+- The Python engine selects the same grid from the spec's fill quality
+  (`meta.precision`, the UI's *Fills* setting) via
+  `engine.execution_timeframe`: `m1_ohlc` (the default, and the only quality the
+  UI offers) simulates on M1 bars; `base` simulates on the signal bars and can
+  only fill at a signal-bar close, so it is an approximation that must not be
+  used for MT5 parity comparisons.  Generation, validation, manual specs,
+  retest, revalidation, optimisation and walk-forward all resolve the grid this
+  way.
 
 ## 4. Units
 
@@ -69,11 +77,21 @@ engine behaviour as the reference.  v2 may change the units of `max_bars` /
 
 ## 9. Instrument metadata
 
-- `digits`, `point`, `pip_size`, `contract_size`, `tick_value`,
-  `commission_per_lot`, `spread_pips`, `slippage_pips`, `leverage`, `balance`
-  live in the spec/risk block, not in code.  The EA receives them via inputs
-  (`InpPipSize`, `InpContractSize`, `InpSpreadPips`, `InpSlippagePips`,
-  `InpCommissionPerLot`).  Pip size is never inferred from `_Point * 10`.
+- Each symbol has an instrument record (`src/sqx/instruments.py`) with
+  `contract_size`, `pip_size`, `tick_size`, `digits`, `min_lot`, `lot_step`,
+  `quote_currency`, `account_currency`, `conversion` and `conversion_rate`.
+  It is inferred on import and editable from the Data page; the engine reads
+  it instead of assuming 100 000 units and a JPY suffix heuristic.
+- `contract_size` is quote-currency P/L per 1.0 price move per lot.  Quote P/L
+  becomes account P/L according to `conversion`:
+  - `quote` - same currency, no conversion (EURUSD on USD, XAUUSD, indices).
+  - `inverse_price` - divide by the trade price (USDJPY on a USD account).
+  - `static` - multiply by `conversion_rate` (an edited cross rate).
+- `commission_per_lot`, `spread_pips`, `slippage_pips` and `leverage` remain
+  spec/risk values; the instrument cost fields are broker defaults shown in
+  the Data page.  The EA receives `InpPipSize`, `InpContractSize`, `InpDigits`,
+  `InpSpreadPips`, `InpSlippagePips`, `InpCommissionPerLot`.  Pip size is never
+  inferred from `_Point * 10`.
 
 ## 10. Validation mode
 

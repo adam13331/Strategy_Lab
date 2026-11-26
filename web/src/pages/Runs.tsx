@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { api, fmt, pct } from "../api";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { api, dur, fmt, pct } from "../api";
 import {
   Badge, Empty, ErrorBox, Icon, LineChart, Loading, PageHeader, Section, SplitRail,
 } from "../components";
@@ -85,6 +85,14 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [packBusy, setPackBusy] = useState(false);
+  const [sort, setSort] = useState("score");
+  const [segment, setSegment] = useState("oos");
+  // Metric range filter: one metric, read from the IS/OOS segment chosen above.
+  // An empty bound is "no limit" on that side.
+  const [filterMetric, setFilterMetric] = useState("return_dd");
+  const [minValue, setMinValue] = useState("");
+  const [maxValue, setMaxValue] = useState("");
   const limit = 50;
 
   const selected = runs.find((r) => r.run_id === runId);
@@ -114,16 +122,36 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
     setOffset(0);
   }, [runId]);
 
-  useEffect(() => {
-    if (!runId) { setRows([]); setTotal(0); return; }
+  /* ``silent`` polls the list without touching the spinner or the error box,
+     so a live run can refresh it in the background. */
+  const loadRows = useCallback((silent = false) => {
+    if (!runId) { setRows([]); setTotal(0); return () => {}; }
     let alive = true;
-    setLoading(true); setError(null);
-    api.get<any>(`/api/strategies?run_id=${runId}&limit=${limit}&offset=${offset}`)
+    if (!silent) { setLoading(true); setError(null); }
+    const q = new URLSearchParams({
+      run_id: runId, limit: String(limit), offset: String(offset), sort, segment,
+    });
+    if (minValue !== "" || maxValue !== "") {
+      q.set("metric", filterMetric);
+      if (minValue !== "") q.set("min_value", minValue);
+      if (maxValue !== "") q.set("max_value", maxValue);
+    }
+    api.get<any>(`/api/strategies?${q.toString()}`)
       .then((r) => { if (alive) { setRows(r.items); setTotal(r.total); } })
-      .catch((e) => { if (alive) setError(String(e)); })
-      .finally(() => { if (alive) setLoading(false); });
+      .catch((e) => { if (alive && !silent) setError(String(e)); })
+      .finally(() => { if (alive && !silent) setLoading(false); });
     return () => { alive = false; };
-  }, [runId, offset]);
+  }, [runId, offset, sort, segment, filterMetric, minValue, maxValue]);
+
+  useEffect(() => loadRows(), [loadRows, status]);
+
+  // A new accepted strategy shows up on its own: the list is re-read while the
+  // run is producing, so the page never has to be left and re-entered.
+  useEffect(() => {
+    if (!runId || !["queued", "running", "stopping"].includes(status)) return;
+    const timer = setInterval(() => { loadRows(true); }, 2500);
+    return () => clearInterval(timer);
+  }, [runId, status, loadRows]);
 
   useEffect(() => {
     if (!selectedId) { setDetail(null); setEquity([]); setTrades([]); return; }
@@ -156,6 +184,18 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
     catch (e) { setError(String(e)); }
   }
 
+  // A stopped or interrupted run keeps its accepted strategies and its
+  // attempt history, so resuming continues from there instead of starting over.
+  async function resume() {
+    if (!runId) return;
+    setError(null);
+    try {
+      await api.post(`/api/runs/${runId}/resume`);
+      setRun(await api.get<RunInfo>(`/api/runs/${runId}`));
+      await refreshRuns();
+    } catch (e) { setError(String(e)); }
+  }
+
   async function exportEa(id: string) {
     setError(null);
     try {
@@ -163,6 +203,15 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
       if (!r.ok) throw new Error(await r.text());
       download(await r.blob(), `${id}.mq5`);
     } catch (e) { setError(String(e)); }
+  }
+  async function exportIndicators() {
+    setError(null); setPackBusy(true);
+    try {
+      const r = await fetch("/api/indicators/export");
+      if (!r.ok) throw new Error(await r.text());
+      download(await r.blob(), "SQX_indicators.zip");
+    } catch (e) { setError(String(e)); }
+    finally { setPackBusy(false); }
   }
   async function exportJson(id: string) {
     setError(null);
@@ -180,6 +229,8 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
   const funnel = run?.funnel ?? run?.stats?.funnel ?? {};
   const progress = target ? Math.min(100, (accepted / target) * 100) : 0;
   const live = ["queued", "running", "stopping"].includes(status);
+  const canResume = !live && ["stopped", "interrupted", "failed"].includes(status)
+    && (!target || accepted < target);
   const cfg = run?.config ?? selected?.config;
   const oosShare = cfg?.oos_pct ?? 40;
 
@@ -200,6 +251,10 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
       <PageHeader title="Runs" description="One page per run: live progress, the funnel, and the strategies it kept."
         actions={
           <>
+            <button className="btn small" onClick={exportIndicators} disabled={packBusy}
+              title="Download the SQX .mq5 indicator sources the exported EAs attach with iCustom">
+              <Icon name="download" size={14} />{packBusy ? "Preparing…" : "Indicator pack"}
+            </button>
             <select value={runId ?? ""} onChange={(e) => setRunId(e.target.value)}>
               {runs.map((r) => (
                 <option key={r.run_id} value={r.run_id}>
@@ -208,6 +263,10 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
               ))}
             </select>
             {live && <button className="btn danger" onClick={stop}>Stop run</button>}
+            {canResume && (
+              <button className="btn primary" onClick={resume}
+                title="Continue this run from where it stopped">Resume run</button>
+            )}
           </>
         } />
       <ErrorBox error={error} />
@@ -224,7 +283,7 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
               <div className="run-sub">
                 <span>{fmt(attempts, 0)} tested</span>
                 <span>{fmt(run.throughput ?? 0, 2)}/s</span>
-                <span>{fmt(run.elapsed ?? 0, 0)} s</span>
+                <span>{dur(run.elapsed)}</span>
                 <span>{cfg?.timeframe} · {cfg?.symbols?.join(", ")}</span>
               </div>
               <SplitRail is={100 - oosShare} oos={oosShare} />
@@ -253,6 +312,37 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
       <Section title="Accepted strategies" subtitle={`${total} kept from run ${runId ?? "—"}`}
         right={
           <div className="toolbar-right">
+            <select value={sort} title="Sort by"
+              onChange={(e) => { setSort(e.target.value); setOffset(0); }}>
+              <option value="score">Score</option>
+              <option value="sharpe">Sharpe</option>
+              <option value="return_dd">Return / DD</option>
+              <option value="net_return">Net return</option>
+              <option value="profit_factor">Profit factor</option>
+              <option value="win_rate">Win rate</option>
+              <option value="max_dd">Max drawdown</option>
+              <option value="trades">Trades</option>
+            </select>
+            <select value={segment} title="Segment the sort and the filter read"
+              onChange={(e) => { setSegment(e.target.value); setOffset(0); }}>
+              <option value="oos">OOS</option>
+              <option value="is">IS</option>
+            </select>
+            <select value={filterMetric} title="Metric to filter on"
+              onChange={(e) => { setFilterMetric(e.target.value); setOffset(0); }}>
+              <option value="return_dd">Return / DD</option>
+              <option value="sharpe">Sharpe</option>
+              <option value="profit_factor">Profit factor</option>
+              <option value="net_return">Net return</option>
+              <option value="max_dd">Max drawdown</option>
+              <option value="win_rate">Win rate</option>
+            </select>
+            <input className="search" style={{ maxWidth: 90 }} type="number" step="any"
+              value={minValue} placeholder="min" title="Minimum (empty = no lower limit)"
+              onChange={(e) => { setMinValue(e.target.value); setOffset(0); }} />
+            <input className="search" style={{ maxWidth: 90 }} type="number" step="any"
+              value={maxValue} placeholder="max" title="Maximum (empty = no upper limit)"
+              onChange={(e) => { setMaxValue(e.target.value); setOffset(0); }} />
             <input className="search" placeholder="Filter by id, symbol or side" value={query}
               onChange={(e) => setQuery(e.target.value)} />
             <button className="btn tiny" disabled={offset === 0}
@@ -336,10 +426,20 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
                   <div><span className="rule-side short">Short</span>
                     <ul>{detail.rules.short.map((r) => <li key={r}>{r}</li>)}</ul></div>
                 )}
-                <div><span className="rule-side exit">Exit</span>
+                {detail.rules.exits.length > 0 && (
+                  <div><span className="rule-side exit">Exit</span>
+                    <ul>{detail.rules.exits.map((r) => <li key={r}>{r}</li>)}</ul></div>
+                )}
+                <div><span className="rule-side long">Long exit</span>
                   <ul>
-                    {detail.rules.exits.map((r) => <li key={r}>{r}</li>)}
-                    {detail.rules.exits.length === 0 && <li className="muted">No indicator exit</li>}
+                    {detail.rules.exits_long.map((r) => <li key={r}>{r}</li>)}
+                    {detail.rules.exits_long.length === 0 && <li className="muted">No indicator exit</li>}
+                  </ul>
+                </div>
+                <div><span className="rule-side short">Short exit</span>
+                  <ul>
+                    {detail.rules.exits_short.map((r) => <li key={r}>{r}</li>)}
+                    {detail.rules.exits_short.length === 0 && <li className="muted">No indicator exit</li>}
                   </ul>
                 </div>
               </div>

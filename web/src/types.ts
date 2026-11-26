@@ -92,9 +92,20 @@ export type CsvFile = {
   imported_at: string | null;
 };
 
+export type InstrumentInfo = {
+  symbol: string;
+  contract_size: number; pip_size: number; tick_size: number; digits: number;
+  min_lot: number; lot_step: number;
+  commission_per_lot: number; spread_pips: number; slippage_pips: number;
+  quote_currency: string; account_currency: string;
+  conversion: "quote" | "inverse_price" | "static";
+  conversion_rate: number; tick_value: number; source: string;
+};
+
 export type SymbolInfo = {
   symbol: string; source_file: string; rows: number; start_ts: string; end_ts: string;
   tz_assumed: string; imported_at: string;
+  instrument?: InstrumentInfo;
   quality: {
     rows: number; start: string; end: string; duplicate_rows: number; invalid_rows: number;
     gaps_over_1min: number; gaps_over_1day: number; inferred_tz: string;
@@ -128,6 +139,7 @@ export type StrategyDetail = StrategyRow & {
   spec: any;
   rules: {
     long: string[]; short: string[]; exits: string[];
+    exits_long: string[]; exits_short: string[];
     stop_loss: string; take_profit: string; trailing: string;
     orders: string; opposite_signal: string; max_bars: number;
   };
@@ -213,4 +225,10 @@ export type BankStrategy = {
   metrics_all: Record<string, { median: number; p05: number }>;
   score: number;
   created_at: string;
+};
+
+export type GenerationTemplate = {
+  name: string;
+  saved_at?: string;
+  config: Config;
 };

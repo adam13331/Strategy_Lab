@@ -35,7 +35,8 @@ for _ in range(N):
     entry = spec["entry"]
     if cfg.direction == "both" and entry["long"] == entry["short"]:
         mirror += 1
-    ncond[len(entry["long"]), len(entry["short"]), len(spec["exit"]["conditions"])] += 1
+    ncond[len(entry["long"]), len(entry["short"]),
+          len(strat.exit_conditions(spec["exit"], "long"))] += 1
     for side in ("long", "short"):
         for c in entry[side]:
             ops[c["operator"]] += 1

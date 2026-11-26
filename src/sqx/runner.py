@@ -7,13 +7,13 @@ import time
 import traceback
 import uuid
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
-from .engine import Context, IndicatorCache, load_context, run_backtest
+from .engine import (Context, IndicatorCache, execution_timeframe, load_context,
+                     run_backtest)
 
 try:
     import sqx_core as _sqx_core
@@ -21,9 +21,10 @@ try:
 except Exception:  # noqa: BLE001
     _sqx_core = None
     _HAS_RUST_CORR = False
-from .settings import result_dir, tf_path
+from .settings import m1_path, result_dir, tf_path
 from .store import store
-from .strategy import GenerateConfig, sample_strategy, spec_hash
+from .strategy import (GenerateConfig, all_exit_conditions, sample_strategy,
+                       spec_hash)
 from .validation import evaluate as validate_result, quick_checks
 
 LIVE_STATUSES = ("queued", "running", "stopping")
@@ -51,7 +52,7 @@ def _rule_count(spec: dict[str, Any] | None) -> int:
         return 0
     entry = spec.get("entry") or {}
     count = len(entry.get("long") or []) + len(entry.get("short") or [])
-    count += len((spec.get("exit") or {}).get("conditions") or [])
+    count += len(all_exit_conditions(spec.get("exit") or {}))
     return count
 
 
@@ -97,14 +98,17 @@ def _warn_slow_indicators(cfg: GenerateConfig, contexts: dict[str, Any],
 
 
 class RunState:
-    def __init__(self, run_id: str, config: GenerateConfig) -> None:
+    def __init__(self, run_id: str, config: GenerateConfig, attempts: int = 0,
+                 accepted: int = 0, funnel: dict[str, Any] | None = None,
+                 elapsed: float = 0.0) -> None:
         self.run_id = run_id
         self.config = config
         self.status = "queued"
-        self.attempts = 0
-        self.accepted = 0
+        self.attempts = attempts
+        self.accepted = accepted
         self.target = config.target_accepted
-        self.started_at = time.time()
+        # A resumed run continues the clock instead of restarting it.
+        self.started_at = time.time() - max(0.0, float(elapsed or 0.0))
         self.finished_at: float | None = None
         self.error: str | None = None
         self.stop = threading.Event()
@@ -114,6 +118,9 @@ class RunState:
             "is_fail": 0, "oos_fail": 0, "ratio_fail": 0,
             "quick_fail": 0, "accepted": 0,
         }
+        for key, value in (funnel or {}).items():
+            if key in self.funnel:
+                self.funnel[key] = int(value or 0)
         self.recent: list[dict[str, Any]] = []
         self.current: dict[str, Any] | None = None
         self._last_persist = 0.0
@@ -173,17 +180,16 @@ class RunManager:
             raise ValueError(self._busy_message(live))
         if not config.symbols:
             raise ValueError("Select at least one symbol")
+        exec_tf = execution_timeframe(config.timeframe, config.precision)
         for sym in config.symbols:
             s = store.symbol(sym)
             if not s:
                 raise ValueError(f"Symbol not imported: {sym}")
-            p = tf_path(sym, config.timeframe) if config.timeframe != "M1" else (
-                Path(s["quality"].get("path", "")))
-            from .settings import m1_path
-            p = m1_path(sym) if config.timeframe == "M1" else tf_path(sym, config.timeframe)
-            if not p.exists():
-                raise ValueError(
-                    f"{sym} {config.timeframe} bars not built. Run resample first.")
+            for tf in {config.timeframe.upper(), exec_tf}:
+                p = m1_path(sym) if tf == "M1" else tf_path(sym, tf)
+                if not p.exists():
+                    raise ValueError(
+                        f"{sym} {tf} bars not built. Run resample first.")
         if not any(v.enabled for v in config.indicators.values()):
             raise ValueError("Enable at least one indicator")
         if clear_banks:
@@ -211,6 +217,53 @@ class RunManager:
             st.status = "stopping"
         return True
 
+    RESUMABLE = ("stopped", "failed", "interrupted")
+
+    def resume(self, run_id: str) -> dict[str, Any]:
+        """Continue a stopped or interrupted run from where it left off.
+
+        The accepted strategies and the attempt history are already in the
+        database, so the run keeps its id, its counts and its funnel; the loop
+        reloads the seen spec hashes and picks up the same seed stream after
+        them, so a resumed run never re-evaluates (or re-banks) old candidates.
+        """
+        live = self.live_run()
+        if live is not None:
+            raise ValueError(self._busy_message(live))
+        rec = store.get_run(run_id)
+        if not rec:
+            raise ValueError("Run not found")
+        status = rec.get("status")
+        if status not in self.RESUMABLE:
+            raise ValueError(
+                f"Only a stopped, failed or interrupted run can be resumed "
+                f"(this one is {status}).")
+        try:
+            config = GenerateConfig.model_validate(rec.get("config") or {})
+        except Exception as exc:  # noqa: BLE001
+            raise ValueError(f"Stored config cannot be replayed: {exc}") from exc
+        accepted = store.count_strategies(run_id)
+        if accepted >= config.target_accepted:
+            raise ValueError("This run already reached its target")
+        stats = rec.get("stats") or {}
+        with self.lock:
+            live = self._live_locked()
+            if live is not None:
+                raise ValueError(self._busy_message(live))
+            st = RunState(run_id, config,
+                          attempts=int(stats.get("attempts") or 0),
+                          accepted=accepted,
+                          funnel=stats.get("funnel") or {},
+                          elapsed=float(stats.get("elapsed") or 0))
+            self.active[run_id] = st
+            store.update_run(run_id, status="queued", finished_at=None,
+                             error=None, stats_json=json.dumps(st.stats()))
+        t = threading.Thread(target=self._run, args=(st,), daemon=True,
+                             name=f"run-{run_id}")
+        t.start()
+        return {"run_id": run_id, "name": rec.get("name"),
+                "resumed": True, "accepted": accepted}
+
     # ------------------------------------------------------------------ worker
     def _run(self, st: RunState) -> None:
         cfg = st.config
@@ -218,17 +271,37 @@ class RunManager:
         with st.lock:
             st.status = "running"
         try:
+            # The UI's fill quality ("Fills: 1 minute OHLC") selects the grid
+            # every fill, stop, target and trailing step is simulated on.
+            exec_tf = execution_timeframe(cfg.timeframe, cfg.precision)
+            _LOG.info("generation %s fills on %s (signals on %s)",
+                      st.run_id, exec_tf, cfg.timeframe)
             contexts: dict[str, Context] = {}
             for sym in cfg.symbols:
                 contexts[sym] = load_context(
                     sym, cfg.timeframe, cfg.oos_pct, cfg.session.model_dump(),
-                    execution_timeframe=cfg.timeframe,
+                    execution_timeframe=exec_tf,
                     purge_days=cfg.split.purge_days)
             _warn_slow_indicators(cfg, contexts)
             rng = __import__("random").Random(cfg.seed)
+            # Resume: the run keeps its id, so the strategies it already kept
+            # and the hashes it already tested come back from the database. The
+            # seed stream is re-walked, but every seen candidate is skipped
+            # before a backtest is spent on it.
+            accepted_ids: list[str] = [
+                r["strategy_id"]
+                for r in store.list_strategies(st.run_id, limit=1_000_000)]
+            # Candidates already tested before this resume are dropped before
+            # they reach the pool: no backtest, no attempt row, no counter.
+            history_hashes: set[str] = set(store.attempt_hashes(st.run_id)) | set(
+                store.strategy_hashes(st.run_id))
             seen_hashes: set[str] = set()
-            accepted: list[dict[str, Any]] = []
-            attempt = 0
+            attempt = st.attempts
+            new_accepted = 0
+            empty_batches = 0
+            with st.lock:
+                st.accepted = len(accepted_ids)
+                st.funnel["accepted"] = len(accepted_ids)
             pending_attempts: list[tuple] = []
             import queue
             import threading
@@ -263,16 +336,29 @@ class RunManager:
                 return run_backtest(spec, contexts[sym], IndicatorCache())
 
             with ThreadPoolExecutor(max_workers=workers) as pool:
-                while len(accepted) < cfg.target_accepted and not st.stop.is_set():
+                while len(accepted_ids) < cfg.target_accepted and not st.stop.is_set():
                     batch: list[tuple[str, dict[str, Any], str, bool]] = []
                     for _ in range(batch_size):
                         sym = rng.choice(cfg.symbols)
                         spec = sample_strategy(rng, cfg, sym)
                         h = spec_hash(spec)
+                        if h in history_hashes:
+                            continue
                         dup = h in seen_hashes
                         if not dup:
                             seen_hashes.add(h)
                         batch.append((sym, spec, h, dup))
+                    if not batch:
+                        # Every sample repeated a candidate from the history;
+                        # give up instead of spinning on the same seed stream.
+                        empty_batches += 1
+                        if empty_batches >= 200:
+                            _LOG.warning(
+                                "generation %s: no unseen candidates left, stopping",
+                                st.run_id)
+                            break
+                        continue
+                    empty_batches = 0
                     futures = {pool.submit(evaluate, (sym, spec)): i
                                for i, (sym, spec, h, dup) in enumerate(batch) if not dup}
 
@@ -293,7 +379,7 @@ class RunManager:
                                 yield (*entry, None)
 
                     for sym, spec, h, dup, res in _completed():
-                        if len(accepted) >= cfg.target_accepted:
+                        if len(accepted_ids) >= cfg.target_accepted:
                             break
                         attempt += 1
                         is_m: dict[str, Any] = {}
@@ -348,26 +434,20 @@ class RunManager:
                                         # Correlation de-duplication is intentionally
                                         # NOT applied during generation; it is
                                         # handled by the portfolio composer.
-                                        sid = f"{sym}_{cfg.timeframe}_{st.run_id}_{len(accepted)+1:04d}"
-                                        rets = self._returns(
-                                            result["daily_eq"], result["split_day"],
-                                            cfg.risk.balance)
-                                        accepted.append({
-                                            "id": sid,
-                                            "day_ts": result["day_ts"][:result["split_day"]],
-                                            "rets": rets,
-                                            "symbol": sym,
-                                        })
+                                        sid = f"{sym}_{cfg.timeframe}_{st.run_id}_{len(accepted_ids)+1:04d}"
+                                        accepted_ids.append(sid)
+                                        new_accepted += 1
                                         persist_q.put((st, sid, spec, h, result,
                                                        corr_max, nearest))
                                         status = "accepted"
                                         with st.lock:
-                                            st.accepted = len(accepted)
-                                            st.funnel["accepted"] = len(accepted)
+                                            st.accepted = len(accepted_ids)
+                                            st.funnel["accepted"] = len(accepted_ids)
                                             st.recent.append({
                                                 "strategy_id": sid,
                                                 "symbol": sym,
                                                 "timeframe": cfg.timeframe,
+                                                "fills": exec_tf,
                                                 "is_sharpe": is_m.get("sharpe"),
                                                 "oos_sharpe": oos_m.get("sharpe"),
                                                 "return_dd": oos_m.get("return_dd"),
@@ -404,16 +484,19 @@ class RunManager:
                 store.insert_attempts(pending_attempts)
             # Bank the accepted strategies as an "initial generation" databank.
             try:
-                if accepted:
+                if new_accepted:
                     import shutil
                     from .settings import bank_dir, result_dir
+                    # A resumed run rebuilds its bank so there is still exactly
+                    # one databank covering everything the run accepted.
+                    store.delete_banks(group="initial_generation",
+                                       source_run_id=st.run_id)
                     bank_id = "bank_" + uuid.uuid4().hex[:8]
                     store.create_bank(bank_id, f"Initial generation of {st.run_id}",
                                      st.run_id, None, cfg.model_dump(),
                                      group="initial_generation")
                     bank_dir(bank_id)
-                    for a in accepted:
-                        sid = a["id"]
+                    for sid in accepted_ids:
                         rec = store.get_strategy(sid)
                         if not rec:
                             continue
@@ -447,7 +530,8 @@ class RunManager:
             except Exception:  # noqa: BLE001
                 import traceback
                 traceback.print_exc()
-            final = "completed" if len(accepted) >= cfg.target_accepted else "stopped"
+            final = ("completed" if len(accepted_ids) >= cfg.target_accepted
+                     else "stopped")
             with st.lock:
                 st.status = final
                 st.finished_at = time.time()

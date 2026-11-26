@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { api, fmt } from "../api";
-import { Badge, ErrorBox, Field, Section, Loading } from "../components";
-import type { CsvFile, SymbolInfo } from "../types";
+import { Badge, ErrorBox, Field, Num, Section, Loading } from "../components";
+import type { CsvFile, InstrumentInfo, SymbolInfo } from "../types";
 
 const TFS = ["M5", "M15", "M30", "H1", "H4", "D1"];
 
@@ -25,7 +25,15 @@ export function DataPage({ symbols, refresh }: {
   const [folder, setFolder] = useState("");
   const [scanning, setScanning] = useState(false);
   const [importing, setImporting] = useState<string | null>(null);
+  const [instrument, setInstrument] = useState<InstrumentInfo | null>(null);
+  const [savingInstrument, setSavingInstrument] = useState(false);
   const info = symbols.find((s) => s.symbol === selected) || symbols[0];
+
+  useEffect(() => {
+    setInstrument(info?.instrument ?? null);
+    // reset only when the selected symbol changes, not on every refresh
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [info?.symbol]);
 
   const loadFiles = useCallback(async () => {
     setScanning(true);
@@ -91,6 +99,32 @@ export function DataPage({ symbols, refresh }: {
       await refresh();
     } catch (e) { setError(String(e)); }
     setBusy(false);
+  }
+
+  async function saveInstrument() {
+    if (!info || !instrument) return;
+    setSavingInstrument(true); setError(null); setMessage(null);
+    try {
+      const r = await api.put<InstrumentInfo>(`/api/instruments/${info.symbol}`, {
+        contract_size: instrument.contract_size,
+        pip_size: instrument.pip_size,
+        tick_size: instrument.tick_size,
+        digits: instrument.digits,
+        min_lot: instrument.min_lot,
+        lot_step: instrument.lot_step,
+        commission_per_lot: instrument.commission_per_lot,
+        spread_pips: instrument.spread_pips,
+        slippage_pips: instrument.slippage_pips,
+        quote_currency: instrument.quote_currency,
+        account_currency: instrument.account_currency,
+        conversion: instrument.conversion,
+        conversion_rate: instrument.conversion_rate,
+      });
+      setInstrument(r);
+      setMessage(`Saved ${info.symbol} instrument economics`);
+      await refresh();
+    } catch (e) { setError(String(e)); }
+    setSavingInstrument(false);
   }
 
   const built = new Set((info?.bar_caches || []).map((b) => b.timeframe));
@@ -217,6 +251,68 @@ export function DataPage({ symbols, refresh }: {
                   })}
                 </div>
               </Section>
+
+              {instrument && (
+                <Section title="Instrument economics"
+                  subtitle="Contract size, pip size and quote conversion drive the engine's money maths and exported EAs; cost fields are broker defaults for reference."
+                  right={<Badge tone={instrument.source === "manual" ? "good" : "accent"}>{instrument.source}</Badge>}>
+                  <div className="form-grid">
+                    <Field label="Contract size" hint="Units of quote currency per 1.0 price move, per lot">
+                      <Num value={instrument.contract_size} step={1} min={0}
+                        onChange={(v) => setInstrument({ ...instrument, contract_size: v })} />
+                    </Field>
+                    <Field label="Pip size" hint="FX: 0.0001 (0.01 for JPY); gold: 0.01">
+                      <Num value={instrument.pip_size} step={0.0001} min={0}
+                        onChange={(v) => setInstrument({ ...instrument, pip_size: v })} />
+                    </Field>
+                    <Field label="Tick size">
+                      <Num value={instrument.tick_size} step={0.0001} min={0}
+                        onChange={(v) => setInstrument({ ...instrument, tick_size: v })} />
+                    </Field>
+                    <Field label="Digits">
+                      <Num value={instrument.digits} step={1} min={0}
+                        onChange={(v) => setInstrument({ ...instrument, digits: v })} />
+                    </Field>
+                    <Field label="Quote currency">
+                      <input value={instrument.quote_currency}
+                        onChange={(e) => setInstrument({ ...instrument, quote_currency: e.target.value.toUpperCase() })} />
+                    </Field>
+                    <Field label="Account currency">
+                      <input value={instrument.account_currency}
+                        onChange={(e) => setInstrument({ ...instrument, account_currency: e.target.value.toUpperCase() })} />
+                    </Field>
+                    <Field label="Quote → account conversion"
+                      hint="quote: same currency; inverse_price: divide by price (JPY quote); static: fixed rate">
+                      <select value={instrument.conversion}
+                        onChange={(e) => setInstrument({ ...instrument, conversion: e.target.value as InstrumentInfo["conversion"] })}>
+                        <option value="quote">quote</option>
+                        <option value="inverse_price">inverse_price</option>
+                        <option value="static">static</option>
+                      </select>
+                    </Field>
+                    <Field label="Conversion rate" hint="Only used by static conversion">
+                      <Num value={instrument.conversion_rate} step={0.0001} min={0}
+                        onChange={(v) => setInstrument({ ...instrument, conversion_rate: v })} />
+                    </Field>
+                    <Field label="Commission / lot" hint="Per side, account currency">
+                      <Num value={instrument.commission_per_lot} step={0.5} min={0}
+                        onChange={(v) => setInstrument({ ...instrument, commission_per_lot: v })} />
+                    </Field>
+                    <Field label="Default spread (pips)">
+                      <Num value={instrument.spread_pips} step={0.1} min={0}
+                        onChange={(v) => setInstrument({ ...instrument, spread_pips: v })} />
+                    </Field>
+                    <Field label="Pip value / lot" hint="Account currency; 0 when it varies with price">
+                      <span className="muted">{instrument.tick_value ? fmt(instrument.tick_value, 2) : "varies"}</span>
+                    </Field>
+                  </div>
+                  <div className="section-actions">
+                    <button className="btn primary tiny" onClick={saveInstrument} disabled={savingInstrument}>
+                      {savingInstrument ? "Saving…" : "Save economics"}
+                    </button>
+                  </div>
+                </Section>
+              )}
 
               <Section title="Quality report" subtitle={info.source_file}>
                 <div className="quality-grid">

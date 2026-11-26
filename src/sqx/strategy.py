@@ -398,18 +398,25 @@ def sample_strategy(rng: random.Random, cfg: GenerateConfig,
                     used.add(key)
                     entry[side].append(c)
                     break
-    n_exit = rng.randint(0, max(0, cfg.max_exit_indicators))
-    exits = []
-    used: set[tuple] = set()
-    for _ in range(n_exit):
-        for _try in range(12):
-            ind_id = rng.choice(pool)
-            c = _condition(rng, ind_id, cfg.indicators)
-            key = (c["indicator"], c["output"], c["operator"], c["operand"]["value"])
-            if key not in used:
-                used.add(key)
-                exits.append(c)
-                break
+    def sample_exits() -> list[dict[str, Any]]:
+        """Indicator exits for one side; empty means SL/TP/opposite close it."""
+        n_exit = rng.randint(0, max(0, cfg.max_exit_indicators))
+        out: list[dict[str, Any]] = []
+        used: set[tuple] = set()
+        for _ in range(n_exit):
+            for _try in range(12):
+                ind_id = rng.choice(pool)
+                c = _condition(rng, ind_id, cfg.indicators)
+                key = (c["indicator"], c["output"], c["operator"],
+                       c["operand"]["value"])
+                if key not in used:
+                    used.add(key)
+                    out.append(c)
+                    break
+        return out
+
+    exits_long = sample_exits() if "long" in sides else []
+    exits_short = sample_exits() if "short" in sides else []
 
     opposite = cfg.opposite_signal
     if opposite == "ignore_or_reverse":
@@ -421,7 +428,7 @@ def sample_strategy(rng: random.Random, cfg: GenerateConfig,
     trailing = _resolve_trailing(rng, cfg)
 
     if (sl["mode"] == "none" and tp["mode"] == "none" and trailing["mode"] == "none"
-            and not exits and opposite == "ignore"):
+            and not exits_long and not exits_short and opposite == "ignore"):
         # guarantee an exit path
         sl = {"mode": "stop_loss", "type": "atr",
               "atr_period": 14, "atr_mult": 3.0}
@@ -434,7 +441,8 @@ def sample_strategy(rng: random.Random, cfg: GenerateConfig,
         "entry": entry,
         "execution": orders,
         "exit": {
-            "conditions": exits,
+            "conditions_long": exits_long,
+            "conditions_short": exits_short,
             "opposite_signal": opposite,
             "stop_loss": sl,
             "take_profit": tp,
@@ -481,6 +489,32 @@ def condition_text(c: dict[str, Any]) -> str:
     return f"{name} {OP_LABEL[c['operator']]} {rhs}".strip()
 
 
+def exit_conditions(ex: dict[str, Any], side: str) -> list[dict[str, Any]]:
+    """Indicator exit rules that apply to one side of the trade.
+
+    ``exit.conditions_long`` / ``exit.conditions_short`` are the precise form.
+    ``exit.conditions`` is the older list shared by both sides and stays the
+    fallback for a side that has no list of its own, so stored specs keep
+exactly the behaviour they were built with.  An empty per-side list means
+    "no indicator exit on this side", which is why the presence of the key --
+    not its length -- decides.
+    """
+    key = f"conditions_{side}"
+    if key in ex:
+        return list(ex.get(key) or [])
+    return list(ex.get("conditions") or [])
+
+
+def all_exit_conditions(ex: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every exit condition the spec can fire, shared list included."""
+    out = list(ex.get("conditions") or [])
+    for side in ("long", "short"):
+        for c in exit_conditions(ex, side):
+            if c not in out:
+                out.append(c)
+    return out
+
+
 def describe(spec: dict[str, Any]) -> dict[str, Any]:
     e = spec["exit"]
     sl, tp, tr = e["stop_loss"], e["take_profit"], e["trailing"]
@@ -510,7 +544,9 @@ def describe(spec: dict[str, Any]) -> dict[str, Any]:
     return {
         "long": [condition_text(c) for c in spec["entry"].get("long", [])],
         "short": [condition_text(c) for c in spec["entry"].get("short", [])],
-        "exits": [condition_text(c) for c in e["conditions"]],
+        "exits": [condition_text(c) for c in (e.get("conditions") or [])],
+        "exits_long": [condition_text(c) for c in exit_conditions(e, "long")],
+        "exits_short": [condition_text(c) for c in exit_conditions(e, "short")],
         "orders": orders,
         "stop_loss": pol(sl, "SL"),
         "take_profit": pol(tp, "TP"),

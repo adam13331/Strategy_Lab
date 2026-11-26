@@ -111,6 +111,30 @@ def test_backtest_produces_consistent_results(context):
         assert t["reason"] in range(1, 10)
 
 
+def test_exit_conditions_apply_per_side(context):
+    """A long exit rule closes longs and leaves shorts on SL/TP/max bars."""
+    spec = _spec()
+    spec["exit"].pop("conditions")
+    # Longs close when the down trend rule shows up; shorts have no rule.
+    spec["exit"]["conditions_long"] = list(spec["entry"]["short"])
+    spec["exit"]["conditions_short"] = []
+    spec["exit"]["opposite_signal"] = "ignore"
+    # No SL/TP and no bar limit (one H4 bar is 240 M1 bars), so the only exit
+    # left for a long is the indicator rule and for a short the session close.
+    spec["exit"]["stop_loss"] = {"mode": "none"}
+    spec["exit"]["take_profit"] = {"mode": "none"}
+    spec["exit"]["max_bars_in_trade"] = 100_000
+    res = engine.run_backtest(spec, context, engine.IndicatorCache())
+
+    longs = [t for t in res["trades"] if t["side"] == "long"]
+    shorts = [t for t in res["trades"] if t["side"] == "short"]
+    assert longs and shorts
+    assert any(t["reason"] == 4 for t in longs)  # 4 = indicator exit
+    assert all(t["reason"] != 4 for t in shorts)
+    assert res["signal_counts"]["exit"] > 0
+    assert res["signal_counts"]["exit_short"] == 0
+
+
 def test_passes_gates():
     good = {"trades": 50, "sharpe": 1.0, "return_dd": 1.2, "stagnation_days": 30,
             "max_dd": 10.0, "profit_factor": 1.5, "win_rate": 55.0}

@@ -9,8 +9,10 @@ import threading
 from numba import njit
 
 from . import indicators
+from .instruments import infer
 from .settings import TF_SECONDS, m1_path, tf_path
 from .store import store
+from .strategy import exit_conditions
 
 try:
     import sqx_core as _sqx_core
@@ -22,8 +24,21 @@ except Exception:  # noqa: BLE001
 PIP_SIZE = {"JPY": 0.01}
 
 
+def get_instrument(symbol: str) -> dict[str, Any]:
+    """Stored contract economics, falling back to inferred defaults."""
+    try:
+        rec = store.instrument(symbol)
+    except Exception:  # noqa: BLE001 - metadata must never block a backtest
+        rec = None
+    return rec or infer(symbol)
+
+
 def pip_size(symbol: str) -> float:
-    return 0.01 if symbol.upper().endswith("JPY") else 0.0001
+    return float(get_instrument(symbol)["pip_size"])
+
+
+def contract_size(symbol: str) -> float:
+    return float(get_instrument(symbol)["contract_size"])
 
 
 # --------------------------------------------------------------------- context
@@ -58,6 +73,25 @@ def _secs(index: pd.Series | pd.DatetimeIndex) -> np.ndarray:
     # to whole epoch seconds explicitly instead of assuming nanoseconds.
     s = pd.to_datetime(index).astype("datetime64[s]")
     return s.astype("int64").to_numpy(dtype=np.int64)
+
+
+# Fill qualities that simulate on the signal bars instead of the M1 series.
+BASE_PRECISIONS = {"base", "signal", "signal_bars", "bar", "timeframe"}
+
+
+def execution_timeframe(signal_timeframe: str, precision: str | None = None) -> str:
+    """Timeframe the backtest fills on for a given fill quality.
+
+    ``m1_ohlc`` (the default, and the only fill quality the UI offers) simulates
+    every fill, stop, target and trailing step on the 1-minute bars between two
+    signal closes -- the same grid MT5's "1 minute OHLC" model trades on.
+    ``base`` simulates on the signal bars themselves, which is faster but can
+    only fill at a signal-bar close.
+    """
+    quality = str(precision or "m1_ohlc").strip().lower()
+    if quality in BASE_PRECISIONS:
+        return signal_timeframe.upper()
+    return "M1"
 
 
 def load_context(symbol: str, timeframe: str, oos_pct: int,
@@ -330,7 +364,12 @@ def indicator_cache_stats() -> dict[str, int]:
 
 
 def _store_cached(key: tuple, val: dict[str, np.ndarray]) -> None:
-    """Insert an entry and evict oldest until under the RAM budget."""
+    """Insert an entry and evict oldest until under the RAM budget.
+
+    When the cache has reached its maximum allowed size it is released (oldest
+    entries first, and the whole cache if a single entry cannot fit) so memory
+    never grows beyond the configured budget without an explicit clear.
+    """
     global _GLOBAL_INDICATOR_BYTES
     size = _entry_bytes(val)
     budget = _cache_budget()
@@ -338,13 +377,25 @@ def _store_cached(key: tuple, val: dict[str, np.ndarray]) -> None:
         old = _GLOBAL_INDICATOR_CACHE.get(key)
         if old is not None:
             _GLOBAL_INDICATOR_BYTES -= _entry_bytes(old)
+            # remove the stale slot so the byte counter stays consistent even
+            # when the new value is not stored below
+            try:
+                del _GLOBAL_INDICATOR_CACHE[key]
+            except KeyError:
+                pass
+        # An entry that cannot fit on its own cannot be cached without
+        # exceeding the maximum allowed size; drop it (and keep the cache
+        # within budget) instead of letting memory grow past the limit.
+        if size > budget:
+            if size > budget and len(_GLOBAL_INDICATOR_CACHE) > 0:
+                # release the whole cache to make room for future, smaller entries
+                _GLOBAL_INDICATOR_CACHE.clear()
+                _GLOBAL_INDICATOR_BYTES = 0
+            return
         _GLOBAL_INDICATOR_CACHE[key] = val
         _GLOBAL_INDICATOR_CACHE.move_to_end(key)
         _GLOBAL_INDICATOR_BYTES += size
-        # Never let a single oversized entry blow the budget; still allow it
-        # as the only entry so it can be reused within the current batch.
-        # LRU order is maintained by move_to_end, so the oldest entry is the
-        # first item: popitem() is O(1) where the old scan was O(n) per evict.
+        # Release oldest entries until we are back under the maximum allowed.
         while _GLOBAL_INDICATOR_BYTES > budget and len(_GLOBAL_INDICATOR_CACHE) > 1:
             victim, evicted = _GLOBAL_INDICATOR_CACHE.popitem(last=False)
             _GLOBAL_INDICATOR_BYTES -= _entry_bytes(evicted)
@@ -422,7 +473,7 @@ def _simulate(
     entry_ok, force_close, split_idx,
     sl_atr, tp_atr, trail_atr,
     sl_mode, sl_fixed, tp_mode, tp_fixed, trail_mode,
-    lots, use_risk_pct, risk_pct, leverage, contract, pip,
+    lots, use_risk_pct, risk_pct, leverage, contract, pip, inverse_quote,
     half_spread, slippage, commission,
     opposite_reverse, max_bars, cooldown_bars, balance,
     daily_eq, t_entry_i, t_exit_i, t_side, t_entry_px, t_exit_px,
@@ -470,10 +521,10 @@ def _simulate(
             if reason != 0:
                 if pos == 1:
                     exit_px = raw - half_spread - slippage
-                    pnl = (exit_px - entry_px) * contract * lots_cur / exit_px
+                    pnl = (exit_px - entry_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
                 else:
                     exit_px = raw + half_spread + slippage
-                    pnl = (entry_px - exit_px) * contract * lots_cur / exit_px
+                    pnl = (entry_px - exit_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
                 eq += pnl - commission * lots_cur
                 if trade_n < max_trades:
                     t_entry_i[trade_n] = entry_i
@@ -493,10 +544,10 @@ def _simulate(
                 raw = op[i]
                 if pos == 1:
                     exit_px = raw - half_spread - slippage
-                    pnl = (exit_px - entry_px) * contract * lots_cur / exit_px
+                    pnl = (exit_px - entry_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
                 else:
                     exit_px = raw + half_spread + slippage
-                    pnl = (entry_px - exit_px) * contract * lots_cur / exit_px
+                    pnl = (entry_px - exit_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
                 eq += pnl - commission * lots_cur
                 if trade_n < max_trades:
                     t_entry_i[trade_n] = entry_i
@@ -517,10 +568,10 @@ def _simulate(
                 raw = op[i]
                 if pos == 1:
                     exit_px = raw - half_spread - slippage
-                    pnl = (exit_px - entry_px) * contract * lots_cur / exit_px
+                    pnl = (exit_px - entry_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
                 else:
                     exit_px = raw + half_spread + slippage
-                    pnl = (entry_px - exit_px) * contract * lots_cur / exit_px
+                    pnl = (entry_px - exit_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
                 eq += pnl - commission * lots_cur
                 if trade_n < max_trades:
                     t_entry_i[trade_n] = entry_i
@@ -656,7 +707,9 @@ def _simulate(
                     if use_risk_pct == 1 and sl_mode != 0:
                         risk_money = eq * risk_pct / 100.0
                         # pip value per lot in account currency
-                        pv = (pip * contract / entry_px) if entry_px > 0 else 0.0
+                        pv = (pip * contract
+                              * (1.0 / entry_px if inverse_quote == 1 else 1.0)
+                              ) if entry_px > 0 else 0.0
                         sl_pips = abs(entry_px - sl) / pip if pip > 0 else 0.0
                         if sl_pips > 0 and pv > 0:
                             lots_cur = risk_money / (sl_pips * pv)
@@ -664,7 +717,9 @@ def _simulate(
                             lots_cur = lots
                     else:
                         lots_cur = lots
-                    max_lots = eq * leverage / contract if contract > 0 else 0.0
+                    max_lots = (eq * leverage / (contract * entry_px
+                                * (1.0 / entry_px if inverse_quote == 1 else 1.0))
+                                if contract > 0 else 0.0)
                     if lots_cur > max_lots:
                         lots_cur = max_lots
                     if lots_cur > 0:
@@ -718,9 +773,9 @@ def _simulate(
                     reason = 3
             if reason != 0:
                 if pos == 1:
-                    pnl = (exit_px - entry_px) * contract * lots_cur / exit_px
+                    pnl = (exit_px - entry_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
                 else:
-                    pnl = (entry_px - exit_px) * contract * lots_cur / exit_px
+                    pnl = (entry_px - exit_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
                 eq += pnl - commission * lots_cur
                 if trade_n < max_trades:
                     t_entry_i[trade_n] = entry_i
@@ -749,9 +804,9 @@ def _simulate(
 
         # mark to market
         if pos == 1:
-            eq_mark = eq + (cl[i] - entry_px) * contract * lots_cur / cl[i]
+            eq_mark = eq + (cl[i] - entry_px) * contract * lots_cur * (1.0 / cl[i] if inverse_quote == 1 else 1.0)
         elif pos == -1:
-            eq_mark = eq + (entry_px - cl[i]) * contract * lots_cur / cl[i]
+            eq_mark = eq + (entry_px - cl[i]) * contract * lots_cur * (1.0 / cl[i] if inverse_quote == 1 else 1.0)
         else:
             eq_mark = eq
         daily_eq[day_id[i]] = eq_mark
@@ -765,10 +820,10 @@ def _simulate(
         i = n - 1
         if pos == 1:
             exit_px = cl[i] - half_spread - slippage
-            pnl = (exit_px - entry_px) * contract * lots_cur / exit_px
+            pnl = (exit_px - entry_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
         else:
             exit_px = cl[i] + half_spread + slippage
-            pnl = (entry_px - exit_px) * contract * lots_cur / exit_px
+            pnl = (entry_px - exit_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
         eq += pnl - commission * lots_cur
         if trade_n < max_trades:
             t_entry_i[trade_n] = entry_i
@@ -883,8 +938,19 @@ def run_backtest(spec: dict[str, Any], ctx: Context, cache: IndicatorCache,
     risk = spec["risk"]
     long_sig = _to_m1(build_tf_signal(entry.get("long", []), cache, ctx), ctx)
     short_sig = _to_m1(build_tf_signal(entry.get("short", []), cache, ctx), ctx)
-    exit_long = _to_m1(build_tf_signal(ex.get("conditions", []), cache, ctx), ctx)
-    exit_short = exit_long
+    exit_long = _to_m1(build_tf_signal(exit_conditions(ex, "long"), cache, ctx), ctx)
+    exit_short = _to_m1(build_tf_signal(exit_conditions(ex, "short"), cache, ctx), ctx)
+
+    # Contract economics come from the symbol's instrument record, not from a
+    # 100 000-unit FX assumption.  ``static`` conversion folds the quote-to-
+    # account rate into the contract size; ``inverse_price`` divides by the
+    # trade's own price inside the kernel.
+    inst = get_instrument(ctx.symbol)
+    instrument_pip = float(inst["pip_size"])
+    instrument_contract = float(inst["contract_size"])
+    if inst.get("conversion") == "static":
+        instrument_contract *= float(inst.get("conversion_rate") or 1.0)
+    inverse_quote = 1 if inst.get("conversion") == "inverse_price" else 0
 
     sl = ex["stop_loss"]
     tp = ex["take_profit"]
@@ -892,7 +958,7 @@ def run_backtest(spec: dict[str, Any], ctx: Context, cache: IndicatorCache,
     if sl.get("mode") == "none":
         sl_mode, sl_fixed, sl_arr = 0, 0.0, np.zeros(len(ctx.m1_ts))
     elif sl.get("type") == "fixed":
-        sl_mode, sl_fixed = 1, float(sl["pips"]) * pip_size(ctx.symbol)
+        sl_mode, sl_fixed = 1, float(sl["pips"]) * instrument_pip
         sl_arr = np.zeros(len(ctx.m1_ts))
     else:
         sl_mode, sl_fixed = 2, 0.0
@@ -900,7 +966,7 @@ def run_backtest(spec: dict[str, Any], ctx: Context, cache: IndicatorCache,
     if tp.get("mode") == "none":
         tp_mode, tp_fixed, tp_arr = 0, 0.0, np.zeros(len(ctx.m1_ts))
     elif tp.get("type") == "fixed":
-        tp_mode, tp_fixed = 1, float(tp["pips"]) * pip_size(ctx.symbol)
+        tp_mode, tp_fixed = 1, float(tp["pips"]) * instrument_pip
         tp_arr = np.zeros(len(ctx.m1_ts))
     else:
         tp_mode, tp_fixed = 2, 0.0
@@ -918,7 +984,7 @@ def run_backtest(spec: dict[str, Any], ctx: Context, cache: IndicatorCache,
         raw_orders = [{"type": "market"}]
     order_types = np.zeros(len(raw_orders), dtype=np.int64)
     order_dists = np.zeros((len(raw_orders), n_m1), dtype=np.float64)
-    pip = pip_size(ctx.symbol)
+    pip = instrument_pip
     for k, order in enumerate(raw_orders):
         typ = order.get("type", "market")
         if typ == "market":
@@ -959,10 +1025,10 @@ def run_backtest(spec: dict[str, Any], ctx: Context, cache: IndicatorCache,
         sl_arr, tp_arr, trail_arr,
         sl_mode, sl_fixed, tp_mode, tp_fixed, trail_mode,
         float(risk["fixed_lot"]), 1 if risk["sizing"] == "risk_percent" else 0,
-        float(risk["risk_percent"]), float(risk["leverage"]), 100000.0,
-        pip_size(ctx.symbol),
-        float(opts.get("spread_pips", risk["spread_pips"])) * pip_size(ctx.symbol) / 2.0,
-        float(opts.get("slippage_pips", risk["slippage_pips"])) * pip_size(ctx.symbol) / 2.0,
+        float(risk["risk_percent"]), float(risk["leverage"]),
+        instrument_contract, instrument_pip, inverse_quote,
+        float(opts.get("spread_pips", risk["spread_pips"])) * instrument_pip / 2.0,
+        float(opts.get("slippage_pips", risk["slippage_pips"])) * instrument_pip / 2.0,
         float(opts.get("commission_per_lot", risk["commission_per_lot"])),
         1 if ex["opposite_signal"] == "reverse" else 0,
         int(ex["max_bars_in_trade"]), int(ex.get("cooldown_bars", 0)),
@@ -1024,5 +1090,6 @@ def run_backtest(spec: dict[str, Any], ctx: Context, cache: IndicatorCache,
         "signal_counts": {
             "long": int(long_sig.sum()), "short": int(short_sig.sum()),
             "exit": int(exit_long.sum()),
+            "exit_short": int(exit_short.sum()),
         },
     }

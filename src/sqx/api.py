@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -15,9 +15,11 @@ from pydantic import BaseModel
 
 from .data import import_csv, list_csv_files, resample
 from .indicators import INDICATORS, catalogue
+from .instruments import infer, normalise
 from .mt5 import (check_terminal, compare_with_sqx, export_strategies,
                   launch_status, run_in_tester)
 from .portfolio import compose as compose_portfolio
+from .retest import RetestRequest
 from .runner import manager
 from .stress import StressConfig, default_stress_config
 from .stress_runner import stress_manager
@@ -25,6 +27,7 @@ from .settings import WEB_DIST, bank_dir, m1_path, result_dir, tf_path
 from .schemas import (
     ImportRequest,
     ResampleRequest,
+    InstrumentUpdate,
     RunRequest,
     StressRequest,
     SettingsRequest,
@@ -35,9 +38,16 @@ from .schemas import (
     Mt5TesterRequest,
     Mt5CompareRequest,
     PortfolioRequest,
+    Mt5PortfolioRequest,
+    ValidateSpecRequest,
+    ManualStrategyRequest,
+    OptimizeBody,
+    ProfileBody,
+    GenerationTemplateRequest,
 )
 from .store import store
 from .strategy import GenerateConfig, default_config, describe
+from .templates import delete_template, list_templates, save_template
 
 app = FastAPI(title="SQX Strategy Lab", version="0.1.0")
 app.add_middleware(
@@ -69,6 +79,7 @@ def _settings_payload() -> dict[str, Any]:
             "cache_budget_mb": round(rt.cache_budget_bytes() / (1024 * 1024)),
         },
         "cache": indicator_cache_stats(),
+        "terminal_path": rt.terminal_path,
     }
 
 
@@ -103,6 +114,25 @@ def clear_cache() -> dict[str, Any]:
     return {"freed_bytes": freed, **_settings_payload()}
 
 
+@app.post("/api/settings/clear-banks")
+def clear_databanks() -> dict[str, Any]:
+    """Delete every databank, whatever group wrote it, and its stored files."""
+    import shutil
+
+    from .settings import RESULTS_DIR
+
+    deleted = store.delete_banks()
+    removed = 0
+    root = RESULTS_DIR / "banks"
+    if root.exists():
+        # Only folders the database no longer owns are left at this point.
+        for child in root.iterdir():
+            if child.is_dir():
+                shutil.rmtree(child, ignore_errors=True)
+                removed += 1
+    return {"deleted": deleted, "removed_dirs": removed}
+
+
 @app.get("/api/symbols")
 def symbols() -> list[dict[str, Any]]:
     out = store.symbols()
@@ -111,7 +141,32 @@ def symbols() -> list[dict[str, Any]]:
         by_symbol.setdefault(cache["symbol"], []).append(cache)
     for s in out:
         s["bar_caches"] = by_symbol.get(s["symbol"], [])
+        s["instrument"] = store.instrument(s["symbol"]) or infer(s["symbol"])
     return out
+
+
+@app.get("/api/instruments")
+def instruments() -> list[dict[str, Any]]:
+    """Contract economics for every imported symbol."""
+    out = []
+    for s in store.symbols():
+        out.append(store.instrument(s["symbol"]) or infer(s["symbol"]))
+    return out
+
+
+@app.put("/api/instruments/{symbol}")
+def put_instrument(symbol: str, req: InstrumentUpdate) -> dict[str, Any]:
+    if store.symbol(symbol) is None:
+        raise HTTPException(404, "Symbol not found")
+    data = {k: v for k, v in req.model_dump().items() if v is not None}
+    if data.get("conversion") not in (None, "quote", "inverse_price", "static"):
+        raise HTTPException(400, "conversion must be quote, inverse_price or static")
+    rec = normalise(symbol, data)
+    if rec["contract_size"] <= 0 or rec["pip_size"] <= 0:
+        raise HTTPException(400, "contract_size and pip_size must be positive")
+    store.upsert_instrument(
+        symbol, **{k: v for k, v in rec.items() if k != "symbol"})
+    return store.instrument(symbol) or rec
 
 
 @app.get("/api/data/quality")
@@ -149,10 +204,86 @@ def indicators() -> dict[str, Any]:
     return {"catalogue": catalogue(), "defaults": default_config().indicators}
 
 
+@app.get("/api/indicators/export")
+def export_indicators() -> Response:
+    """Download the MQL5 indicator sources exported EAs attach with iCustom.
+
+    The archive mirrors the MQL5 data folder (``Indicators/`` plus the shared
+    ``Include/`` header the volume-profile indicators need), so it extracts
+    straight over ``File > Open Data Folder``.  ``SqCOT`` and
+    ``CommercialsIndex`` are left out: they are not in the catalogue, so no
+    strategy can reference them, and they need the COT CSV reader header.
+    """
+    import io
+    import zipfile
+
+    from .indicators import INDICATORS
+    from .settings import DATA_DIR
+
+    src = DATA_DIR / "sq_source"
+    if not src.is_dir():
+        raise HTTPException(404, "Indicator sources not found")
+    files = sorted(p for p in src.glob("*.mq5") if p.stem in INDICATORS)
+    if not files:
+        raise HTTPException(404, "Indicator sources not found")
+    display = src / "Include" / "SqVPDisplay.mqh"
+    readme = (
+        "SQX Strategy Lab - MQL5 indicator pack\r\n"
+        "\r\n"
+        "Extract this archive into the MetaTrader 5 data folder\r\n"
+        "(MT5: File > Open Data Folder).  It contains Indicators/*.mq5 and the\r\n"
+        "shared Include/SqVPDisplay.mqh header.\r\n"
+        "\r\n"
+        "iCustom() only loads compiled .ex5 files, so after extracting open\r\n"
+        "MQL5/Indicators in MetaEditor, select every Sq*.mq5 and press F7.\r\n"
+        "The EA must run in the same terminal whose data folder you used.\r\n"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for path in files:
+            zf.write(path, f"Indicators/{path.name}")
+        if display.exists():
+            # Volume-profile sources include "../Include/SqVPDisplay.mqh",
+            # which MetaEditor resolves under Indicators/Include on some
+            # builds and under the MQL5 Include root on others.
+            zf.write(display, "Include/SqVPDisplay.mqh")
+            zf.write(display, "Indicators/Include/SqVPDisplay.mqh")
+        zf.writestr("README.txt", readme)
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition":
+                 'attachment; filename="SQX_indicators.zip"'},
+    )
+
+
 @app.get("/api/config/default")
 def config_default() -> dict[str, Any]:
     syms = [s["symbol"] for s in store.symbols()]
     return default_config(syms).model_dump()
+
+
+# -------------------------------------------------------- generation templates
+# Stored in the data directory, so a restarted server -- or another browser --
+# sees the same saved generations instead of only this browser's localStorage.
+@app.get("/api/generation-templates")
+def generation_templates() -> list[dict[str, Any]]:
+    return list_templates()
+
+
+@app.post("/api/generation-templates")
+def save_generation_template(req: GenerationTemplateRequest) -> dict[str, Any]:
+    try:
+        return save_template(req.name, req.config.model_dump())
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.delete("/api/generation-templates/{name}")
+def delete_generation_template(name: str) -> dict[str, Any]:
+    if not delete_template(name):
+        raise HTTPException(404, "Template not found")
+    return {"ok": True}
 
 
 @app.post("/api/preflight")
@@ -271,6 +402,15 @@ def stop_run(run_id: str) -> dict[str, Any]:
     if not manager.stop(run_id):
         raise HTTPException(404, "Run is not active")
     return {"ok": True}
+
+
+@app.post("/api/runs/{run_id}/resume")
+def resume_run(run_id: str) -> dict[str, Any]:
+    """Continue a stopped, failed or interrupted run from where it left off."""
+    try:
+        return manager.resume(run_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 
@@ -510,12 +650,120 @@ def add_to_hall_of_fame(strategy_id: str, source: str = "run") -> dict[str, Any]
     return {"bank_id": hof, "strategy_id": strategy_id}
 
 
+GRID_SORTS = {"score", "trades", "symbol", "strategy_id", "sharpe",
+              "return_dd", "net_return", "profit_factor", "win_rate",
+              "max_dd", "stagnation_days"}
+
+# Metrics the grid can filter on with a min/max range.
+GRID_METRICS = {"sharpe", "return_dd", "profit_factor", "net_return",
+                "max_dd", "win_rate", "stagnation_days"}
+
+
+def _grid_value(row: dict[str, Any], key: str, segment: str) -> Any:
+    if key == "score":
+        return row.get("score")
+    if key == "trades":
+        return row.get("trades")
+    if key in ("symbol", "strategy_id"):
+        return row.get(key)
+    bucket = row.get(f"metrics_{segment}")
+    if bucket is None and segment == "all":
+        bucket = row.get("metrics_oos") or row.get("metrics_is")
+    return (bucket or {}).get(key)
+
+
+def _grid_rows(rows: list[dict[str, Any]], sort: str, order: str,
+               segment: str, min_trades: float, min_sharpe: float,
+               min_return_dd: float, min_net_return: float,
+               metric: str = "", min_value: float | None = None,
+               max_value: float | None = None) -> list[dict[str, Any]]:
+    """Filter and sort a fetched page in memory (metric JSON is not indexed).
+
+    ``metric`` with ``min_value`` / ``max_value`` is the general range filter: a
+    missing bound means no limit on that side, and a row without the metric is
+    dropped only when a bound is actually set.
+    """
+    metric = metric if metric in GRID_METRICS else ""
+    bounded = min_value is not None or max_value is not None
+
+    def keep(r: dict[str, Any]) -> bool:
+        # 0 means "no filter", not "must be positive": negative metrics are
+        # legitimate rows that the grid must still show.
+        if min_trades > 0 and float(_grid_value(r, "trades", "all") or 0) < min_trades:
+            return False
+        if min_sharpe > 0 and float(_grid_value(r, "sharpe", segment) or 0) < min_sharpe:
+            return False
+        if min_return_dd > 0 and float(_grid_value(r, "return_dd", segment) or 0) < min_return_dd:
+            return False
+        if min_net_return > 0 and float(_grid_value(r, "net_return", segment) or 0) < min_net_return:
+            return False
+        if metric and bounded:
+            value = _grid_value(r, metric, segment)
+            if value is None:
+                return False
+            value = float(value)
+            if min_value is not None and value < min_value:
+                return False
+            if max_value is not None and value > max_value:
+                return False
+        return True
+
+    filtered = [r for r in rows if keep(r)]
+    key = sort if sort in GRID_SORTS else "score"
+    desc = order != "asc"
+
+    def value(row: dict[str, Any]) -> Any:
+        v = _grid_value(row, key, segment)
+        return v
+
+    present = [r for r in filtered if value(r) is not None]
+    missing = [r for r in filtered if value(r) is None]
+    present.sort(key=value, reverse=desc)
+    return present + missing
+
+
 @app.get("/api/strategies")
 def strategies(run_id: str | None = None, limit: int = 100,
-               offset: int = 0) -> dict[str, Any]:
+               offset: int = 0,
+               sort: str = "", order: str = "desc",
+               segment: str = "oos",
+               min_trades: float = 0, min_sharpe: float = 0,
+               min_return_dd: float = 0,
+               min_net_return: float = 0,
+               metric: str = "", min_value: float | None = None,
+               max_value: float | None = None) -> dict[str, Any]:
+    segment = segment if segment in ("is", "oos", "all") else "oos"
+    metric = metric if metric in GRID_METRICS else ""
+    if (sort or order == "asc" or min_trades or min_sharpe or min_return_dd
+            or min_net_return or metric):
+        rows = store.list_strategies(run_id, limit=5000, offset=0)
+        rows = _grid_rows(rows, sort, order, segment, min_trades, min_sharpe,
+                          min_return_dd, min_net_return, metric, min_value,
+                          max_value)
+        return {"items": rows[offset:offset + limit], "total": len(rows),
+                "limit": limit, "offset": offset, "sort": sort or "score",
+                "segment": segment}
     rows = store.list_strategies(run_id, limit=limit, offset=offset)
     return {"items": rows, "total": store.count_strategies(run_id),
-            "limit": limit, "offset": offset}
+            "limit": limit, "offset": offset, "sort": "score",
+            "segment": segment}
+
+
+@app.get("/api/banks/{bank_id}/strategies")
+def bank_strategies_grid(bank_id: str, limit: int = 500, offset: int = 0,
+                         sort: str = "", order: str = "desc",
+                         segment: str = "oos", min_trades: float = 0,
+                         min_sharpe: float = 0, min_return_dd: float = 0,
+                         min_net_return: float = 0) -> dict[str, Any]:
+    if not store.get_bank(bank_id):
+        raise HTTPException(404, "Bank not found")
+    segment = segment if segment in ("is", "oos", "all") else "oos"
+    rows = store.list_bank_strategies(bank_id, limit=1000, offset=0)
+    rows = _grid_rows(rows, sort, order, segment, min_trades, min_sharpe,
+                      min_return_dd, min_net_return)
+    return {"items": rows[offset:offset + limit], "total": len(rows),
+            "limit": limit, "offset": offset, "sort": sort or "score",
+            "segment": segment}
 
 
 @app.get("/api/strategies/{strategy_id}")
@@ -578,6 +826,128 @@ def import_strategy(req: ImportStrategyRequest) -> dict[str, Any]:
         "group": "hall_of_fame" if bank_id.startswith("bank_hof") else None,
     })
     return {"bank_id": bank_id, "strategy_id": sid}
+
+
+@app.post("/api/strategies/validate")
+def validate_spec(req: ValidateSpecRequest) -> dict[str, Any]:
+    """Backtest a hand-written spec without storing it."""
+    from .validation import evaluate as validate_result
+    from .engine import (IndicatorCache, execution_timeframe, load_context,
+                         run_backtest)
+    from .strategy import Acceptance, SplitPlan, describe
+
+    spec = req.spec or {}
+    for key in ("entry", "exit", "risk"):
+        if key not in spec:
+            raise HTTPException(400, f"spec.{key} is required")
+    symbol = (req.symbol or spec.get("symbol") or "").upper()
+    timeframe = (req.timeframe or spec.get("timeframe") or "").upper()
+    if not symbol or not timeframe:
+        raise HTTPException(400, "symbol and timeframe are required")
+    spec["symbol"], spec["timeframe"] = symbol, timeframe
+    try:
+        ctx = load_context(symbol, timeframe, req.oos_pct,
+                           spec.get("session") or {},
+                           execution_timeframe=execution_timeframe(
+                               timeframe, (spec.get("meta") or {}).get("precision")),
+                           purge_days=2)
+        result = run_backtest(spec, ctx, IndicatorCache())
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(400, str(exc)) from exc
+    verdict = validate_result(result, Acceptance(), SplitPlan())
+    return {
+        "symbol": symbol,
+        "timeframe": timeframe,
+        "rules": describe(spec),
+        "accepted": verdict["accepted"],
+        "reason": verdict["reason"],
+        "metrics_is": result.get("metrics_is"),
+        "metrics_oos": result.get("metrics_oos"),
+        "metrics_all": result.get("metrics_all"),
+    }
+
+
+@app.post("/api/strategies/manual")
+def manual_strategy(req: ManualStrategyRequest) -> dict[str, Any]:
+    """Store a hand-written spec: strategy row plus a bank copy."""
+    import uuid
+
+    from .engine import (IndicatorCache, execution_timeframe, load_context,
+                         run_backtest)
+    from .retest import _write_files, _slim
+    from .strategy import describe, spec_hash
+
+    spec = req.spec or {}
+    for key in ("entry", "exit", "risk"):
+        if key not in spec:
+            raise HTTPException(400, f"spec.{key} is required")
+    symbol = (req.symbol or spec.get("symbol") or "").upper()
+    timeframe = (req.timeframe or spec.get("timeframe") or "").upper()
+    if not symbol or not timeframe:
+        raise HTTPException(400, "symbol and timeframe are required")
+    spec["symbol"], spec["timeframe"] = symbol, timeframe
+    try:
+        ctx = load_context(symbol, timeframe, 40, spec.get("session") or {},
+                           execution_timeframe=execution_timeframe(
+                               timeframe, (spec.get("meta") or {}).get("precision")),
+                           purge_days=2)
+        result = run_backtest(spec, ctx, IndicatorCache())
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(400, str(exc)) from exc
+
+    sid = "manual_" + uuid.uuid4().hex[:8]
+    direction = spec.get("direction") or "both"
+    metrics_is = _slim(result.get("metrics_is") or {})
+    metrics_oos = _slim(result.get("metrics_oos") or {})
+    metrics_all = _slim(result.get("metrics_all") or {})
+    score = float(metrics_oos.get("return_dd") or metrics_all.get("return_dd") or 0.0)
+    store.insert_strategy({
+        "strategy_id": sid, "run_id": "manual", "spec": spec,
+        "spec_hash": spec_hash(spec), "symbol": symbol,
+        "timeframe": timeframe, "direction": direction,
+        "metrics_is": metrics_is, "metrics_oos": metrics_oos,
+        "score": score, "correlation_max": None, "nearest_id": None,
+        "trades": int(metrics_all.get("trades") or 0),
+    })
+    bank_id = req.bank_id or store.ensure_hall_of_fame()
+    store.add_bank_strategy(bank_id, {
+        "strategy_id": sid, "source_run_id": "manual", "spec": spec,
+        "symbol": symbol, "timeframe": timeframe, "direction": direction,
+        "metrics_is": metrics_is, "metrics_oos": metrics_oos,
+        "metrics_all": metrics_all, "score": score,
+        "group": "hall_of_fame" if bank_id.startswith("bank_hof") else None,
+    })
+    _write_files(bank_id, sid, result, ctx)
+    return {"strategy_id": sid, "bank_id": bank_id,
+            "rules": describe(spec),
+            "metrics_is": metrics_is, "metrics_oos": metrics_oos}
+
+
+@app.post("/api/strategies/{strategy_id}/optimize")
+def optimize_strategy(strategy_id: str, body: OptimizeBody) -> dict[str, Any]:
+    from .optimize import OptimizeRequest, optimize
+    try:
+        return optimize(OptimizeRequest(strategy_id=strategy_id, **body.model_dump()))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/strategies/{strategy_id}/optimization-profile")
+def optimization_profile(strategy_id: str, body: ProfileBody) -> dict[str, Any]:
+    from .optimize import ProfileRequest, optimization_profile as profile
+    try:
+        return profile(ProfileRequest(strategy_id=strategy_id, **body.model_dump()))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/retest")
+def retest_bank(body: RetestRequest) -> dict[str, Any]:
+    from .retest import retest
+    try:
+        return retest(body)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @app.get("/api/strategies/{strategy_id}/equity")
@@ -645,6 +1015,55 @@ def mt5_build_portfolio(req: Mt5PortfolioBuildRequest) -> dict[str, Any]:
 def portfolio_profiles() -> list[dict[str, Any]]:
     from .profiles import list_profiles
     return list_profiles()
+
+
+@app.get("/api/portfolio/mt5/strategies")
+def portfolio_mt5_strategies() -> list[dict[str, Any]]:
+    from .mt5_portfolio import list_strategies
+    return list_strategies()
+
+
+@app.post("/api/portfolio/mt5/upload")
+async def portfolio_mt5_upload(
+        files: list[UploadFile] = File(...)) -> dict[str, Any]:
+    from .mt5_portfolio import ingest_report
+    uploaded: list[dict[str, Any]] = []
+    errors: list[dict[str, Any]] = []
+    for upload in files:
+        name = upload.filename or "report.html"
+        try:
+            raw = await upload.read()
+            if not raw:
+                raise ValueError("empty file")
+            uploaded.append(ingest_report(raw, name))
+        except Exception as exc:  # noqa: BLE001
+            errors.append({"file": name, "error": str(exc)})
+    return {"uploaded": uploaded, "errors": errors}
+
+
+@app.delete("/api/portfolio/mt5/strategies/{strategy_id}")
+def portfolio_mt5_delete(strategy_id: str) -> dict[str, Any]:
+    from .mt5_portfolio import delete_strategy
+    return {"ok": delete_strategy(strategy_id)}
+
+
+@app.post("/api/portfolio/compose-mt5")
+def portfolio_compose_mt5(req: Mt5PortfolioRequest) -> dict[str, Any]:
+    from .mt5_portfolio import compose_mt5
+    try:
+        return compose_mt5(
+            req.strategy_ids,
+            max_corr=min(0.99, max(-0.99, req.max_corr)),
+            vol_target=min(1.0, max(0.01, req.vol_target)),
+            min_months=max(2, req.min_months),
+            min_strategies=max(1, req.min_strategies),
+            max_strategies=max(1, req.max_strategies),
+            profile=req.profile,
+            profile_overrides=req.profile_overrides,
+            stages=req.stages,
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(400, str(exc)) from exc
 
 
 @app.post("/api/portfolio/compose")
@@ -742,11 +1161,11 @@ def _validation_target(strategy_id: str, bank_id: str | None):
 
 
 def _validation_context(symbol: str, timeframe: str, oos_pct: int,
-                        purge_days: int = 2):
-    from .engine import load_context
+                        purge_days: int = 2, precision: str | None = None):
+    from .engine import execution_timeframe, load_context
     from .strategy import Session
     return load_context(symbol, timeframe, oos_pct, Session().model_dump(),
-                        execution_timeframe=timeframe,
+                        execution_timeframe=execution_timeframe(timeframe, precision),
                         purge_days=purge_days)
 
 
@@ -756,7 +1175,8 @@ def strategy_whatif(strategy_id: str, bank_id: str | None = None,
     from .engine import IndicatorCache, run_backtest
     from .whatif import variants
     spec, symbol, timeframe = _validation_target(strategy_id, bank_id)
-    ctx = _validation_context(symbol, timeframe, oos_pct)
+    ctx = _validation_context(symbol, timeframe, oos_pct,
+                              precision=(spec.get("meta") or {}).get("precision"))
     res = run_backtest(spec, ctx, IndicatorCache())
     balance = float((spec.get("risk") or {}).get("balance", 10_000.0) or 10_000.0)
     out = variants(res, balance, max_trades_per_day=max(1, max_per_day))
@@ -773,7 +1193,8 @@ def validation_walk_forward(payload: dict[str, Any] | None = None) -> dict[str, 
     if not sid:
         raise HTTPException(400, "strategy_id is required")
     spec, symbol, timeframe = _validation_target(sid, payload.get("bank_id"))
-    ctx = _validation_context(symbol, timeframe, int(payload.get("oos_pct", 40)))
+    ctx = _validation_context(symbol, timeframe, int(payload.get("oos_pct", 40)),
+                              precision=(spec.get("meta") or {}).get("precision"))
     cfg = WalkForwardConfig(**(payload.get("config") or {}))
     seed = int(payload.get("seed", 2026))
     try:

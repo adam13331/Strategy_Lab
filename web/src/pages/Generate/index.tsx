@@ -6,7 +6,7 @@ import {
 import { AcceptancePanel } from "../Acceptance";
 import { IndicatorsPanel } from "../Indicators";
 import type { RunRequest } from "../../api-types";
-import type { Config, IndicatorDef, RunInfo, SymbolInfo } from "../../types";
+import type { Config, GenerationTemplate, IndicatorDef, RunInfo, SymbolInfo } from "../../types";
 import { ExecutionTab } from "./ExecutionTab";
 import { RulesTab } from "./RulesTab";
 import { SetupTab } from "./SetupTab";
@@ -27,22 +27,57 @@ export function GeneratePage({ config, setConfig, catalogue, symbols, refresh, o
   const [replaceBanks, setReplaceBanks] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [active, setActive] = useState<RunInfo | null>(null);
-  const [profiles, setProfiles] = useState<{ name: string; config: Config }[]>(() => {
-    try { return JSON.parse(localStorage.getItem("sqx.profiles") || "[]"); } catch { return []; }
-  });
+  const [templates, setTemplates] = useState<GenerationTemplate[]>([]);
 
   const upd = useCallback((fn: (c: Config) => void) => {
     const c = structuredClone(config); fn(c); setConfig(c);
   }, [config, setConfig]);
 
-  function persistProfiles(next: { name: string; config: Config }[]) {
-    setProfiles(next);
-    try { localStorage.setItem("sqx.profiles", JSON.stringify(next)); } catch {}
+  const refreshTemplates = useCallback(async () => {
+    try { setTemplates(await api.get<GenerationTemplate[]>("/api/generation-templates")); }
+    catch { /* keep the current list */ }
+  }, []);
+
+  useEffect(() => {
+    // Templates live on the server (data/generation_templates.json), so a new
+    // server start shows the same list. Profiles saved by older builds exist
+    // only in this browser: upload them once, then drop the local copy.
+    (async () => {
+      await refreshTemplates();
+      let local: { name: string; config: Config }[] = [];
+      try { local = JSON.parse(localStorage.getItem("sqx.profiles") || "[]"); } catch {}
+      if (!Array.isArray(local) || local.length === 0) return;
+      let migrated = true;
+      for (const p of local) {
+        if (!p?.name || !p?.config) continue;
+        try { await api.post("/api/generation-templates", { name: p.name, config: p.config }); }
+        catch { migrated = false; }
+      }
+      if (migrated) localStorage.removeItem("sqx.profiles");
+      await refreshTemplates();
+    })();
+  }, [refreshTemplates]);
+
+  async function saveTemplate() {
+    const name = window.prompt("Template name");
+    if (!name?.trim()) return;
+    setError(null);
+    try {
+      await api.post("/api/generation-templates", { name: name.trim(), config });
+      await refreshTemplates();
+    } catch (e) { setError(String(e)); }
   }
-  function saveProfile() {
-    const name = window.prompt("Profile name");
-    if (!name) return;
-    persistProfiles([...profiles.filter((p) => p.name !== name), { name, config: structuredClone(config) }]);
+
+  async function deleteTemplate() {
+    if (templates.length === 0) return;
+    const name = window.prompt(
+      `Delete which template? ${templates.map((t) => t.name).join(", ")}`);
+    if (!name?.trim()) return;
+    setError(null);
+    try {
+      await api.del(`/api/generation-templates/${encodeURIComponent(name.trim())}`);
+      await refreshTemplates();
+    } catch (e) { setError(String(e)); }
   }
 
   useEffect(() => {
@@ -129,20 +164,26 @@ export function GeneratePage({ config, setConfig, catalogue, symbols, refresh, o
 
       <div className="profile-bar">
         <select value="" onChange={(e) => {
-          const p = profiles.find((x) => x.name === e.target.value);
-          if (p) setConfig(structuredClone(p.config));
+          const t = templates.find((x) => x.name === e.target.value);
+          if (t) setConfig(structuredClone(t.config));
         }}>
-          <option value="">Load profile…</option>
-          {profiles.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
+          <option value="">Load template…</option>
+          {templates.map((t) => (
+            <option key={t.name} value={t.name} title={t.saved_at || undefined}>
+              {t.name}
+            </option>
+          ))}
         </select>
-        <button className="btn small" onClick={saveProfile}>Save profile</button>
-        {profiles.length > 0 && (
-          <button className="btn small icon" title="Delete a profile"
-            aria-label="Delete a profile" onClick={() => {
-            const name = window.prompt(`Delete which profile? ${profiles.map((p) => p.name).join(", ")}`);
-            if (name) persistProfiles(profiles.filter((p) => p.name !== name));
-          }}><Icon name="trash" size={14} /></button>
+        <button className="btn small" onClick={saveTemplate}>Save as template</button>
+        {templates.length > 0 && (
+          <button className="btn small icon" title="Delete a template"
+            aria-label="Delete a template" onClick={deleteTemplate}>
+            <Icon name="trash" size={14} />
+          </button>
         )}
+        <span className="muted small">
+          {templates.length} saved on the server
+        </span>
       </div>
 
       <Tabs<Tab> value={tab} onChange={setTab} tabs={[

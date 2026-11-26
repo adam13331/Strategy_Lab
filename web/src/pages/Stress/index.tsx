@@ -1,15 +1,17 @@
 import React from "react";
 import { api } from "../../api";
-import { ErrorBox, Num, ReplaceBanks, Section } from "../../components";
+import { Badge, ErrorBox, Num, ReplaceBanks, Section, Tabs } from "../../components";
 import type { RunInfo, StressConfig, StressRun } from "../../types";
 import { StressResults } from "./Results";
 import { StressRunList } from "./RunList";
 import { StageForm } from "./StageForm";
 import { head } from "./shared";
 
-/* The stress page container: source-run selection, live run state and the
-   request that starts a pipeline. The stage form, run list and verdicts live
-   in their own modules. */
+type StressTab = "pipeline" | "runs" | "verdicts";
+
+/* The stress page container: the tabbed views (pipeline form, run history,
+   verdicts), live run state and the request that starts a pipeline. The stage
+   form, run list and verdicts live in their own modules. */
 export function StressPanel({ runs, goBanks, initialStrategyId }: {
   runs: RunInfo[]; goBanks?: (bankId?: string) => void;
   initialStrategyId?: string;
@@ -22,6 +24,7 @@ export function StressPanel({ runs, goBanks, initialStrategyId }: {
   const [stressRuns, setStressRuns] = React.useState<StressRun[]>([]);
   const [stressId, setStressId] = React.useState<string | undefined>(undefined);
   const [current, setCurrent] = React.useState<StressRun | null>(null);
+  const [tab, setTab] = React.useState<StressTab>("pipeline");
   const [error, setError] = React.useState<string | null>(null);
   const [starting, setStarting] = React.useState(false);
   const [replaceBanks, setReplaceBanks] = React.useState(false);
@@ -55,6 +58,7 @@ export function StressPanel({ runs, goBanks, initialStrategyId }: {
     if (!stressId) { setCurrent(null); return; }
     let alive = true;
     es.current?.close();
+    setCurrent(null);
     api.get<StressRun>(`/api/stress/${stressId}`)
       .then((r) => { if (alive) setCurrent(r); })
       .catch((e) => { if (alive) setError(String(e)); });
@@ -64,12 +68,20 @@ export function StressPanel({ runs, goBanks, initialStrategyId }: {
       try {
         const data = JSON.parse(ev.data);
         setCurrent((prev) => ({ ...(prev || {}), ...data } as StressRun));
-        if (data.done) { source.close(); refreshList(); }
+        if (data.done) {
+          source.close();
+          refreshList();
+          // The stream only carries the last few verdicts; the stored run is
+          // what holds the full per-strategy result set, survivors included.
+          api.get<StressRun>(`/api/stress/${stressId}`)
+            .then((r) => { if (alive) setCurrent(r); })
+            .catch(() => {});
+        }
       } catch {}
     };
     source.onerror = () => source.close();
     return () => { alive = false; source.close(); };
-  }, [stressId]);
+  }, [stressId, refreshList]);
 
   React.useEffect(() => {
     if (!sourceRunId) { setRunStrategies([]); return; }
@@ -129,6 +141,12 @@ export function StressPanel({ runs, goBanks, initialStrategyId }: {
     + (config.spread_slippage?.enabled ? config.spread_slippage.rounds : 0)
   ) : 0;
   const totalTests = strategies * perStrategy;
+  // Only enabled stages run, and only they count towards the run's stage total.
+  const enabledStages = config ? [
+    config.parameter, config.price_cost, config.shuffle, config.monte_carlo,
+    config.cross_market, config.skip_trades, config.block_randomize,
+    config.degrade_execution, config.start_bar, config.spread_slippage,
+  ].filter((s) => s?.enabled).length : 0;
 
   function patch<K extends keyof StressConfig>(key: K, value: StressConfig[K]) {
     setConfig((c) => (c ? { ...c, [key]: value } : c));
@@ -150,6 +168,7 @@ export function StressPanel({ runs, goBanks, initialStrategyId }: {
         { config: payload, name: config.bank_name || undefined,
           clear_banks: replaceBanks });
       setStressId(r.stress_id);
+      setTab("verdicts");
       if (r.deleted_banks) setNote(`Replaced ${r.deleted_banks} earlier bank(s).`);
       await refreshList();
     } catch (e) { setError(String(e)); }
@@ -162,19 +181,35 @@ export function StressPanel({ runs, goBanks, initialStrategyId }: {
     catch (e) { setError(String(e)); }
   }
 
-  const live = current && ["queued", "running", "stopping"].includes(current.status);
+  const live = !!current && ["queued", "running", "stopping"].includes(current.status);
+  const doneCount = current?.strategies_done ?? 0;
+  const totalCount = current?.strategies_total ?? 0;
+  const progress = totalCount ? Math.min(100, (doneCount / totalCount) * 100) : 0;
 
   return (
     <>
-      {live && (
-        <div className="head-actions" style={{ justifyContent: "flex-end", marginBottom: 12 }}>
-          <button className="btn danger" onClick={stop}>Stop</button>
-        </div>
-      )}
       <ErrorBox error={error} />
       {note && <div className="ok-box">{note}</div>}
 
-      {!config ? (
+      {live && current && (
+        <div className="live-bar">
+          <Badge tone="accent">{current.status}</Badge>
+          <span className="mono">{doneCount} / {totalCount} strategies</span>
+          <span className="muted">{current.survivors ?? 0} survivors</span>
+          <div className="progress" style={{ flex: 1, minWidth: 120 }}>
+            <div style={{ width: `${progress}%` }} />
+          </div>
+          <button className="btn danger small" onClick={stop}>Stop</button>
+        </div>
+      )}
+
+      <Tabs<StressTab> value={tab} onChange={setTab} tabs={[
+        { id: "pipeline", label: "Pipeline" },
+        { id: "runs", label: "Stress runs", count: stressRuns.length },
+        { id: "verdicts", label: "Strategy verdicts" },
+      ]} />
+
+      {tab === "pipeline" && (!config ? (
         <div className="empty">Import data and accept some strategies first.</div>
       ) : (
         <Section title="Pipeline configuration"
@@ -231,8 +266,9 @@ export function StressPanel({ runs, goBanks, initialStrategyId }: {
 
           <div className="callout" style={{ marginTop: 20 }}>
             <strong>{head(totalTests)}</strong> scenarios up front
-            <span className="muted"> · {perStrategy} per strategy × {strategies} strategies.
-              Stages run sequentially, so a failing strategy stops early.</span>
+            <span className="muted"> · {perStrategy} per strategy × {strategies} strategies
+              {" · "}<b>{enabledStages}</b> of 10 stages enabled. Only enabled stages run
+              — switch one off on its card to skip it.</span>
           </div>
           <div className="head-actions" style={{ marginTop: 16 }}>
             <button className="btn primary" disabled={!strategies || !perStrategy || starting}
@@ -243,11 +279,19 @@ export function StressPanel({ runs, goBanks, initialStrategyId }: {
             {!strategies && <span className="hint">The source run has no accepted strategies.</span>}
           </div>
         </Section>
+      ))}
+
+      {tab === "runs" && (
+        <StressRunList runs={stressRuns} selectedId={stressId}
+          onSelect={(id) => { setStressId(id); setTab("verdicts"); }} />
       )}
 
-      <StressRunList runs={stressRuns} selectedId={stressId} onSelect={setStressId} />
-
-      {current && <StressResults current={current} goBanks={goBanks} />}
+      {tab === "verdicts" && (current ? (
+        <StressResults current={current} goBanks={goBanks} />
+      ) : (
+        <div className="empty">Pick a stress run above to see which strategies
+          cleared each stage.</div>
+      ))}
     </>
   );
 }

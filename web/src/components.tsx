@@ -46,12 +46,6 @@ const PATHS: Record<string, React.ReactNode> = {
       <path d="M10 12h4" />
     </>
   ),
-  terminal: (
-    <>
-      <rect x="3" y="4" width="18" height="16" rx="2" />
-      <path d="M7 9l3 3-3 3M13 15h4" />
-    </>
-  ),
   pipeline: (
     <>
       <circle cx="6" cy="6" r="2" />
@@ -388,18 +382,6 @@ export function LineChart({ data, splitTs, height = 260, label = "Equity curve" 
         </text>
       </svg>
     </div>
-  );
-}
-
-export function MetricRow({ label, is, oos, fmt: f = (v: number) => v.toFixed(2) }: {
-  label: string; is: number; oos: number; fmt?: (v: number) => string;
-}) {
-  return (
-    <tr>
-      <td>{label}</td>
-      <td className="num">{f(is)}</td>
-      <td className="num">{f(oos)}</td>
-    </tr>
   );
 }
 

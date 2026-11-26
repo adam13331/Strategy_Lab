@@ -40,14 +40,41 @@ def test_spec_shape_and_describe():
     spec = sample_strategy(random.Random(3), cfg, "USDJPY")
     assert spec["symbol"] == "USDJPY"
     assert spec["entry"]["long"] or spec["entry"]["short"]
-    assert isinstance(spec["exit"]["conditions"], list)
+    assert isinstance(spec["exit"]["conditions_long"], list)
+    assert isinstance(spec["exit"]["conditions_short"], list)
     assert spec["exit"]["stop_loss"]["mode"] in ("none", "stop_loss")
     assert spec["risk"]["balance"] > 0
 
     rules = describe(spec)
-    assert set(rules) >= {"long", "short", "exits", "stop_loss", "take_profit",
-                          "trailing", "opposite_signal", "max_bars"}
+    assert set(rules) >= {"long", "short", "exits", "exits_long", "exits_short",
+                          "stop_loss", "take_profit", "trailing",
+                          "opposite_signal", "max_bars"}
     assert all(isinstance(x, str) for x in rules["long"])
+
+
+def test_exit_rules_are_per_side_with_shared_fallback():
+    """Per-side exit lists win; the legacy shared list still applies to both."""
+    from sqx.strategy import exit_conditions
+
+    cond = {"indicator": "rsi", "output": "rsi", "operator": "gt",
+            "params": {"period": 14}, "operand": {"kind": "level", "value": 70}}
+    legacy = {"conditions": [cond]}
+    assert exit_conditions(legacy, "long") == [cond]
+    assert exit_conditions(legacy, "short") == [cond]
+
+    # An empty per-side list means "no indicator exit on this side".
+    per_side = {"conditions": [cond], "conditions_long": [],
+                "conditions_short": [cond]}
+    assert exit_conditions(per_side, "long") == []
+    assert exit_conditions(per_side, "short") == [cond]
+
+
+def test_generated_exits_are_sampled_per_side():
+    cfg = default_config(["USDJPY"])
+    cfg.direction = "long"
+    spec = sample_strategy(random.Random(7), cfg, "USDJPY")
+    assert spec["exit"]["conditions_short"] == []
+    assert "conditions" not in spec["exit"]
 
 
 def test_guaranteed_exit_path():
@@ -60,6 +87,7 @@ def test_guaranteed_exit_path():
         spec = sample_strategy(random.Random(seed), cfg)
         ex = spec["exit"]
         assert ex["stop_loss"]["mode"] != "none" or ex["take_profit"]["mode"] != "none"
+        assert ex["conditions_long"] or ex["conditions_short"] or ex["stop_loss"]["mode"] != "none"
 
 
 def test_default_order_type_is_market_only():
