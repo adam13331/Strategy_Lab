@@ -15,6 +15,7 @@ mod metrics;
 mod rng;
 mod sample;
 mod signals;
+mod sqx;
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -37,6 +38,10 @@ struct Args {
     sample_n: Option<usize>,
     time_indicators: bool,
     bench: bool,
+    fast: bool,
+    serve: bool,
+    supported: bool,
+    eval_indicator: bool,
     threads: Vec<usize>,
     reps: usize,
     seed: u64,
@@ -54,6 +59,10 @@ fn parse_args() -> Args {
         sample_n: None,
         time_indicators: false,
         bench: false,
+        fast: false,
+        serve: false,
+        supported: false,
+        eval_indicator: false,
         threads: vec![1],
         reps: 2,
         seed: 42,
@@ -84,6 +93,10 @@ fn parse_args() -> Args {
                     .collect();
             }
             "--bench" => a.bench = true,
+            "--fast" => a.fast = true,
+            "--serve" => a.serve = true,
+            "--supported" => a.supported = true,
+            "--eval-indicator" => a.eval_indicator = true,
             "--time-indicators" => a.time_indicators = true,
             "--symbol" => a.symbol = next(),
             "--timeframe" => a.timeframe = next(),
@@ -124,6 +137,7 @@ fn result_json(idx: usize, r: &BacktestResult) -> Value {
             "long": r.signal_counts.0,
             "short": r.signal_counts.1,
             "exit": r.signal_counts.2,
+            "exit_short": r.signal_counts.3,
         },
         "trades": trades,
         "daily_eq": r.daily_eq,
@@ -257,12 +271,14 @@ fn check_indicators(path: &Path, ctx: &Ctx, catalogue: &[Ind]) -> bool {
 }
 
 // --------------------------------------------------------------- bench mode
-fn bench(specs: &[Value], ctx: &Ctx, catalogue: &[Ind], threads: &[usize], reps: usize) {
+fn bench(specs: &[Value], ctx: &Ctx, catalogue: &[Ind], threads: &[usize], reps: usize,
+         fast: bool) {
     println!(
-        "bench: {} specs, threads {:?}, reps {}",
+        "bench: {} specs, threads {:?}, reps {}, fast {}",
         specs.len(),
         threads,
-        reps
+        reps,
+        fast
     );
     let mut rows: Map<String, Value> = Map::new();
 
@@ -279,7 +295,10 @@ fn bench(specs: &[Value], ctx: &Ctx, catalogue: &[Ind], threads: &[usize], reps:
         for spec in specs {
             let mut cache = Cache::new();
             let mut tm = signals::Timings::default();
-            let _ = run_backtest(spec, ctx, catalogue, &mut cache, if last { Some(&mut tm) } else { None });
+            let _ = run_backtest(
+                spec, ctx, catalogue, &mut cache,
+                if last { Some(&mut tm) } else { None }, fast, false,
+            );
             sig_ns += tm.signals_ns;
             ker_ns += tm.kernel_ns;
             met_ns += tm.metrics_ns;
@@ -322,7 +341,7 @@ fn bench(specs: &[Value], ctx: &Ctx, catalogue: &[Ind], threads: &[usize], reps:
                     s.spawn(move || {
                         for spec in part {
                             let mut cache = Cache::new();
-                            let _ = run_backtest(spec, ctx, catalogue, &mut cache, None);
+                            let _ = run_backtest(spec, ctx, catalogue, &mut cache, None, fast, false);
                         }
                     });
                 }
@@ -355,8 +374,110 @@ fn bench(specs: &[Value], ctx: &Ctx, catalogue: &[Ind], threads: &[usize], reps:
     );
 }
 
+// --------------------------------------------------------------- serve mode
+/// Long-lived evaluation server: one JSON request per stdin line, one result
+/// per stdout line.  The indicator store is shared across requests, so an
+/// attempt only pays for params this process has not computed yet -- the same
+/// reuse the Python cache gives, without the per-attempt Python overhead.
+fn serve(ctx: &Ctx, catalogue: &[Ind], fast: bool) {
+    use std::io::{BufRead, Write};
+
+    let store: signals::Store = Default::default();
+    let stdin = std::io::stdin();
+    let mut out = std::io::stdout();
+    let mut served = 0usize;
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else { break };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let req: Value = match serde_json::from_str(&line) {
+            Ok(v) => v,
+            Err(err) => {
+                let msg = json!({"ok": false, "error": err.to_string()});
+                writeln!(out, "{msg}").ok();
+                out.flush().ok();
+                continue;
+            }
+        };
+        let is_only = req.get("is_only").and_then(|v| v.as_bool()).unwrap_or(false);
+        let mut cache = Cache::shared(store.clone());
+        let spec = req["spec"].clone();
+        let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            run_backtest(&spec, ctx, catalogue, &mut cache, None, fast, is_only)
+        }));
+        let msg = match run {
+            Ok(r) => json!({"ok": true, "result": result_json(0, &r)}),
+            Err(_) => json!({"ok": false,
+                             "error": "unsupported indicator for this spec"}),
+        };
+        if writeln!(out, "{msg}").is_err() {
+            break;
+        }
+        out.flush().ok();
+        served += 1;
+    }
+    eprintln!("serve: {served} attempts");
+}
+
+// --------------------------------------------------- indicator parity modes
+/// Lists the `Sq*` ports so the Python side can decide what to send here.
+fn print_supported() {
+    println!("{}", json!({"mode": "supported", "ids": sqx::supported_ids()}));
+}
+
+/// One indicator per stdin line: `{"id": ..., "args": [...]}` -> its arrays.
+/// Used by `bench/rust/indicator_parity.py` to diff a port against Python.
+fn eval_indicators(ctx: &Ctx, catalogue: &[Ind]) {
+    use std::io::{BufRead, Write};
+
+    let series = indicators::Series {
+        open: &ctx.tf_open,
+        high: &ctx.tf_high,
+        low: &ctx.tf_low,
+        close: &ctx.tf_close,
+        volume: &ctx.tf_volume,
+    };
+    let stdin = std::io::stdin();
+    let mut out = std::io::stdout();
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else { break };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let req: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+        let id = req["id"].as_str().unwrap_or("");
+        let args: Vec<f64> = req["args"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|v| v.as_f64()).collect())
+            .unwrap_or_default();
+        let Some(ind) = catalogue.iter().find(|i| i.id == id).cloned() else {
+            let msg = json!({"ok": false, "error": format!("no catalogue entry for {id}")});
+            writeln!(out, "{msg}").ok();
+            out.flush().ok();
+            continue;
+        };
+        // One bad case must not take the whole parity run down.
+        let computed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            indicators::compute(id, &args, &series, &ctx.tf_ts, &ind)
+        }));
+        let msg = match computed {
+            Ok(arrays) => json!({"ok": true,
+                "keys": ind.outputs.iter().map(|o| o.key.clone()).collect::<Vec<_>>(),
+                "arrays": arrays}),
+            Err(_) => json!({"ok": false, "error": "panicked"}),
+        };
+        writeln!(out, "{msg}").ok();
+        out.flush().ok();
+    }
+}
+
 fn main() {
     let args = parse_args();
+    if args.supported {
+        print_supported();
+        return;
+    }
     let ctx = Ctx::load(&args.ctx).expect("context");
     let catalogue = catalogue::load(&args.catalogue);
     println!(
@@ -366,6 +487,16 @@ fn main() {
         ctx.day_ts.len(),
         catalogue.len()
     );
+
+    if args.eval_indicator {
+        eval_indicators(&ctx, &catalogue);
+        return;
+    }
+
+    if args.serve {
+        serve(&ctx, &catalogue, args.fast);
+        return;
+    }
 
     if args.time_indicators {
         let series = indicators::Series {
@@ -422,7 +553,7 @@ fn main() {
     let specs_path = args.specs.as_ref().expect("--specs required");
     let specs = load_specs(specs_path);
     if args.bench {
-        bench(&specs, &ctx, &catalogue, &args.threads, args.reps);
+        bench(&specs, &ctx, &catalogue, &args.threads, args.reps, args.fast);
         return;
     }
     let out = args.out.as_ref().expect("--out required");
@@ -430,7 +561,7 @@ fn main() {
     let t0 = Instant::now();
     for (i, spec) in specs.iter().enumerate() {
         let mut cache = Cache::new();
-        let r = run_backtest(spec, &ctx, &catalogue, &mut cache, None);
+        let r = run_backtest(spec, &ctx, &catalogue, &mut cache, None, args.fast, false);
         writeln!(f, "{}", result_json(i, &r)).unwrap();
     }
     f.flush().unwrap();

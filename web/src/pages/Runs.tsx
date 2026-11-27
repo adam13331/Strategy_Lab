@@ -21,6 +21,47 @@ const REASONS: Record<number, string> = {
   5: "Opposite signal", 6: "Session end", 7: "Max bars", 8: "OOS split", 9: "Data end",
 };
 
+type GridCol = {
+  key: string; label: string; num?: boolean;
+  sort?: string;              // server sort key; absent = not sortable
+  segment?: "is" | "oos";     // segment the filter reads from
+  metric?: string;            // metric the filter bounds; absent = not filterable
+};
+
+// One column spec drives the header controls and the body cells, so a column
+// can never be sortable/filterable in the header and missing from the rows.
+const GRID_COLS: GridCol[] = [
+  { key: "strategy", label: "Strategy", sort: "strategy_id" },
+  { key: "market", label: "Market", sort: "symbol" },
+  { key: "side", label: "Side" },
+  { key: "is_sharpe", label: "IS Sharpe", num: true, sort: "is_sharpe", segment: "is", metric: "sharpe" },
+  { key: "is_return_dd", label: "IS R/DD", num: true, sort: "is_return_dd", segment: "is", metric: "return_dd" },
+  { key: "is_profit_factor", label: "IS PF", num: true, sort: "is_profit_factor", segment: "is", metric: "profit_factor" },
+  { key: "is_trades", label: "IS trades", num: true, sort: "is_trades", segment: "is", metric: "trades" },
+  { key: "oos_sharpe", label: "OOS Sharpe", num: true, sort: "oos_sharpe", segment: "oos", metric: "sharpe" },
+  { key: "oos_return_dd", label: "OOS R/DD", num: true, sort: "oos_return_dd", segment: "oos", metric: "return_dd" },
+  { key: "oos_profit_factor", label: "OOS PF", num: true, sort: "oos_profit_factor", segment: "oos", metric: "profit_factor" },
+  { key: "oos_trades", label: "OOS trades", num: true, sort: "oos_trades", segment: "oos", metric: "trades" },
+  { key: "corr", label: "Corr", num: true },
+  { key: "score", label: "Score", num: true, sort: "score" },
+];
+
+const filterKey = (col: GridCol) => `${col.segment}_${col.metric}`;
+
+function gridCell(r: StrategyRow, col: GridCol): React.ReactNode {
+  switch (col.key) {
+    case "strategy": return <span className="mono">{r.strategy_id}</span>;
+    case "market": return <>{r.symbol} <span className="muted">{r.timeframe}</span></>;
+    case "side": return r.direction;
+    case "corr": return r.correlation_max == null ? "—" : fmt(r.correlation_max, 3);
+    case "score": return fmt(r.score, 3);
+  }
+  if (!col.metric) return "";
+  const metrics = col.segment === "is" ? r.metrics_is : r.metrics_oos;
+  const value = (metrics as unknown as Record<string, number>)[col.metric];
+  return col.metric === "trades" ? fmt(value, 0) : fmt(value);
+}
+
 const statusTone = (s: string) =>
   s === "completed" ? "good" : s === "failed" ? "bad" : s === "stopped" ? "warn" : "accent";
 
@@ -86,13 +127,14 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [packBusy, setPackBusy] = useState(false);
-  const [sort, setSort] = useState("score");
-  const [segment, setSegment] = useState("oos");
-  // Metric range filter: one metric, read from the IS/OOS segment chosen above.
-  // An empty bound is "no limit" on that side.
-  const [filterMetric, setFilterMetric] = useState("return_dd");
-  const [minValue, setMinValue] = useState("");
-  const [maxValue, setMaxValue] = useState("");
+  // The table header carries both controls: clicking a label sorts on that
+  // column, the caret opens a min/max range for it. Each IS/OOS column keeps its
+  // own segment and metric, so the filters are independent. An empty bound is
+  // "no limit" on that side.
+  const [sortKey, setSortKey] = useState("score");
+  const [order, setOrder] = useState<"asc" | "desc">("desc");
+  const [filters, setFilters] = useState<Record<string, { min: string; max: string }>>({});
+  const [openFilter, setOpenFilter] = useState<string | null>(null);
   const limit = 50;
 
   const selected = runs.find((r) => r.run_id === runId);
@@ -129,19 +171,19 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
     let alive = true;
     if (!silent) { setLoading(true); setError(null); }
     const q = new URLSearchParams({
-      run_id: runId, limit: String(limit), offset: String(offset), sort, segment,
+      run_id: runId, limit: String(limit), offset: String(offset), sort: sortKey, order,
     });
-    if (minValue !== "" || maxValue !== "") {
-      q.set("metric", filterMetric);
-      if (minValue !== "") q.set("min_value", minValue);
-      if (maxValue !== "") q.set("max_value", maxValue);
-    }
+    Object.entries(filters).forEach(([key, band]) => {
+      if (band.min === "" && band.max === "") return;
+      const [segment, metric] = key.split("_");
+      q.append("filter", `${segment}:${metric}:${band.min}:${band.max}`);
+    });
     api.get<any>(`/api/strategies?${q.toString()}`)
       .then((r) => { if (alive) { setRows(r.items); setTotal(r.total); } })
       .catch((e) => { if (alive && !silent) setError(String(e)); })
       .finally(() => { if (alive && !silent) setLoading(false); });
     return () => { alive = false; };
-  }, [runId, offset, sort, segment, filterMetric, minValue, maxValue]);
+  }, [runId, offset, sortKey, order, filters]);
 
   useEffect(() => loadRows(), [loadRows, status]);
 
@@ -177,6 +219,29 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
   }, [rows, query]);
 
   const splitTs = useMemo(() => equity.find((e) => e.segment === "OOS")?.ts, [equity]);
+
+  const activeFilters = useMemo(
+    () => Object.values(filters).filter((b) => b.min !== "" || b.max !== "").length,
+    [filters]);
+
+  function toggleSort(key: string) {
+    setOffset(0);
+    if (sortKey === key) setOrder(order === "asc" ? "desc" : "asc");
+    else { setSortKey(key); setOrder("desc"); }
+  }
+
+  function setBound(key: string, side: "min" | "max", value: string) {
+    setOffset(0);
+    setFilters((prev) => {
+      const band = prev[key] ?? { min: "", max: "" };
+      return { ...prev, [key]: { ...band, [side]: value } };
+    });
+  }
+
+  function clearFilters() {
+    setOffset(0);
+    setFilters({});
+  }
 
   async function stop() {
     if (!runId) return;
@@ -312,37 +377,10 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
       <Section title="Accepted strategies" subtitle={`${total} kept from run ${runId ?? "—"}`}
         right={
           <div className="toolbar-right">
-            <select value={sort} title="Sort by"
-              onChange={(e) => { setSort(e.target.value); setOffset(0); }}>
-              <option value="score">Score</option>
-              <option value="sharpe">Sharpe</option>
-              <option value="return_dd">Return / DD</option>
-              <option value="net_return">Net return</option>
-              <option value="profit_factor">Profit factor</option>
-              <option value="win_rate">Win rate</option>
-              <option value="max_dd">Max drawdown</option>
-              <option value="trades">Trades</option>
-            </select>
-            <select value={segment} title="Segment the sort and the filter read"
-              onChange={(e) => { setSegment(e.target.value); setOffset(0); }}>
-              <option value="oos">OOS</option>
-              <option value="is">IS</option>
-            </select>
-            <select value={filterMetric} title="Metric to filter on"
-              onChange={(e) => { setFilterMetric(e.target.value); setOffset(0); }}>
-              <option value="return_dd">Return / DD</option>
-              <option value="sharpe">Sharpe</option>
-              <option value="profit_factor">Profit factor</option>
-              <option value="net_return">Net return</option>
-              <option value="max_dd">Max drawdown</option>
-              <option value="win_rate">Win rate</option>
-            </select>
-            <input className="search" style={{ maxWidth: 90 }} type="number" step="any"
-              value={minValue} placeholder="min" title="Minimum (empty = no lower limit)"
-              onChange={(e) => { setMinValue(e.target.value); setOffset(0); }} />
-            <input className="search" style={{ maxWidth: 90 }} type="number" step="any"
-              value={maxValue} placeholder="max" title="Maximum (empty = no upper limit)"
-              onChange={(e) => { setMaxValue(e.target.value); setOffset(0); }} />
+            {activeFilters > 0 && (
+              <button className="btn ghost tiny" onClick={clearFilters}
+                title="Remove every column filter">Clear filters ({activeFilters})</button>
+            )}
             <input className="search" placeholder="Filter by id, symbol or side" value={query}
               onChange={(e) => setQuery(e.target.value)} />
             <button className="btn tiny" disabled={offset === 0}
@@ -356,27 +394,73 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
           <table className="table strategy-table">
             <thead>
               <tr>
-                <th>Strategy</th><th>Market</th><th>Side</th>
-                <th className="num">IS Sharpe</th><th className="num">IS R/DD</th><th className="num">IS trades</th>
-                <th className="num">OOS Sharpe</th><th className="num">OOS R/DD</th><th className="num">OOS trades</th>
-                <th className="num">Corr</th><th className="num">Score</th>
+                {GRID_COLS.map((col) => {
+                  const key = filterKey(col);
+                  const band = col.metric ? filters[key] : undefined;
+                  const on = !!band && (band.min !== "" || band.max !== "");
+                  return (
+                    <th key={col.key} className={col.num ? "num" : undefined}>
+                      <div className="th-inner">
+                        {col.sort ? (
+                          <button className="th-sort" onClick={() => toggleSort(col.sort!)}
+                            title={`Sort by ${col.label}`}>
+                            {col.label}
+                            <span className="sort-dir">
+                              {sortKey === col.sort ? (order === "asc" ? "↑" : "↓") : ""}
+                            </span>
+                          </button>
+                        ) : <span>{col.label}</span>}
+                        {col.metric && (
+                          <button className={`th-filter ${on ? "on" : ""}`}
+                            aria-label={`Filter ${col.label}`}
+                            title={`Filter ${col.label}`}
+                            onClick={() => setOpenFilter(openFilter === key ? null : key)}>
+                            ▾
+                          </button>
+                        )}
+                      </div>
+                      {col.metric && openFilter === key && (
+                        <div className="col-filter" onClick={(e) => e.stopPropagation()}>
+                          <div className="col-filter-row">
+                            <span>Min</span>
+                            <input type="number" step="any" autoFocus
+                              placeholder="no minimum"
+                              value={band?.min ?? ""}
+                              onChange={(e) => setBound(key, "min", e.target.value)} />
+                          </div>
+                          <div className="col-filter-row">
+                            <span>Max</span>
+                            <input type="number" step="any"
+                              placeholder="no maximum"
+                              value={band?.max ?? ""}
+                              onChange={(e) => setBound(key, "max", e.target.value)} />
+                          </div>
+                          <div className="col-filter-actions">
+                            <button className="btn tiny"
+                              onClick={() => setFilters((prev) => {
+                                const next = { ...prev };
+                                delete next[key];
+                                return next;
+                              })}>Clear</button>
+                            <button className="btn tiny primary"
+                              onClick={() => setOpenFilter(null)}>Done</button>
+                          </div>
+                        </div>
+                      )}
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>
               {filtered.map((r) => (
                 <tr key={r.strategy_id} className={`clickable ${selectedId === r.strategy_id ? "selected" : ""}`}
                   onClick={() => { setSelectedId(r.strategy_id); }}>
-                  <td className="mono">{r.strategy_id}</td>
-                  <td>{r.symbol} <span className="muted">{r.timeframe}</span></td>
-                  <td>{r.direction}</td>
-                  <td className="num">{fmt(r.metrics_is.sharpe)}</td>
-                  <td className="num">{fmt(r.metrics_is.return_dd)}</td>
-                  <td className="num">{fmt(r.metrics_is.trades, 0)}</td>
-                  <td className="num">{fmt(r.metrics_oos.sharpe)}</td>
-                  <td className="num">{fmt(r.metrics_oos.return_dd)}</td>
-                  <td className="num">{fmt(r.metrics_oos.trades, 0)}</td>
-                  <td className="num">{r.correlation_max == null ? "—" : fmt(r.correlation_max, 3)}</td>
-                  <td className="num">{fmt(r.score, 3)}</td>
+                  {GRID_COLS.map((col) => (
+                    <td key={col.key} className={col.num ? "num" : undefined}>
+                      {gridCell(r, col)}
+                    </td>
+                  ))}
                 </tr>
               ))}
             </tbody>

@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from .engine import (Context, IndicatorCache, execution_timeframe, load_context,
-                     run_backtest)
+                     pack_trades, run_backtest)
 
 try:
     import sqx_core as _sqx_core
@@ -21,6 +21,7 @@ try:
 except Exception:  # noqa: BLE001
     _sqx_core = None
     _HAS_RUST_CORR = False
+from . import validation
 from .settings import m1_path, result_dir, tf_path
 from .store import store
 from .strategy import (GenerateConfig, all_exit_conditions, sample_strategy,
@@ -308,6 +309,7 @@ class RunManager:
             from concurrent.futures import ThreadPoolExecutor, as_completed
             from .runtime import load_runtime
             from .engine import clear_indicator_cache
+            from . import rust_engine
 
             rt = load_runtime()
             workers = rt.effective_workers()
@@ -331,9 +333,63 @@ class RunManager:
             persist_thread = threading.Thread(target=_persist_worker, daemon=True)
             persist_thread.start()
 
+            min_trades = int(cfg.acceptance.is_gates.min_trades)
+            # The pre-gate may only reject what the full verdict would reject:
+            # that holds exactly while the in-sample segment is the one doing
+            # the gating (the default) -- with OOS gating on, the full run
+            # decides and no candidate is dropped early.
+            # Measured on XAUUSD M30: the in-sample half costs ~85% of a full
+            # attempt and only ~34% of candidates fail an IS gate, so the
+            # pre-gate is a net loss (0.69x) unless the gate set rejects far
+            # more.  It stays available for configs where it pays.
+            is_gated = (bool(cfg.split.oos_report_only)
+                        and __import__("os").environ.get("SQX_IS_GATE") == "1")
+
             def evaluate(pair):
                 sym, spec = pair
-                return run_backtest(spec, contexts[sym], IndicatorCache())
+                ctx = contexts[sym]
+                # The Rust engine evaluates a whole attempt (indicators,
+                # signals, fills, metrics) in one out-of-process call and keeps
+                # its indicator store across attempts.  It only knows the
+                # indicators ported to Rust, so a spec that uses anything else
+                # stays on the Python engine.
+                if rust_engine.supports(spec):
+                    if is_gated:
+                        # Only the pre-gate needs the in-sample half on its own.
+                        rs = rust_engine.evaluate(ctx, spec, is_only=True)
+                        if rs is not None:
+                            ok, why = validation.passes(
+                                rs["metrics_is"], cfg.acceptance.is_gates.model_dump())
+                            if not ok:
+                                rs["is_gate"] = f"is:{why}"
+                                return rs
+                            full = rust_engine.evaluate(ctx, spec)
+                            if full is not None:
+                                return full
+                    else:
+                        # One call returns both halves: the in-sample split is
+                        # part of the same pass, so asking for it twice would
+                        # double the cost of every attempt.
+                        full = rust_engine.evaluate(ctx, spec)
+                        if full is not None:
+                            return full
+                # Early gate: a candidate that already fails an in-sample gate
+                # can never be accepted, so the out-of-sample half is never
+                # simulated.  Survivors are then re-run in full.
+                if is_gated:
+                    is_res = run_backtest(spec, ctx, IndicatorCache(),
+                                          {"pack_trades": False, "is_only": True})
+                    ok, why = validation.passes(
+                        is_res["metrics_is"], cfg.acceptance.is_gates.model_dump())
+                    if not ok:
+                        is_res["is_gate"] = f"is:{why}"
+                        return is_res
+                else:
+                    is_res = None
+                # Most candidates are rejected on their metrics alone, so the
+                # per-trade dicts are left to the survivors (see pack_trades).
+                return run_backtest(spec, ctx, IndicatorCache(),
+                                    {"pack_trades": False})
 
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 while len(accepted_ids) < cfg.target_accepted and not st.stop.is_set():
@@ -406,7 +462,12 @@ class RunManager:
                                 result = res
                                 is_m = result["metrics_is"]
                                 oos_m = result["metrics_oos"]
-                                verdict = validate_result(result, cfg.acceptance, cfg.split)
+                                verdict = ({"accepted": False,
+                                            "reason": result["is_gate"],
+                                            "segment": "is", "ratios": {}}
+                                           if result.get("is_gate") else
+                                           validate_result(result, cfg.acceptance,
+                                                           cfg.split))
                                 if not verdict["accepted"]:
                                     reason = verdict["reason"]
                                     bucket = ("ratio_fail" if reason.startswith("ratio:") else
@@ -419,6 +480,10 @@ class RunManager:
                                     with st.lock:
                                         st.funnel["is_fail"] += 1
                                 else:
+                                    # Only now are the trade dicts needed (the
+                                    # cross-checks and the persisted parquet).
+                                    result["trades"] = pack_trades(
+                                        contexts[sym], result["trade_arrays"])
                                     # Cheap builder-time cross-checks run only for
                                     # candidates that already passed the gates.
                                     qc = quick_checks(spec, contexts[sym], result,
@@ -537,6 +602,7 @@ class RunManager:
                 st.finished_at = time.time()
             store.update_run(st.run_id, status=final, finished_at=datetime.now(),
                              stats_json=json.dumps(st.stats()))
+            rust_engine.close_all()
             if rt.clear_cache_after_run:
                 clear_indicator_cache()
         except Exception as exc:  # noqa: BLE001
@@ -550,6 +616,8 @@ class RunManager:
             try:
                 from .runtime import load_runtime
                 from .engine import clear_indicator_cache
+                from . import rust_engine
+                rust_engine.close_all()
                 if load_runtime().clear_cache_after_run:
                     clear_indicator_cache()
             except Exception:  # noqa: BLE001

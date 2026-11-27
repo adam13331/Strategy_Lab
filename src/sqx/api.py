@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -656,13 +656,47 @@ GRID_SORTS = {"score", "trades", "symbol", "strategy_id", "sharpe",
 
 # Metrics the grid can filter on with a min/max range.
 GRID_METRICS = {"sharpe", "return_dd", "profit_factor", "net_return",
-                "max_dd", "win_rate", "stagnation_days"}
+                "max_dd", "win_rate", "stagnation_days", "trades"}
+
+
+def _parse_filters(raw: list[str] | None) -> list[tuple[str, str, float | None, float | None]]:
+    """Parse ``segment:metric:min:max`` filter params from the grid headers.
+
+    An empty bound means no limit on that side; a filter with both bounds empty
+    is dropped. Malformed entries are ignored instead of failing the request.
+    """
+    parsed: list[tuple[str, str, float | None, float | None]] = []
+    for item in raw or ():
+        parts = str(item).split(":")
+        if len(parts) < 3:
+            continue
+        seg = parts[0].strip()
+        metric = parts[1].strip()
+        if seg not in ("is", "oos", "all") or metric not in GRID_METRICS:
+            continue
+        bounds: list[float | None] = []
+        for part in (parts[2], parts[3] if len(parts) > 3 else ""):
+            part = part.strip()
+            if not part:
+                bounds.append(None)
+                continue
+            try:
+                bounds.append(float(part))
+            except ValueError:
+                bounds.append(None)
+        if bounds[0] is None and bounds[1] is None:
+            continue
+        parsed.append((seg, metric, bounds[0], bounds[1]))
+    return parsed
 
 
 def _grid_value(row: dict[str, Any], key: str, segment: str) -> Any:
     if key == "score":
         return row.get("score")
     if key == "trades":
+        bucket = row.get(f"metrics_{segment}")
+        if bucket and bucket.get("trades") is not None:
+            return bucket.get("trades")
         return row.get("trades")
     if key in ("symbol", "strategy_id"):
         return row.get(key)
@@ -676,15 +710,19 @@ def _grid_rows(rows: list[dict[str, Any]], sort: str, order: str,
                segment: str, min_trades: float, min_sharpe: float,
                min_return_dd: float, min_net_return: float,
                metric: str = "", min_value: float | None = None,
-               max_value: float | None = None) -> list[dict[str, Any]]:
+               max_value: float | None = None,
+               filters: list[tuple[str, str, float | None, float | None]] | None = None
+               ) -> list[dict[str, Any]]:
     """Filter and sort a fetched page in memory (metric JSON is not indexed).
 
     ``metric`` with ``min_value`` / ``max_value`` is the general range filter: a
     missing bound means no limit on that side, and a row without the metric is
-    dropped only when a bound is actually set.
+    dropped only when a bound is actually set. ``filters`` holds the per-column
+    header filters, each already parsed as ``(segment, metric, min, max)``.
     """
     metric = metric if metric in GRID_METRICS else ""
     bounded = min_value is not None or max_value is not None
+    ranges = list(filters or ())
 
     def keep(r: dict[str, Any]) -> bool:
         # 0 means "no filter", not "must be positive": negative metrics are
@@ -706,15 +744,32 @@ def _grid_rows(rows: list[dict[str, Any]], sort: str, order: str,
                 return False
             if max_value is not None and value > max_value:
                 return False
+        for seg, name, low, high in ranges:
+            value = _grid_value(r, name, seg)
+            if value is None:
+                return False
+            try:
+                value = float(value)
+            except (TypeError, ValueError):
+                return False
+            if low is not None and value < low:
+                return False
+            if high is not None and value > high:
+                return False
         return True
 
     filtered = [r for r in rows if keep(r)]
+    # A header sort carries its segment in the key, e.g. ``is_sharpe``.
+    sort_segment = segment
     key = sort if sort in GRID_SORTS else "score"
+    if sort.startswith("is_") and sort[3:] in GRID_SORTS:
+        sort_segment, key = "is", sort[3:]
+    elif sort.startswith("oos_") and sort[4:] in GRID_SORTS:
+        sort_segment, key = "oos", sort[4:]
     desc = order != "asc"
 
     def value(row: dict[str, Any]) -> Any:
-        v = _grid_value(row, key, segment)
-        return v
+        return _grid_value(row, key, sort_segment)
 
     present = [r for r in filtered if value(r) is not None]
     missing = [r for r in filtered if value(r) is None]
@@ -731,15 +786,17 @@ def strategies(run_id: str | None = None, limit: int = 100,
                min_return_dd: float = 0,
                min_net_return: float = 0,
                metric: str = "", min_value: float | None = None,
-               max_value: float | None = None) -> dict[str, Any]:
+               max_value: float | None = None,
+               filters: list[str] = Query(default=[], alias="filter")) -> dict[str, Any]:
     segment = segment if segment in ("is", "oos", "all") else "oos"
     metric = metric if metric in GRID_METRICS else ""
+    ranges = _parse_filters(filters)
     if (sort or order == "asc" or min_trades or min_sharpe or min_return_dd
-            or min_net_return or metric):
+            or min_net_return or metric or ranges):
         rows = store.list_strategies(run_id, limit=5000, offset=0)
         rows = _grid_rows(rows, sort, order, segment, min_trades, min_sharpe,
                           min_return_dd, min_net_return, metric, min_value,
-                          max_value)
+                          max_value, ranges)
         return {"items": rows[offset:offset + limit], "total": len(rows),
                 "limit": limit, "offset": offset, "sort": sort or "score",
                 "segment": segment}

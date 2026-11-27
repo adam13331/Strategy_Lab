@@ -53,6 +53,7 @@ fn simulate(
     order_types: PyReadonlyArray1<i64>,
     order_dists: PyReadonlyArray2<'_, f64>,
     order_expiry: i64,
+    events: Option<PyReadonlyArray1<'_, i64>>,
 ) -> PyResult<(f64, f64, i64)> {
     // immutable slices
     let op = op.as_slice()?;
@@ -75,6 +76,12 @@ fn simulate(
     let order_types = order_types.as_slice()?;
     let order_dists = order_dists.as_slice()?;
     let n_orders = order_types.len();
+    // Bars where an entry can fire; empty = visit every bar.
+    let empty_events: [i64; 0] = [];
+    let events: &[i64] = match events.as_ref() {
+        Some(e) => e.as_slice()?,
+        None => &empty_events,
+    };
 
     // mutable slices
     let daily_eq = unsafe { daily_eq.as_slice_mut()? };
@@ -114,7 +121,36 @@ fn simulate(
         daily_eq[d] = balance;
     }
 
-    for i in 0..n {
+    let mut i = 0usize;
+    let mut ei = 0usize;
+    while i < n {
+        // Flat, no pending order and no entry signal on this bar: nothing
+        // can happen, so jump to the next bar that can enter.  Daily equity,
+        // peak and drawdown are constant while flat, so they are filled for
+        // the skipped days in one go -- exact, not an approximation.
+        if pos == 0 && !has_pending && !events.is_empty() {
+            while ei < events.len() && (events[ei] as usize) < i {
+                ei += 1;
+            }
+            let next = if ei < events.len() { events[ei] as usize } else { n };
+            if next > i {
+                if eq > peak {
+                    peak = eq;
+                }
+                let dd = if peak > 0.0 { (peak - eq) / peak } else { 0.0 };
+                if dd > maxdd {
+                    maxdd = dd;
+                }
+                let last = next.min(n) - 1;
+                let d0 = day_id[i] as usize;
+                let d1 = (day_id[last] as usize).min(n_days as usize - 1);
+                for d in d0..=d1 {
+                    daily_eq[d] = eq;
+                }
+                i = next;
+                continue;
+            }
+        }
         let ii = i as i64;
 
         // forced exits at bar open
@@ -328,9 +364,24 @@ fn simulate(
             if side != 0 {
                 if side == 1 {
                     entry_px = raw + half_spread + slippage;
-                    let dist_sl = if sl_mode == 1 { sl_fixed } else { sl_atr[i] };
-                    let dist_tp = if tp_mode == 1 { tp_fixed } else { tp_atr[i] };
-                    let dist_tr = trail_atr[i];
+                    // A disabled policy may be handed an empty array (the
+                    // caller skips building 33 MB of zeros), so only read the
+                    // series when the policy is actually active.
+                    let dist_sl = if sl_mode == 0 {
+                        0.0
+                    } else if sl_mode == 1 {
+                        sl_fixed
+                    } else {
+                        sl_atr[i]
+                    };
+                    let dist_tp = if tp_mode == 0 {
+                        0.0
+                    } else if tp_mode == 1 {
+                        tp_fixed
+                    } else {
+                        tp_atr[i]
+                    };
+                    let dist_tr = if trail_mode == 0 { 0.0 } else { trail_atr[i] };
                     if sl_mode != 0 && dist_sl <= 0.0 { side = 0; }
                     if tp_mode != 0 && dist_tp <= 0.0 { side = 0; }
                     if trail_mode != 0 && dist_tr <= 0.0 { side = 0; }
@@ -341,9 +392,24 @@ fn simulate(
                     }
                 } else {
                     entry_px = raw - half_spread - slippage;
-                    let dist_sl = if sl_mode == 1 { sl_fixed } else { sl_atr[i] };
-                    let dist_tp = if tp_mode == 1 { tp_fixed } else { tp_atr[i] };
-                    let dist_tr = trail_atr[i];
+                    // A disabled policy may be handed an empty array (the
+                    // caller skips building 33 MB of zeros), so only read the
+                    // series when the policy is actually active.
+                    let dist_sl = if sl_mode == 0 {
+                        0.0
+                    } else if sl_mode == 1 {
+                        sl_fixed
+                    } else {
+                        sl_atr[i]
+                    };
+                    let dist_tp = if tp_mode == 0 {
+                        0.0
+                    } else if tp_mode == 1 {
+                        tp_fixed
+                    } else {
+                        tp_atr[i]
+                    };
+                    let dist_tr = if trail_mode == 0 { 0.0 } else { trail_atr[i] };
                     if sl_mode != 0 && dist_sl <= 0.0 { side = 0; }
                     if tp_mode != 0 && dist_tp <= 0.0 { side = 0; }
                     if trail_mode != 0 && dist_tr <= 0.0 { side = 0; }
@@ -473,6 +539,7 @@ fn simulate(
         if dd > maxdd {
             maxdd = dd;
         }
+        i += 1;
     }
 
     if pos != 0 {

@@ -137,23 +137,10 @@ def _sq_supertrend(df: pd.DataFrame, st_mode: int = 1, atr_period: int = 24,
 
 def _sq_gann_hilo(df: pd.DataFrame, period: int = 10, **_):
     h, l, c = _high(df), _low(df), _close(df)
-    n = len(c)
     period = max(2, int(period))
     ma_high = _sma_series(h, period)
     ma_low = _sma_series(l, period)
-    line = _nan(n)
-    trend = np.zeros(n)
-    for i in range(period, n):
-        trend[i] = trend[i - 1]
-        if c[i] > ma_high[i - 1]:
-            trend[i] = 1.0
-        if c[i] < ma_low[i - 1]:
-            trend[i] = -1.0
-        if trend[i] > 0:
-            line[i] = ma_low[i]
-        elif trend[i] < 0:
-            line[i] = ma_high[i]
-    return {"line": line}
+    return {"line": _k.gann_hilo_line(h, l, c, ma_high, ma_low, period)}
 
 
 # ---------------------------------------------------------------- momentum
@@ -333,16 +320,14 @@ def _epoch(df: pd.DataFrame, ts=None) -> Array:
 
 def _runs(keys: Array) -> list[tuple[int, int]]:
     """Contiguous [start, end) blocks of equal keys (one block per session)."""
-    out: list[tuple[int, int]] = []
-    if len(keys) == 0:
-        return out
-    start = 0
-    for i in range(1, len(keys)):
-        if keys[i] != keys[i - 1]:
-            out.append((start, i))
-            start = i
-    out.append((start, len(keys)))
-    return out
+    keys = np.asarray(keys)
+    n = keys.shape[0]
+    if n == 0:
+        return []
+    cuts = np.flatnonzero(keys[1:] != keys[:-1]) + 1
+    bounds = np.concatenate((np.zeros(1, dtype=np.int64), cuts,
+                             np.array([n], dtype=np.int64)))
+    return [(int(bounds[i]), int(bounds[i + 1])) for i in range(bounds.shape[0] - 1)]
 
 
 def _period_keys(t: Array, kind: int) -> Array:
@@ -459,37 +444,8 @@ def _sq_session_ohlc(df: pd.DataFrame, price_type=1, start_hours=0,
     sid = np.searchsorted(starts, t, side="right") - 1
     sid = np.where((sid >= 0) & (t < ends[np.clip(sid, 0, len(ends) - 1)]), sid, -1)
 
-    history: list[dict[str, float]] = []
-    current: dict[str, float] | None = None
-    cur_id = -2
-    out = np.full(n, np.nan, dtype=np.float64)
-    for i in range(n):
-        s = int(sid[i])
-        if s < 0:
-            continue
-        if s != cur_id:
-            if current is not None:
-                history.append(current)
-            current = {"open": float(o[i]), "high": float(h[i]),
-                       "low": float(l[i]), "close": float(c[i])}
-            cur_id = s
-        else:
-            assert current is not None
-            current["high"] = max(current["high"], float(h[i]))
-            current["low"] = min(current["low"], float(l[i]))
-            current["close"] = float(c[i])
-        back = int(days_ago)
-        if back == 0:
-            row = current
-        elif back - 1 < len(history):
-            row = history[-back]
-        else:
-            row = None
-        if row is None:
-            continue
-        key = {1: "open", 2: "high", 3: "low", 4: "close"}.get(int(price_type), "open")
-        out[i] = row[key]
-    return {"value": out}
+    return {"value": _k.session_ohlc(o, h, l, c, sid, int(days_ago),
+                                     int(price_type))}
 
 
 def _sq_anchored_vwap(df: pd.DataFrame, session_type=1, std_dev_mult=1.0,
@@ -499,25 +455,10 @@ def _sq_anchored_vwap(df: pd.DataFrame, session_type=1, std_dev_mult=1.0,
     vol = _volume(df)
     t = _epoch(df, ts)
     runs = _runs(_period_keys(t, int(session_type)))
-    n = len(df)
-    vwap = np.full(n, np.nan, dtype=np.float64)
-    upper = np.full(n, np.nan, dtype=np.float64)
-    lower = np.full(n, np.nan, dtype=np.float64)
-    mult = float(std_dev_mult)
-    for s, e in runs:
-        cum_pv = cum_v = cum_pv2 = 0.0
-        for i in range(s, e):
-            tp = (h[i] + l[i] + c[i]) / 3.0
-            v = vol[i] if vol[i] > 0 else 1.0
-            cum_pv += tp * v
-            cum_v += v
-            cum_pv2 += tp * tp * v
-            vw = cum_pv / cum_v
-            variance = max(0.0, cum_pv2 / cum_v - vw * vw)
-            sd = float(np.sqrt(variance))
-            vwap[i] = vw
-            upper[i] = vw + mult * sd
-            lower[i] = vw - mult * sd
+    starts = np.fromiter((s for s, _ in runs), dtype=np.int64, count=len(runs))
+    ends = np.fromiter((e for _, e in runs), dtype=np.int64, count=len(runs))
+    vwap, upper, lower = _k.anchored_vwap(h, l, c, vol, starts, ends,
+                                          float(std_dev_mult))
     return {"vwap": vwap, "upper": upper, "lower": lower}
 
 
@@ -537,10 +478,10 @@ def _range_extremes(t: Array, from_time: str, to_time: str,
         edge[w] = (float(values[lo:hi].max()) if use_max else float(values[lo:hi].min())) \
             if hi > lo else np.nan
     done = np.searchsorted(ends, t, side="right") - 1
-    for i in range(len(t)):
-        w = done[i]
-        if w >= 0 and not np.isnan(edge[w]):
-            out[i] = edge[w]
+    has = done >= 0
+    picked = edge[np.where(has, done, 0)]
+    has &= ~np.isnan(picked)
+    out[has] = picked[has]
     return out
 
 

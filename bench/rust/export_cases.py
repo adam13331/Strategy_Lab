@@ -84,7 +84,14 @@ def write_context(ctx: engine.Context, path: Path) -> None:
         scalars = [ctx.split_idx, ctx.split_day, ctx.tf_seconds,
                    ctx.start_ts, ctx.end_ts]
         fh.write(struct.pack("<5q", *[int(s) for s in scalars]))
+        inst = engine.get_instrument(ctx.symbol)
+        contract = float(inst["contract_size"])
+        if inst.get("conversion") == "static":
+            contract *= float(inst.get("conversion_rate") or 1.0)
+        inverse = 1 if inst.get("conversion") == "inverse_price" else 0
+        # Appended tail (rust/sqx-gen/src/ctx.rs): older snapshots end after pip.
         fh.write(struct.pack("<d", engine.pip_size(ctx.symbol)))
+        fh.write(struct.pack("<dq", contract, inverse))
 
 
 def write_catalogue(path: Path) -> None:
@@ -96,7 +103,12 @@ def write_catalogue(path: Path) -> None:
             if p.choices:
                 dflt = float(p.choices.index(p.default)) if p.default in p.choices else 0.0
             else:
-                dflt = float(p.default)
+                try:
+                    dflt = float(p.default)
+                except (TypeError, ValueError):
+                    # String-typed defaults (e.g. a session clock) are metadata;
+                    # the sampler draws numeric values for these params anyway.
+                    dflt = 0.0
             lines.append(
                 f"PARAM {p.name} {p.min!r} {p.max!r} {p.step!r} "
                 f"{1 if p.integer else 0} {dflt!r} {choices or '-'}")

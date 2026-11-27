@@ -11,4 +11,4 @@ serde_json = "1"
 opt-level = 3
 codegen-units = 1
 lto = true
-panic = "abort"
+panic = "unwind"  # serve() catches panics per request; abort would kill the process

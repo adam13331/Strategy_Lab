@@ -205,3 +205,25 @@ def test_atr_limit_order_fills(context):
         "atr_period": 14, "atr_mult": 0.05}])
     res = engine.run_backtest(spec, context, engine.IndicatorCache())
     assert res["metrics_all"]["trades"] > 0
+
+
+def test_is_only_matches_in_sample(context):
+    """The in-sample pre-gate must not change the in-sample verdict.
+
+    ``is_only`` stops the forward pass at the split, so a position still open
+    there is closed by the end-of-data rule instead of by the boundary force
+    close.  Trade count and every bar before the last day stay identical, which
+    is what the gate reads.
+    """
+    full = engine.run_backtest(_spec(), context, engine.IndicatorCache(),
+                               {"pack_trades": False})
+    part = engine.run_backtest(_spec(), context, engine.IndicatorCache(),
+                               {"pack_trades": False, "is_only": True})
+    assert part["is_only"] is True
+    assert full["is_only"] is False
+    assert part["metrics_oos"] == {} and part["metrics_all"] == {}
+    assert part["metrics_is"]["trades"] == full["metrics_is"]["trades"]
+    assert len(part["daily_eq"]) == context.split_day + 1
+    keep = max(1, context.split_day - 1)
+    np.testing.assert_allclose(part["daily_eq"][:keep], full["daily_eq"][:keep],
+                               rtol=0.0, atol=1e-9)

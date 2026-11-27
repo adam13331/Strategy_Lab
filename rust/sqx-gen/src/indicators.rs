@@ -548,6 +548,10 @@ fn htf_offset(ts: &[i64], values: &[f64], tf: &str, offset: usize, want_max: boo
 
 // ------------------------------------------------------------------ dispatch
 pub fn compute(id: &str, args: &[f64], s: &Series, ts: &[i64], ind: &Ind) -> Vec<Vec<f64>> {
+    // The app generates on the `Sq*` ports; they live in their own module.
+    if let Some(v) = crate::sqx::compute(id, args, s, ts) {
+        return v;
+    }
     let ip = |k: usize| -> usize {
         let v = args.get(k).copied().unwrap_or_else(|| {
             ind.params

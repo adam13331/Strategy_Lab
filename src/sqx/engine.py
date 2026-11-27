@@ -445,24 +445,83 @@ def build_tf_signal(conditions: list[dict[str, Any]], cache: IndicatorCache,
 
 
 def _to_m1(tf_sig: np.ndarray, ctx: Context) -> np.ndarray:
+    """Place each signal bar's flag on the base bar that signal bar closes into.
+
+    ``tf_to_m1`` is strictly increasing, so every signal bar maps to one base
+    bar: this is a scatter, not a reduction.  ``np.maximum.at`` (a ufunc with
+    ``at``) did the same job but walks the whole 4M-element array in Python
+    callbacks, which is why it was one of the slowest lines in an attempt.
+    """
     out = np.zeros(len(ctx.m1_ts), dtype=np.uint8)
     idx = ctx.tf_to_m1
     valid = (idx >= 0) & (idx < len(out))
-    np.maximum.at(out, idx[valid], tf_sig[valid].astype(np.uint8))
+    tgt = idx[valid]
+    sig = tf_sig[valid]
+    if tgt.size and np.any(tgt[1:] == tgt[:-1]):
+        # A gap can land two signal bars on one base bar; keep the OR (a plain
+        # scatter would let the later False erase the earlier True).
+        np.maximum.at(out, tgt, sig.astype(np.uint8))
+    else:
+        out[tgt] = sig
     return out
 
 
+# Gathered ATR maps kept per context: 33 MB each, and a run only ever samples
+# a few periods, so a small LRU removes almost every per-attempt gather.
+_ATR_MEMO_MAX = 6
+
+# Stand-in series for a disabled policy: the kernel guards the read.
+_NO_M1 = np.zeros(0, dtype=np.float64)
+
+
+def _m1_index(ctx: Context) -> tuple[np.ndarray, np.ndarray | None]:
+    """``m1_prev_tf`` clamped into the TF frame, plus the leading -1 mask.
+
+    The mapping depends only on the bars, never on the strategy, so it is
+    sanitised once per context instead of once per policy per attempt.
+    """
+    cached = getattr(ctx, "_m1_prev_safe", None)
+    if cached is not None:
+        return cached
+    idx = np.asarray(ctx.m1_prev_tf, dtype=np.int64)
+    before = idx < 0
+    safe = np.clip(np.where(before, 0, idx), 0, max(0, len(ctx.tf_df) - 1))
+    cached = (safe, before if before.any() else None)
+    ctx._m1_prev_safe = cached
+    return cached
+
+
 def _atr_m1(period: int, cache: IndicatorCache, ctx: Context) -> np.ndarray:
-    price_atr = np.nan_to_num(
-        cache.get("SqATR", {"period": period}, ctx.tf_df)["atr"], nan=0.0)
-    mapped_idx = np.asarray(ctx.m1_prev_tf, dtype=np.int64)
-    out = np.zeros(len(mapped_idx), dtype=np.float64)
-    valid = mapped_idx >= 0
-    if valid.any():
-        clipped = np.clip(mapped_idx[valid], 0, len(price_atr) - 1)
-        out[valid] = price_atr[clipped]
-    out = np.nan_to_num(out, nan=0.0, posinf=0.0, neginf=0.0)
-    return out.astype(np.float64)
+    """Signal-frame ATR gathered onto the base bars it applies to.
+
+    The old version masked the 4M-element index, clipped the copy, gathered,
+    then ran two full-frame ``nan_to_num`` passes and an ``astype`` -- four
+    32 MB temporaries per policy.  Cleaning the small TF array first and doing
+    one gather produces bit-identical values.
+    """
+    # A run samples ATR periods from a handful of values, so the gathered map
+    # for a period is reused by every later attempt that picks it again.  The
+    # arrays are read-only for callers (they multiply into a new array).
+    memo = getattr(ctx, "_atr_m1_memo", None)
+    if memo is None:
+        memo = ctx._atr_m1_memo = {}
+    cached = memo.pop(period, None)
+    if cached is not None:
+        memo[period] = cached          # LRU: freshly used goes to the end
+        return cached
+
+    atr = cache.get("SqATR", {"period": period}, ctx.tf_df)["atr"]
+    atr = np.nan_to_num(np.asarray(atr, dtype=np.float64), nan=0.0,
+                        posinf=0.0, neginf=0.0)
+    safe, before = _m1_index(ctx)
+    out = atr[safe]
+    if before is not None:
+        out[before] = 0.0
+    out.flags.writeable = False
+    memo[period] = out
+    while len(memo) > _ATR_MEMO_MAX:
+        memo.pop(next(iter(memo)))
+    return out
 
 
 # -------------------------------------------------------------------- simulation
@@ -839,10 +898,15 @@ def _simulate(
     return eq, maxdd, trade_n
 
 
-def _simulate_dispatch(*args, **kwargs):
+def _simulate_dispatch(*args):
+    """Call the compiled kernel: Rust when built, numba otherwise.
+
+    The last argument is the optional event list, which only the Rust kernel
+    understands; the numba fallback always walks every bar.
+    """
     if _HAS_RUST:
-        return _sqx_core.simulate(*args, **kwargs)
-    return _simulate(*args, **kwargs)
+        return _sqx_core.simulate(*args)
+    return _simulate(*args[:-1])
 
 
 # ---------------------------------------------------------------------- metrics
@@ -930,14 +994,35 @@ def _opt_mask(opts: dict[str, Any], key: str, n: int) -> np.ndarray:
     return arr
 
 
+def pack_trades(ctx: Context, arrays: tuple[Any, ...]) -> list[dict[str, Any]]:
+    """Turn the kernel's per-trade arrays into the dicts the API and the
+    parquet write use.  Kept separate so an attempt can skip it entirely."""
+    entries, exits, sides, epx, xpx, pnls, reasons = arrays
+    m1_ts = ctx.m1_ts
+    return [
+        {
+            "entry_ts": str(pd.Timestamp(int(m1_ts[entries[k]]), unit="s")),
+            "exit_ts": str(pd.Timestamp(int(m1_ts[exits[k]]), unit="s")),
+            "side": "long" if sides[k] == 1 else "short",
+            "entry": round(float(epx[k]), 5),
+            "exit": round(float(xpx[k]), 5),
+            "pnl": round(float(pnls[k]), 2),
+            "reason": int(reasons[k]),
+        }
+        for k in range(len(pnls))
+    ]
+
+
 def run_backtest(spec: dict[str, Any], ctx: Context, cache: IndicatorCache,
                  options: dict[str, Any] | None = None) -> dict[str, Any]:
     opts = options or {}
     entry = spec["entry"]
     ex = spec["exit"]
     risk = spec["risk"]
-    long_sig = _to_m1(build_tf_signal(entry.get("long", []), cache, ctx), ctx)
-    short_sig = _to_m1(build_tf_signal(entry.get("short", []), cache, ctx), ctx)
+    entry_long_tf = build_tf_signal(entry.get("long", []), cache, ctx)
+    entry_short_tf = build_tf_signal(entry.get("short", []), cache, ctx)
+    long_sig = _to_m1(entry_long_tf, ctx)
+    short_sig = _to_m1(entry_short_tf, ctx)
     exit_long = _to_m1(build_tf_signal(exit_conditions(ex, "long"), cache, ctx), ctx)
     exit_short = _to_m1(build_tf_signal(exit_conditions(ex, "short"), cache, ctx), ctx)
 
@@ -945,6 +1030,18 @@ def run_backtest(spec: dict[str, Any], ctx: Context, cache: IndicatorCache,
     # 100 000-unit FX assumption.  ``static`` conversion folds the quote-to-
     # account rate into the contract size; ``inverse_price`` divides by the
     # trade's own price inside the kernel.
+    # Stop, target, trailing and pending-order distances are often all ATR
+    # policies on the same period; each map is a 4M-element gather, so build
+    # one per distinct period and share it.
+    atr_cache: dict[int, np.ndarray] = {}
+
+    def atr_m1(period: int) -> np.ndarray:
+        arr = atr_cache.get(period)
+        if arr is None:
+            arr = _atr_m1(period, cache, ctx)
+            atr_cache[period] = arr
+        return arr
+
     inst = get_instrument(ctx.symbol)
     instrument_pip = float(inst["pip_size"])
     instrument_contract = float(inst["contract_size"])
@@ -952,39 +1049,60 @@ def run_backtest(spec: dict[str, Any], ctx: Context, cache: IndicatorCache,
         instrument_contract *= float(inst.get("conversion_rate") or 1.0)
     inverse_quote = 1 if inst.get("conversion") == "inverse_price" else 0
 
+    # Disabled policies get an empty series: the kernel never reads it (a
+    # 33 MB block of zeros per policy per attempt is pure allocation cost).
     sl = ex["stop_loss"]
     tp = ex["take_profit"]
     tr = ex["trailing"]
     if sl.get("mode") == "none":
-        sl_mode, sl_fixed, sl_arr = 0, 0.0, np.zeros(len(ctx.m1_ts))
+        sl_mode, sl_fixed, sl_arr = 0, 0.0, _NO_M1
     elif sl.get("type") == "fixed":
         sl_mode, sl_fixed = 1, float(sl["pips"]) * instrument_pip
-        sl_arr = np.zeros(len(ctx.m1_ts))
+        sl_arr = _NO_M1
     else:
         sl_mode, sl_fixed = 2, 0.0
-        sl_arr = _atr_m1(int(sl["atr_period"]), cache, ctx) * float(sl["atr_mult"])
+        sl_arr = atr_m1(int(sl["atr_period"])) * float(sl["atr_mult"])
     if tp.get("mode") == "none":
-        tp_mode, tp_fixed, tp_arr = 0, 0.0, np.zeros(len(ctx.m1_ts))
+        tp_mode, tp_fixed, tp_arr = 0, 0.0, _NO_M1
     elif tp.get("type") == "fixed":
         tp_mode, tp_fixed = 1, float(tp["pips"]) * instrument_pip
-        tp_arr = np.zeros(len(ctx.m1_ts))
+        tp_arr = _NO_M1
     else:
         tp_mode, tp_fixed = 2, 0.0
-        tp_arr = _atr_m1(int(tp["atr_period"]), cache, ctx) * float(tp["atr_mult"])
+        tp_arr = atr_m1(int(tp["atr_period"])) * float(tp["atr_mult"])
     if tr.get("mode") == "none":
-        trail_mode, trail_arr = 0, np.zeros(len(ctx.m1_ts))
+        trail_mode, trail_arr = 0, _NO_M1
     else:
         trail_mode = 1
-        trail_arr = _atr_m1(int(tr["atr_period"]), cache, ctx) * float(tr["atr_mult"])
+        trail_arr = atr_m1(int(tr["atr_period"])) * float(tr["atr_mult"])
 
     n_m1 = len(ctx.m1_ts)
+    # In-sample pre-gate: simulate only up to the split and skip the OOS
+    # metrics.  A candidate that cannot reach the trade minimum in-sample can
+    # never be accepted, so its out-of-sample half is never simulated.
+    is_only = bool(opts.get("is_only"))
+    cut = min(int(ctx.split_idx), n_m1) if is_only else n_m1
+    # The bars just before the split can already belong to the split's day, so
+    # the in-sample window needs one slot past ``split_day``.
+    n_days = int(ctx.split_day) + 1 if is_only else len(ctx.day_ts)
+
+    def _win(arr):
+        """The bars the kernel should see (IS-only truncates at the split)."""
+        if not is_only or arr is None or getattr(arr, "ndim", 0) != 1:
+            return arr
+        return arr[:cut]
+
     execution = spec.get("execution") or {}
     raw_orders = execution.get("orders") or [{"type": "market"}]
     if not raw_orders:
         raw_orders = [{"type": "market"}]
     order_types = np.zeros(len(raw_orders), dtype=np.int64)
-    order_dists = np.zeros((len(raw_orders), n_m1), dtype=np.float64)
     pip = instrument_pip
+    # Market orders never read their distance series, so a single column is
+    # enough; only pending orders need the full per-bar distance.
+    all_market = all((o.get("type", "market") == "market") for o in raw_orders)
+    order_dists = np.zeros((len(raw_orders), 1 if all_market else n_m1),
+                           dtype=np.float64)
     for k, order in enumerate(raw_orders):
         typ = order.get("type", "market")
         if typ == "market":
@@ -994,12 +1112,12 @@ def run_backtest(spec: dict[str, Any], ctx: Context, cache: IndicatorCache,
         if order.get("distance_type", "fixed") == "fixed":
             order_dists[k, :] = float(order.get("pips", 0.0)) * pip
         else:
-            order_dists[k, :] = _atr_m1(
-                int(order.get("atr_period", 14)), cache, ctx) * float(
+            order_dists[k, :] = atr_m1(
+                int(order.get("atr_period", 14))) * float(
                     order.get("atr_mult", 0.5))
     order_expiry = int(execution.get("expiry_bars", 0) or 0)
 
-    daily_eq = np.zeros(len(ctx.day_ts), dtype=np.float64)
+    daily_eq = np.zeros(n_days, dtype=np.float64)
     max_trades = 100_000
     t_entry_i = np.zeros(max_trades, dtype=np.int64)
     t_exit_i = np.zeros(max_trades, dtype=np.int64)
@@ -1018,11 +1136,29 @@ def run_backtest(spec: dict[str, Any], ctx: Context, cache: IndicatorCache,
         entry_ok = np.array(ctx.entry_ok, dtype=np.uint8, copy=True)
         entry_ok[:min(start_bar, len(entry_ok))] = 0
 
+    # Bars on which an entry can fire.  While the strategy is flat with no
+    # pending order the kernel has nothing to do on the other bars, so it jumps
+    # over them (see ``sqx_core.simulate``); equity, peak and drawdown are
+    # constant there, so the skip is exact.  Built from the signal-frame hits
+    # (140k bars) rather than scanning 4M M1 bars.
+    events: np.ndarray | None = None
+    if _HAS_RUST and not any(k in opts for k in ("skip_entry", "skip_exit",
+                                                 "random_close", "events")):
+        hits = entry_long_tf | entry_short_tf
+        idx = ctx.tf_to_m1[hits]
+        idx = idx[(idx >= 0) & (idx < len(entry_ok))]
+        idx = idx[entry_ok[idx] != 0]
+        events = np.ascontiguousarray(idx, dtype=np.int64)
+
+    order_dists_win = order_dists[:, :cut] if is_only else order_dists
+    events_win = None if events is None else events[events < cut]
+
     final_eq, maxdd, trade_n = _simulate_dispatch(
-        ctx.m1_open, ctx.m1_high, ctx.m1_low, ctx.m1_close, ctx.m1_day_id,
-        len(ctx.day_ts), long_sig, short_sig, exit_long, exit_short,
-        entry_ok, ctx.force_close, ctx.split_idx,
-        sl_arr, tp_arr, trail_arr,
+        _win(ctx.m1_open), _win(ctx.m1_high), _win(ctx.m1_low), _win(ctx.m1_close),
+        _win(ctx.m1_day_id),
+        n_days, _win(long_sig), _win(short_sig), _win(exit_long), _win(exit_short),
+        _win(entry_ok), _win(ctx.force_close), (cut if is_only else ctx.split_idx),
+        _win(sl_arr), _win(tp_arr), _win(trail_arr),
         sl_mode, sl_fixed, tp_mode, tp_fixed, trail_mode,
         float(risk["fixed_lot"]), 1 if risk["sizing"] == "risk_percent" else 0,
         float(risk["risk_percent"]), float(risk["leverage"]),
@@ -1035,10 +1171,10 @@ def run_backtest(spec: dict[str, Any], ctx: Context, cache: IndicatorCache,
         float(risk["balance"]),
         daily_eq, t_entry_i, t_exit_i, t_side, t_entry_px, t_exit_px,
         t_pnl, t_reason,
-        _opt_mask(opts, "skip_entry", n_m1),
-        _opt_mask(opts, "skip_exit", n_m1),
-        _opt_mask(opts, "random_close", n_m1),
-        order_types, order_dists, order_expiry,
+        _opt_mask(opts, "skip_entry", cut),
+        _opt_mask(opts, "skip_exit", cut),
+        _opt_mask(opts, "random_close", cut),
+        order_types, order_dists_win, order_expiry, events_win,
     )
 
     trade_n = min(int(trade_n), max_trades)
@@ -1060,22 +1196,23 @@ def run_backtest(spec: dict[str, Any], ctx: Context, cache: IndicatorCache,
     base = float(risk["balance"])
     is_metrics = segment_metrics(is_eq, base, ctx.day_ts[:split_day],
                                  pnls[is_mask], int(is_mask.sum()))
-    oos_base = daily_eq[split_day - 1] if split_day > 0 else base
-    oos_metrics = segment_metrics(oos_eq, float(oos_base), ctx.day_ts[split_day:],
-                                  pnls[oos_mask], int(oos_mask.sum()))
-    all_metrics = segment_metrics(daily_eq, base, ctx.day_ts, pnls, trade_n)
+    if is_only:
+        # Only the in-sample verdict matters here: the gate rejects on it, and
+        # a survivor is re-run in full by the caller.
+        oos_metrics: dict[str, Any] = {}
+        all_metrics: dict[str, Any] = {}
+    else:
+        oos_base = daily_eq[split_day - 1] if split_day > 0 else base
+        oos_metrics = segment_metrics(oos_eq, float(oos_base), ctx.day_ts[split_day:],
+                                      pnls[oos_mask], int(oos_mask.sum()))
+        all_metrics = segment_metrics(daily_eq, base, ctx.day_ts, pnls, trade_n)
 
-    trades = []
-    for k in range(trade_n):
-        trades.append({
-            "entry_ts": str(pd.Timestamp(int(ctx.m1_ts[entries[k]]), unit="s")),
-            "exit_ts": str(pd.Timestamp(int(ctx.m1_ts[exits[k]]), unit="s")),
-            "side": "long" if sides[k] == 1 else "short",
-            "entry": round(float(epx[k]), 5),
-            "exit": round(float(xpx[k]), 5),
-            "pnl": round(float(pnls[k]), 2),
-            "reason": int(reasons[k]),
-        })
+    # A rejected candidate's trade list is never read, and packing it costs six
+    # ``round()`` calls plus two pandas timestamps per trade (thousands on M1
+    # fills), so the runner asks for the raw arrays and packs only survivors.
+    trade_arrays = (entries, exits, sides, epx, xpx, pnls, reasons)
+    trades = (pack_trades(ctx, trade_arrays)
+              if opts.get("pack_trades", True) else [])
 
     return {
         "metrics_is": is_metrics,
@@ -1084,9 +1221,11 @@ def run_backtest(spec: dict[str, Any], ctx: Context, cache: IndicatorCache,
         "daily_eq": daily_eq,
         "day_ts": ctx.day_ts,
         "trades": trades,
+        "trade_arrays": trade_arrays,
         "final_equity": float(final_eq),
         "max_dd_m1": float(maxdd * 100),
         "split_day": int(split_day),
+        "is_only": is_only,
         "signal_counts": {
             "long": int(long_sig.sum()), "short": int(short_sig.sum()),
             "exit": int(exit_long.sum()),

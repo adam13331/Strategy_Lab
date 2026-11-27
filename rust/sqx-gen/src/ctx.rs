@@ -38,6 +38,10 @@ pub struct Ctx {
     pub start_ts: i64,
     pub end_ts: i64,
     pub pip: f64,
+    /// Contract size and the quote->account conversion flag, appended to the
+    /// snapshot so the engine is not stuck on 100k-unit FX symbols.
+    pub contract: f64,
+    pub inverse: i64,
 }
 
 fn read_u32(r: &mut impl Read) -> io::Result<u32> {
@@ -103,6 +107,14 @@ impl Ctx {
         }
         let scalars = read_i64_arr(&mut f, 5)?;
         let pip = read_f64_arr(&mut f, 1)?[0];
+        // Optional tail (older snapshots stop after the pip size).
+        let mut contract = 100_000.0f64;
+        let mut inverse = 0i64;
+        let mut tail = vec![0u8; 16];
+        if f.read_exact(&mut tail).is_ok() {
+            contract = f64::from_le_bytes(tail[0..8].try_into().unwrap());
+            inverse = i64::from_le_bytes(tail[8..16].try_into().unwrap());
+        }
         Ok(Ctx {
             tf_ts: i64s[0].clone(),
             tf_close_ts: i64s[1].clone(),
@@ -129,6 +141,8 @@ impl Ctx {
             start_ts: scalars[3],
             end_ts: scalars[4],
             pip,
+            contract,
+            inverse,
         })
     }
 }

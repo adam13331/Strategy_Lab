@@ -1498,3 +1498,113 @@ def sr_percent_rank(h, l, c, atr, length, mode):
                     hits += 1
         out[i] = hits / ln * 100.0
     return out
+
+
+# ------------------------------------------------------- session / trend ports
+# These three used to run bar-by-bar in Python inside ``mt5_indicators`` and
+# dominated a cold generation attempt (hundreds of ms each on 140k bars).
+@njit(cache=True, nogil=True)
+def anchored_vwap(high, low, close, volume, starts, ends, mult):
+    """Session-anchored VWAP with volume-weighted standard-deviation bands."""
+    n = close.shape[0]
+    vwap = np.full(n, np.nan)
+    upper = np.full(n, np.nan)
+    lower = np.full(n, np.nan)
+    for k in range(starts.shape[0]):
+        s = starts[k]
+        e = ends[k]
+        cum_pv = 0.0
+        cum_v = 0.0
+        cum_pv2 = 0.0
+        for i in range(s, e):
+            tp = (high[i] + low[i] + close[i]) / 3.0
+            v = volume[i] if volume[i] > 0 else 1.0
+            cum_pv += tp * v
+            cum_v += v
+            cum_pv2 += tp * tp * v
+            vw = cum_pv / cum_v
+            variance = cum_pv2 / cum_v - vw * vw
+            if variance < 0.0:
+                variance = 0.0
+            sd = np.sqrt(variance)
+            vwap[i] = vw
+            upper[i] = vw + mult * sd
+            lower[i] = vw - mult * sd
+    return vwap, upper, lower
+
+
+@njit(cache=True, nogil=True)
+def gann_hilo_line(high, low, close, ma_high, ma_low, period):
+    """SqGannHiLo: trend flips on a close beyond the opposite shifted MA."""
+    n = close.shape[0]
+    line = np.full(n, np.nan)
+    trend = np.zeros(n)
+    for i in range(period, n):
+        trend[i] = trend[i - 1]
+        if close[i] > ma_high[i - 1]:
+            trend[i] = 1.0
+        if close[i] < ma_low[i - 1]:
+            trend[i] = -1.0
+        if trend[i] > 0:
+            line[i] = ma_low[i]
+        elif trend[i] < 0:
+            line[i] = ma_high[i]
+    return line
+
+
+@njit(cache=True, nogil=True)
+def session_ohlc(o, h, l, c, sid, days_ago, price_type):
+    """OHLC of the session ``days_ago`` sessions back (0 = the live session)."""
+    n = c.shape[0]
+    out = np.full(n, np.nan)
+    hs_o = np.empty(n)
+    hs_h = np.empty(n)
+    hs_l = np.empty(n)
+    hs_c = np.empty(n)
+    count = 0
+    cur_id = -2
+    cur_o = 0.0
+    cur_h = 0.0
+    cur_l = 0.0
+    cur_c = 0.0
+    back = days_ago
+    for i in range(n):
+        s = sid[i]
+        if s < 0:
+            continue
+        if s != cur_id:
+            if cur_id != -2:
+                hs_o[count] = cur_o
+                hs_h[count] = cur_h
+                hs_l[count] = cur_l
+                hs_c[count] = cur_c
+                count += 1
+            cur_o = o[i]
+            cur_h = h[i]
+            cur_l = l[i]
+            cur_c = c[i]
+            cur_id = s
+        else:
+            if h[i] > cur_h:
+                cur_h = h[i]
+            if l[i] < cur_l:
+                cur_l = l[i]
+            cur_c = c[i]
+        if back == 0:
+            ro, rh, rl, rc = cur_o, cur_h, cur_l, cur_c
+        elif back - 1 < count:
+            j = count - back
+            ro, rh, rl, rc = hs_o[j], hs_h[j], hs_l[j], hs_c[j]
+        else:
+            continue
+        if price_type == 1:
+            out[i] = ro
+        elif price_type == 2:
+            out[i] = rh
+        elif price_type == 3:
+            out[i] = rl
+        elif price_type == 4:
+            out[i] = rc
+        else:
+            out[i] = ro
+    return out

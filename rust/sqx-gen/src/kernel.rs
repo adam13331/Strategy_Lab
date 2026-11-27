@@ -124,6 +124,42 @@ pub struct Sim<'a> {
     pub order_types: &'a [i64],
     pub order_dists: &'a [OrderDist<'a>],
     pub order_expiry: i64,
+    /// 1 when P/L must be converted through the exit price (an account held in
+    /// the quote currency, e.g. USDJPY on a USD account), 0 for a direct quote.
+    pub inverse: i64,
+    /// Stop the forward pass after this many M1 bars (0 = all of them).  The
+    /// in-sample pre-gate never needs the out-of-sample segment.
+    pub stop_at: usize,
+    /// Bars on which an entry can fire, ascending.  Empty means "visit every
+    /// bar" (the reference path); a populated list lets the loop jump over
+    /// stretches where the strategy is flat and nothing can happen.
+    pub events: &'a [u32],
+}
+
+impl Sim<'_> {
+    /// P/L of a price move in account currency.  The kernel used to divide by
+    /// the exit price unconditionally, which is only right when the account is
+    /// held in the quote currency (``inverse == 1``).
+    #[inline(always)]
+    fn pnl(&self, diff: f64, px: f64, lots: f64) -> f64 {
+        let gross = diff * self.contract * lots;
+        if self.inverse == 1 {
+            gross / px
+        } else {
+            gross
+        }
+    }
+
+    /// Value of one pip for one lot, in account currency.
+    #[inline(always)]
+    fn pip_value(&self, px: f64) -> f64 {
+        let base = self.pip * self.contract;
+        if self.inverse == 1 {
+            base / px
+        } else {
+            base
+        }
+    }
 }
 
 pub struct SimOut {
@@ -134,7 +170,11 @@ pub struct SimOut {
 }
 
 pub fn simulate(s: &Sim) -> SimOut {
-    let n = s.cl.len();
+    let n = if s.stop_at > 0 && s.stop_at < s.cl.len() {
+        s.stop_at
+    } else {
+        s.cl.len()
+    };
     let n_days = s.n_days;
     let mut eq = s.balance;
     let mut peak = s.balance;
@@ -155,7 +195,36 @@ pub fn simulate(s: &Sim) -> SimOut {
     let mut pending_until = vec![0i64; n_orders];
     let mut has_pending = false;
 
-    for i in 0..n {
+    let mut i = 0usize;
+    let mut ei = 0usize;
+    while i < n {
+        // Flat, no pending order and no signal on this bar: nothing can
+        // happen here. Jump to the next bar that can enter (or to the end),
+        // and fill the daily equity / drawdown the skipped bars would have
+        // written -- all of them see the same flat equity, so this is exact.
+        if pos == 0 && !has_pending && !s.events.is_empty() {
+            while ei < s.events.len() && (s.events[ei] as usize) < i {
+                ei += 1;
+            }
+            let next = if ei < s.events.len() { s.events[ei] as usize } else { n };
+            if next > i {
+                if eq > peak {
+                    peak = eq;
+                }
+                let dd = if peak > 0.0 { (peak - eq) / peak } else { 0.0 };
+                if dd > maxdd {
+                    maxdd = dd;
+                }
+                let last = next.min(n) - 1;
+                let d0 = s.day_id[i] as usize;
+                let d1 = (s.day_id[last] as usize).min(n_days.saturating_sub(1));
+                for d in d0..=d1 {
+                    daily_eq[d] = eq;
+                }
+                i = next;
+                continue;
+            }
+        }
         // forced exits at the bar open
         if pos != 0 {
             let mut reason = 0i64;
@@ -175,10 +244,10 @@ pub fn simulate(s: &Sim) -> SimOut {
                 let pnl;
                 if pos == 1 {
                     exit_px = raw - s.half_spread - s.slippage;
-                    pnl = (exit_px - entry_px) * s.contract * lots_cur / exit_px;
+                    pnl = s.pnl(exit_px - entry_px, exit_px, lots_cur);
                 } else {
                     exit_px = raw + s.half_spread + s.slippage;
-                    pnl = (entry_px - exit_px) * s.contract * lots_cur / exit_px;
+                    pnl = s.pnl(entry_px - exit_px, exit_px, lots_cur);
                 }
                 eq += pnl - s.commission * lots_cur;
                 trades.push(Trade {
@@ -204,10 +273,10 @@ pub fn simulate(s: &Sim) -> SimOut {
                 let pnl;
                 if pos == 1 {
                     exit_px = raw - s.half_spread - s.slippage;
-                    pnl = (exit_px - entry_px) * s.contract * lots_cur / exit_px;
+                    pnl = s.pnl(exit_px - entry_px, exit_px, lots_cur);
                 } else {
                     exit_px = raw + s.half_spread + s.slippage;
-                    pnl = (entry_px - exit_px) * s.contract * lots_cur / exit_px;
+                    pnl = s.pnl(entry_px - exit_px, exit_px, lots_cur);
                 }
                 eq += pnl - s.commission * lots_cur;
                 trades.push(Trade {
@@ -234,10 +303,10 @@ pub fn simulate(s: &Sim) -> SimOut {
                 let pnl;
                 if pos == 1 {
                     exit_px = raw - s.half_spread - s.slippage;
-                    pnl = (exit_px - entry_px) * s.contract * lots_cur / exit_px;
+                    pnl = s.pnl(exit_px - entry_px, exit_px, lots_cur);
                 } else {
                     exit_px = raw + s.half_spread + s.slippage;
-                    pnl = (entry_px - exit_px) * s.contract * lots_cur / exit_px;
+                    pnl = s.pnl(entry_px - exit_px, exit_px, lots_cur);
                 }
                 eq += pnl - s.commission * lots_cur;
                 trades.push(Trade {
@@ -406,7 +475,7 @@ pub fn simulate(s: &Sim) -> SimOut {
                     if s.use_risk_pct == 1 && !s.sl.is_zero() {
                         let risk_money = eq * s.risk_pct / 100.0;
                         let pv = if entry_px > 0.0 {
-                            s.pip * s.contract / entry_px
+                            s.pip_value(entry_px)
                         } else {
                             0.0
                         };
@@ -489,9 +558,9 @@ pub fn simulate(s: &Sim) -> SimOut {
             }
             if reason != 0 {
                 let pnl = if pos == 1 {
-                    (exit_px - entry_px) * s.contract * lots_cur / exit_px
+                    s.pnl(exit_px - entry_px, exit_px, lots_cur)
                 } else {
-                    (entry_px - exit_px) * s.contract * lots_cur / exit_px
+                    s.pnl(entry_px - exit_px, exit_px, lots_cur)
                 };
                 eq += pnl - s.commission * lots_cur;
                 trades.push(Trade {
@@ -530,9 +599,9 @@ pub fn simulate(s: &Sim) -> SimOut {
 
         // mark to market
         let eq_mark = if pos == 1 {
-            eq + (s.cl[i] - entry_px) * s.contract * lots_cur / s.cl[i]
+            eq + s.pnl(s.cl[i] - entry_px, s.cl[i], lots_cur)
         } else if pos == -1 {
-            eq + (entry_px - s.cl[i]) * s.contract * lots_cur / s.cl[i]
+            eq + s.pnl(entry_px - s.cl[i], s.cl[i], lots_cur)
         } else {
             eq
         };
@@ -551,16 +620,17 @@ pub fn simulate(s: &Sim) -> SimOut {
         if dd > maxdd {
             maxdd = dd;
         }
+        i += 1;
     }
 
     if pos != 0 {
         let i = n - 1;
         let (exit_px, pnl) = if pos == 1 {
             let x = s.cl[i] - s.half_spread - s.slippage;
-            (x, (x - entry_px) * s.contract * lots_cur / x)
+            (x, s.pnl(x - entry_px, x, lots_cur))
         } else {
             let x = s.cl[i] + s.half_spread + s.slippage;
-            (x, (entry_px - x) * s.contract * lots_cur / x)
+            (x, s.pnl(entry_px - x, x, lots_cur))
         };
         eq += pnl - s.commission * lots_cur;
         trades.push(Trade {

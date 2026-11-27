@@ -4,6 +4,7 @@
 //! is keyed by (indicator, params, output) so only the output a rule actually
 //! uses is computed.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Instant;
@@ -16,15 +17,37 @@ use crate::indicators::{args_from_params, compute_subset, Series};
 use crate::kernel::{simulate, Dist, OrderDist, Sim, Trade};
 use crate::metrics::segment_metrics;
 
+/// Indicator arrays shared across attempts.  One serve process keeps a single
+/// store, so a param set drawn again is free -- the Rust twin of the Python
+/// indicator cache.
+#[derive(Default)]
+pub struct StoreInner {
+    map: HashMap<(String, Vec<u64>, String), Rc<Vec<f64>>>,
+    elems: usize,
+}
+/// Shared indicator arrays, bounded by elements rather than entries: an M1
+/// array is tens of millions of f64s, so an entry cap of a few thousand would
+/// still reach gigabytes.  Clearing on the budget keeps a serve process flat.
+pub type Store = Rc<RefCell<StoreInner>>;
+const STORE_MAX_ELEMS: usize = 24_000_000; // ~192 MB of f64 payload
+
 pub struct Cache {
-    entries: HashMap<(String, Vec<u64>, String), Rc<Vec<f64>>>,
+    store: Store,
     pub computes: usize,
 }
 
 impl Cache {
     pub fn new() -> Cache {
         Cache {
-            entries: HashMap::new(),
+            store: Store::default(),
+            computes: 0,
+        }
+    }
+
+    /// A cache over an existing store: results outlive the attempt.
+    pub fn shared(store: Store) -> Cache {
+        Cache {
+            store,
             computes: 0,
         }
     }
@@ -35,7 +58,7 @@ impl Cache {
             args.iter().map(|a| a.to_bits()).collect::<Vec<u64>>(),
             key.to_string(),
         );
-        if let Some(v) = self.entries.get(&k) {
+        if let Some(v) = self.store.borrow().map.get(&k) {
             return v.clone();
         }
         self.computes += 1;
@@ -47,7 +70,13 @@ impl Cache {
             volume: &ctx.tf_volume,
         };
         let out = Rc::new(compute_subset(&ind.id, args, &s, &ctx.tf_ts, ind, key));
-        self.entries.insert(k, out.clone());
+        let mut store = self.store.borrow_mut();
+        if store.elems + out.len() > STORE_MAX_ELEMS {
+            store.map.clear();
+            store.elems = 0;
+        }
+        store.elems += out.len();
+        store.map.insert(k, out.clone());
         out
     }
 }
@@ -67,7 +96,7 @@ pub struct BacktestResult {
     pub final_equity: f64,
     pub max_dd_m1: f64,
     pub split_day: i64,
-    pub signal_counts: (usize, usize, usize),
+    pub signal_counts: (usize, usize, usize, usize),
     pub trades: Vec<Trade>,
     pub daily_eq: Vec<f64>,
 }
@@ -231,6 +260,11 @@ fn atr_period(p: &Value) -> Option<usize> {
 /// ATR as % of close per timeframe bar, ready to be gathered through
 /// `m1_prev_tf` inside the kernel.
 fn atr_tf(period: usize, catalogue: &[Ind], ctx: &Ctx, cache: &mut Cache) -> Vec<f64> {
+    // The catalogue carries the SQX ids (`SqATR`), and its ATR output is
+    // already in price units, so no percent round trip is needed.
+    if let Some(ind) = catalogue.iter().find(|i| i.id == "SqATR") {
+        return cache.get(ind, &[period as f64], "atr", ctx).to_vec();
+    }
     let ind = cat(catalogue, "atr");
     let pct = cache.get(ind, &[period as f64], "atr_pct", ctx);
     (0..ctx.tf_close.len())
@@ -291,6 +325,8 @@ pub fn run_backtest(
     catalogue: &[Ind],
     cache: &mut Cache,
     mut timings: Option<&mut Timings>,
+    fast: bool,
+    is_only: bool,
 ) -> BacktestResult {
     let ex = &spec["exit"];
     let risk = &spec["risk"];
@@ -397,6 +433,17 @@ pub fn run_backtest(
 
     let t1 = Instant::now();
     let n_m1 = ctx.m1_ts.len();
+    // Bars on which an entry can fire: a signal that the session mask allows.
+    // Everything else is unreachable while the strategy is flat and no pending
+    // order is live, so the kernel jumps over those stretches.
+    let events: Vec<u32> = if fast {
+        (0..n_m1)
+            .filter(|&i| (long_sig[i] != 0 || short_sig[i] != 0) && ctx.entry_ok[i] != 0)
+            .map(|i| i as u32)
+            .collect()
+    } else {
+        Vec::new()
+    };
     let no_mask: Vec<u8> = Vec::new();
     let sizing = risk
         .get("sizing")
@@ -407,13 +454,22 @@ pub fn run_backtest(
         .and_then(|s| s.as_str())
         .unwrap_or("ignore");
 
+    // The in-sample pre-gate only needs the IS segment: stopping the forward
+    // pass at the split saves the whole OOS half of a rejected candidate.
+    let stop_at = if is_only { ctx.split_idx as usize } else { 0 };
+    let n_days = if is_only {
+        (ctx.split_day as usize).min(ctx.day_ts.len())
+    } else {
+        ctx.day_ts.len()
+    };
+
     let sim = Sim {
         op: &ctx.m1_open,
         hi: &ctx.m1_high,
         lo: &ctx.m1_low,
         cl: &ctx.m1_close,
         day_id: &ctx.m1_day_id,
-        n_days: ctx.day_ts.len(),
+        n_days,
         entry_long: &long_sig,
         entry_short: &short_sig,
         exit_long: &exit_long,
@@ -428,7 +484,7 @@ pub fn run_backtest(
         use_risk_pct: if sizing == "risk_percent" { 1 } else { 0 },
         risk_pct: num(risk, "risk_percent"),
         leverage: num(risk, "leverage"),
-        contract: 100_000.0,
+        contract: ctx.contract,
         pip: ctx.pip,
         half_spread: num(risk, "spread_pips") * ctx.pip / 2.0,
         slippage: num(risk, "slippage_pips") * ctx.pip / 2.0,
@@ -443,6 +499,9 @@ pub fn run_backtest(
         order_types: &order_types,
         order_dists: &order_dists,
         order_expiry,
+        inverse: ctx.inverse,
+        stop_at,
+        events: &events,
     };
     let _ = n_m1;
     let out = simulate(&sim);
@@ -466,7 +525,7 @@ pub fn run_backtest(
     }
 
     let is_metrics = segment_metrics(
-        &out.daily_eq[..split_day],
+        &out.daily_eq[..split_day.min(out.daily_eq.len())],
         base,
         &day_ts[..split_day],
         &is_pnls,
@@ -477,14 +536,22 @@ pub fn run_backtest(
     } else {
         base
     };
-    let oos_metrics = segment_metrics(
-        &out.daily_eq[split_day..],
-        oos_base,
-        &day_ts[split_day..],
-        &oos_pnls,
-        oos_pnls.len(),
-    );
-    let all_metrics = segment_metrics(&out.daily_eq, base, day_ts, &all_pnls, out.trades.len());
+    let oos_metrics = if is_only {
+        Map::new()
+    } else {
+        segment_metrics(
+            &out.daily_eq[split_day..],
+            oos_base,
+            &day_ts[split_day..],
+            &oos_pnls,
+            oos_pnls.len(),
+        )
+    };
+    let all_metrics = if is_only {
+        Map::new()
+    } else {
+        segment_metrics(&out.daily_eq, base, day_ts, &all_pnls, out.trades.len())
+    };
 
     let t3 = Instant::now();
     if let Some(tm) = timings.as_mut() {
@@ -504,6 +571,7 @@ pub fn run_backtest(
             long_sig.iter().filter(|v| **v != 0).count(),
             short_sig.iter().filter(|v| **v != 0).count(),
             exit_long.iter().filter(|v| **v != 0).count(),
+            exit_short.iter().filter(|v| **v != 0).count(),
         ),
         trades: out.trades,
         daily_eq: out.daily_eq,
