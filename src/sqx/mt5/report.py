@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from ..store import store
+from .compile import _file_stem
+from .paths import _read_text
 from .terminal import check_terminal
 
 __all__ = [

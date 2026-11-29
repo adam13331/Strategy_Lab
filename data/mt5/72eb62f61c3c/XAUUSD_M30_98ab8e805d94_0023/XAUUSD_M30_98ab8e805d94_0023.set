@@ -1,0 +1,10 @@
+InpSymbol=XAUUSD.TICK
+InpTimeframe=30
+InpLots=0.1
+InpSizing=0
+InpServerOffsetHours=0
+InpSpreadPips=0
+InpSlippagePips=0
+InpCommissionPerLot=0
+InpTradesFile=sqx_XAUUSD_M30_98ab8e805d94_0023_trades.csv
+InpJournal=true

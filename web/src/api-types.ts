@@ -19,6 +19,10 @@ export interface BlockRandomizeStage {
   p95_max_dd_multiple?: number;
 }
 
+export interface Body_portfolio_mt5_upload_api_portfolio_mt5_upload_post {
+  files: string[];
+}
+
 export interface CrossMarketStage {
   enabled?: boolean;
   alternate_symbols?: string[] | null;
@@ -91,6 +95,11 @@ export interface GenerateConfig {
   seed?: number;
 }
 
+export interface GenerationTemplateRequest {
+  name: string;
+  config: GenerateConfig;
+}
+
 export interface HTTPValidationError {
   detail?: ValidationError[];
 }
@@ -108,6 +117,29 @@ export interface ImportStrategyRequest {
 export interface IndicatorSetting {
   enabled?: boolean;
   params?: Record<string, ParamRange>;
+}
+
+export interface InstrumentUpdate {
+  contract_size?: number | null;
+  pip_size?: number | null;
+  tick_size?: number | null;
+  digits?: number | null;
+  min_lot?: number | null;
+  lot_step?: number | null;
+  commission_per_lot?: number | null;
+  spread_pips?: number | null;
+  slippage_pips?: number | null;
+  quote_currency?: string | null;
+  account_currency?: string | null;
+  conversion?: string | null;
+  conversion_rate?: number | null;
+}
+
+export interface ManualStrategyRequest {
+  spec: Record<string, unknown>;
+  bank_id?: string;
+  symbol?: string;
+  timeframe?: string;
 }
 
 export interface MonteCarloStage {
@@ -143,6 +175,18 @@ export interface Mt5PortfolioBuildRequest {
   strategy_ids?: string[];
 }
 
+export interface Mt5PortfolioRequest {
+  strategy_ids?: string[];
+  max_corr?: number;
+  vol_target?: number;
+  min_months?: number;
+  min_strategies?: number;
+  max_strategies?: number;
+  profile?: string;
+  profile_overrides?: Record<string, number>;
+  stages?: Record<string, Record<string, unknown>>;
+}
+
 export interface Mt5TesterRequest {
   path?: string;
   bank_id?: string;
@@ -157,6 +201,14 @@ export interface Mt5TesterRequest {
   login?: string;
   password?: string;
   server?: string;
+}
+
+export interface OptimizeBody {
+  bank_id?: string;
+  metric?: string;
+  max_variants?: number;
+  max_params?: number;
+  seed?: number;
 }
 
 export interface ParamRange {
@@ -221,6 +273,15 @@ export interface PriceCostStage {
   baseline_commission_per_lot?: number | null;
 }
 
+export interface ProfileBody {
+  bank_id?: string;
+  rounds?: number;
+  pct?: number;
+  min_profitable_pct?: number;
+  min_uniformity?: number;
+  seed?: number;
+}
+
 export interface QuickChecks {
   enabled?: boolean;
   start_bar?: boolean;
@@ -236,6 +297,19 @@ export interface QuickChecks {
 export interface ResampleRequest {
   symbol: string;
   timeframes: string[];
+}
+
+export interface RetestRequest {
+  bank_id: string;
+  strategy_ids?: string[];
+  symbol?: string;
+  timeframe?: string;
+  spread_mult?: number;
+  slippage_mult?: number;
+  commission_mult?: number;
+  oos_pct?: number;
+  quick_checks?: boolean;
+  name?: string | null;
 }
 
 export interface Risk {
@@ -267,6 +341,7 @@ export interface SettingsRequest {
   performance?: string;
   workers?: number;
   clear_cache_after_run?: boolean;
+  rust_only?: boolean;
 }
 
 export interface ShuffleStage {
@@ -337,6 +412,13 @@ export interface Trailing {
   atr_mult_min?: number;
   atr_mult_max?: number;
   atr_mult_step?: number;
+}
+
+export interface ValidateSpecRequest {
+  spec: Record<string, unknown>;
+  symbol?: string;
+  timeframe?: string;
+  oos_pct?: number;
 }
 
 export interface ValidationError {

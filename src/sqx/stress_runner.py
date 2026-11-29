@@ -17,7 +17,11 @@ from .engine import Context, load_context
 from .settings import bank_dir, m1_path, result_dir, tf_path
 from .store import store
 from .stress import (
-    STAGES, STAGE_LABELS, StressConfig,
+    STAGES, STAGE_LABELS, StressConfig, _baseline, merge_stage_metrics,
+    run_parameter_stage, run_price_cost_stage, run_shuffle_stage,
+    run_monte_carlo_stage, run_cross_market_stage, run_skip_trades_stage,
+    run_block_randomize_stage, run_degrade_execution_stage,
+    run_start_bar_stage, run_spread_slippage_stage,
 )
 
 
@@ -70,6 +74,57 @@ class StressState:
         return s
 
 
+def run_stage_for(key: str, prepared: dict[str, Any], stage_cfg: Any,
+                  cfg: StressConfig, pool=None, progress=None,
+                  stop_event=None) -> dict[str, Any]:
+    """Run one stage for one prepared strategy.
+
+    ``prepared`` is a row of the runner's prepared list: spec, context,
+    alternates and the baseline (``base``).  Every stage in ``STAGES`` must be
+    handled here; the pipeline dispatches them all.
+    """
+    if key == "parameter_sensitivity":
+        return run_parameter_stage(
+            prepared["spec"], prepared["ctx"], prepared["base"]["metrics_all"],
+            stage_cfg, cfg, pool, progress, stop_event)
+    if key == "price_cost_sensitivity":
+        return run_price_cost_stage(
+            prepared["spec"], prepared["ctx"], prepared["base"]["metrics_all"],
+            stage_cfg, cfg, pool, progress, stop_event)
+    if key == "trade_shuffling":
+        return run_shuffle_stage(
+            prepared["base"], stage_cfg, cfg, progress, stop_event)
+    if key == "monte_carlo":
+        return run_monte_carlo_stage(
+            prepared["spec"], prepared["ctx"], prepared["base"]["metrics_all"],
+            stage_cfg, cfg, pool, progress, stop_event)
+    if key == "cross_market_validation":
+        return run_cross_market_stage(
+            prepared["spec"], prepared["alternates"], stage_cfg, cfg, pool,
+            progress, stop_event)
+    # Optional retest/manipulation stages: they work on the baseline trade list
+    # or re-run the engine, never on another stage's output.
+    if key == "trade_skipping":
+        return run_skip_trades_stage(
+            prepared["base"], stage_cfg, cfg, progress, stop_event)
+    if key == "block_randomization":
+        return run_block_randomize_stage(
+            prepared["base"], stage_cfg, cfg, progress, stop_event)
+    if key == "execution_degradation":
+        return run_degrade_execution_stage(
+            prepared["base"], stage_cfg, cfg, progress, stop_event)
+    if key == "starting_bar":
+        return run_start_bar_stage(
+            prepared["spec"], prepared["ctx"],
+            prepared["base"]["metrics_all"], stage_cfg, cfg, pool,
+            progress, stop_event)
+    if key == "spread_slippage":
+        return run_spread_slippage_stage(
+            prepared["spec"], prepared["ctx"], stage_cfg, cfg, pool,
+            progress, stop_event)
+    raise ValueError(f"Unknown stress stage: {key}")
+
+
 def planned_tests(cfg: StressConfig, alternates: int) -> int:
     total = 0
     if cfg.parameter.enabled:
@@ -82,6 +137,18 @@ def planned_tests(cfg: StressConfig, alternates: int) -> int:
         total += cfg.monte_carlo.rounds
     if cfg.cross_market.enabled:
         total += alternates
+    # The optional retest/manipulation stages count too, or the progress rail
+    # reports a target the run then overruns.
+    if cfg.skip_trades.enabled:
+        total += cfg.skip_trades.rounds
+    if cfg.block_randomize.enabled:
+        total += cfg.block_randomize.rounds
+    if cfg.degrade_execution.enabled:
+        total += cfg.degrade_execution.rounds
+    if cfg.start_bar.enabled:
+        total += cfg.start_bar.rounds
+    if cfg.spread_slippage.enabled:
+        total += cfg.spread_slippage.rounds
     return total
 
 
@@ -213,11 +280,6 @@ class StressManager:
         return out
 
     def _run(self, st: StressState, rows: list[dict[str, Any]]) -> None:
-        from .stress import (
-            STAGES, _baseline, merge_stage_metrics, run_parameter_stage,
-            run_price_cost_stage, run_shuffle_stage, run_monte_carlo_stage,
-            run_cross_market_stage,
-        )
         cfg = st.config
         store.update_stress(st.stress_id, status="running",
                             started_at=datetime.now())
@@ -298,29 +360,13 @@ class StressManager:
             with st.lock:
                 st.strategies_total = len(prepared)
 
-            # Stage runner dispatch.
+            # Stage runner dispatch.  ``run_stage_for`` is module level so a
+            # test can prove that every stage in ``STAGES`` has a runner;
+            # leaving one out made enabling an optional stage crash the run
+            # with a bare ``ValueError(key)``.
             def runner_for(key, p, pool, progress, stop_event):
-                stage_cfg = cfg.stage_config(key)
-                if key == "parameter_sensitivity":
-                    return run_parameter_stage(
-                        p["spec"], p["ctx"], p["base"]["metrics_all"],
-                        stage_cfg, cfg, pool, progress, stop_event)
-                if key == "price_cost_sensitivity":
-                    return run_price_cost_stage(
-                        p["spec"], p["ctx"], p["base"]["metrics_all"],
-                        stage_cfg, cfg, pool, progress, stop_event)
-                if key == "trade_shuffling":
-                    return run_shuffle_stage(
-                        p["base"], stage_cfg, cfg, progress, stop_event)
-                if key == "monte_carlo":
-                    return run_monte_carlo_stage(
-                        p["spec"], p["ctx"], p["base"]["metrics_all"],
-                        stage_cfg, cfg, pool, progress, stop_event)
-                if key == "cross_market_validation":
-                    return run_cross_market_stage(
-                        p["spec"], p["alternates"], stage_cfg, cfg, pool,
-                        progress, stop_event)
-                raise ValueError(key)
+                return run_stage_for(key, p, cfg.stage_config(key), cfg, pool,
+                                     progress, stop_event)
 
             stages_by_sid: dict[str, dict[str, Any]] = {
                 p["sid"]: {} for p in prepared}

@@ -4,11 +4,22 @@ import { Badge, ErrorBox, Section } from "../../components";
 import type { StressResult, StressRun, StressStageResult } from "../../types";
 import { STAGE_KEYS, STAGE_SHORT, head, stageTone } from "./shared";
 
+/* A small status light instead of a word keeps each stage column narrow. */
+function Light({ tone, label }: {
+  tone: "good" | "bad" | "warn" | "neutral" | "accent"; label: string;
+}) {
+  return <span className={`light ${tone}`} role="img" aria-label={label} title={label} />;
+}
+
 /* Progress, survivor bank and the per-strategy stage verdict table. */
-export function StressResults({ current, goBanks }: {
+export function StressResults({ current, goBanks, onSendToMt5 }: {
   current: StressRun;
   goBanks?: (bankId?: string) => void;
+  onSendToMt5?: (ids: string[]) => void;
 }) {
+  // Strategies ticked here are handed to the MT5 parity backtester, which
+  // opens with exactly this selection. Survivors are the default hand-off.
+  const [selected, setSelected] = React.useState<string[]>([]);
   const done = current.strategies_done ?? 0;
   const total = current.strategies_total ?? 0;
   const progress = total ? Math.min(100, (done / total) * 100) : 0;
@@ -31,12 +42,17 @@ export function StressResults({ current, goBanks }: {
 
   const columns = STAGE_KEYS.filter((k) => rows.some((r) => r.stages?.[k]));
   const survived = rows.filter((r) => r.survival).length;
+  // Keep the ticks in step with the table: a strategy that is not listed
+  // cannot be sent forward.
+  const usable = selected.filter((id) => rows.some((r) => r.strategy_id === id));
+  const toggle = (id: string) => setSelected((cur) =>
+    cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]);
 
   /* The first stage the strategy failed, or "" when it has not failed. */
   const failedAt = (r: StressResult) => {
     for (const k of STAGE_KEYS) {
       const s: StressStageResult | undefined = r.stages?.[k];
-      if (s && s.status === "failed") return s.label || STAGE_SHORT[k] || k;
+      if (s && s.status === "failed") return STAGE_SHORT[k] || s.label || k;
     }
     return "";
   };
@@ -92,33 +108,63 @@ export function StressResults({ current, goBanks }: {
       )}
 
       <Section title="Strategy verdicts"
-        subtitle={`${survived} survived · ${rows.length} judged. Sequential walk: a failed stage marks the remaining stages as not run.`}>
-        <table className="table">
-          <thead><tr>
-            <th>Strategy</th><th>Verdict</th><th>Failed at</th><th className="num">Checks</th>
-            {columns.map((k) => <th key={k}>{STAGE_SHORT[k]}</th>)}
-          </tr></thead>
-          <tbody>
-            {rows.map((r: StressResult) => (
-              <tr key={r.strategy_id}>
-                <td className="mono">{r.strategy_id}</td>
-                <td><Badge tone={r.survival ? "good" : "bad"}>
-                  {r.survival ? "survived" : "failed"}</Badge></td>
-                <td className="muted">{r.survival ? "—" : (failedAt(r) || "—")}</td>
-                <td className="num">{pct(r.pass_rate * 100, 0)}</td>
-                {columns.map((k) => {
-                  const s: StressStageResult | undefined = r.stages?.[k];
-                  return <td key={k}>{s ? (
-                    <Badge tone={stageTone(s.status)}>{s.status.replace("_", " ")}</Badge>
-                  ) : <span className="muted">—</span>}</td>;
-                })}
-              </tr>
-            ))}
-            {!rows.length && (
-              <tr><td colSpan={12} className="muted">Waiting for the first verdict…</td></tr>
-            )}
-          </tbody>
-        </table>
+        subtitle={`${survived} survived · ${rows.length} judged. Green passed, red failed, amber stopped, hollow not run; hover a light for the stage.`}>
+        <div className="head-actions" style={{ marginBottom: 10 }}>
+          <button className="btn small" disabled={!rows.length}
+            onClick={() => setSelected(rows.filter((r) => r.survival).map((r) => r.strategy_id))}>
+            Select survivors
+          </button>
+          <button className="btn small" disabled={!rows.length}
+            onClick={() => setSelected(rows.map((r) => r.strategy_id))}>Select all</button>
+          <button className="btn small" disabled={!selected.length}
+            onClick={() => setSelected([])}>Clear</button>
+          <span className="muted">{usable.length} selected</span>
+          <button className="btn primary small" disabled={!usable.length || !onSendToMt5}
+            onClick={() => onSendToMt5?.(usable)}>
+            Send {usable.length || ""} to MT5 backtester
+          </button>
+        </div>
+        <div className="table-wrap">
+          <table className="table verdict-table">
+            <thead><tr>
+              <th />
+              <th>Strategy</th><th className="light-col">Verdict</th><th className="num">Checks</th>
+              {columns.map((k) => <th key={k} className="light-col" title={STAGE_SHORT[k]}>{STAGE_SHORT[k]}</th>)}
+            </tr></thead>
+            <tbody>
+              {rows.map((r: StressResult) => {
+                const failed = failedAt(r);
+                return (
+                  <tr key={r.strategy_id}>
+                    <td>
+                      <input type="checkbox" checked={selected.includes(r.strategy_id)}
+                        onChange={() => toggle(r.strategy_id)}
+                        aria-label={`select ${r.strategy_id}`} />
+                    </td>
+                    <td className="mono">{r.strategy_id}</td>
+                    <td className="light-col">
+                      <Light tone={r.survival ? "good" : "bad"}
+                        label={r.survival ? "survived" : `failed at ${failed || "a stage"}`} />
+                    </td>
+                    <td className="num">{pct(r.pass_rate * 100, 0)}</td>
+                    {columns.map((k) => {
+                      const s: StressStageResult | undefined = r.stages?.[k];
+                      return (
+                        <td key={k} className="light-col">
+                          <Light tone={s ? stageTone(s.status) : "neutral"}
+                            label={`${STAGE_SHORT[k] || k}: ${s ? s.status.replace("_", " ") : "not run"}`} />
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+              {!rows.length && (
+                <tr><td colSpan={13} className="muted">Waiting for the first verdict…</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       </Section>
     </>
   );

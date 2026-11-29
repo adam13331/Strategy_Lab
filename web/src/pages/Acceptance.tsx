@@ -1,6 +1,6 @@
 import React from "react";
 import { Field, Num, Section, Toggle } from "../components";
-import type { Config, Gates, QuickChecks, SplitPlan } from "../types";
+import type { Config, Diversification, Gates, QuickChecks, SplitPlan } from "../types";
 
 const ROWS: { key: keyof Gates; label: string; hint: string; step: number }[] = [
   { key: "min_trades", label: "Minimum trades", hint: "Closed trades in the segment", step: 1 },
@@ -22,6 +22,11 @@ const DEFAULT_SPLIT: SplitPlan = {
 };
 
 const DEFAULT_QC: QuickChecks = DEFAULT_SPLIT.quick_checks;
+
+const DEFAULT_DIV: Diversification = {
+  enabled: true, max_correlation: 0.90, min_trades: 20,
+  near_duplicate: true, family_cap: 0, family_cap_pct: 0,
+};
 
 function GateEditor({ title, subtitle, gates, onChange }: {
   title: string; subtitle: string; gates: Gates; onChange: (g: Gates) => void;
@@ -54,6 +59,11 @@ export function AcceptancePanel({ config, setConfig }: {
   };
   const setSplit = (patch: Partial<SplitPlan>) => upd((c) => {
     c.split = { ...(c.split ?? DEFAULT_SPLIT), ...patch };
+  });
+  const div: Diversification = config.acceptance?.diversification ?? DEFAULT_DIV;
+  const setDiv = (patch: Partial<Diversification>) => upd((c) => {
+    c.acceptance.diversification = {
+      ...(c.acceptance.diversification ?? DEFAULT_DIV), ...patch };
   });
   const setQc = (patch: Partial<QuickChecks>) => upd((c) => {
     const base = c.split ?? DEFAULT_SPLIT;
@@ -109,6 +119,47 @@ export function AcceptancePanel({ config, setConfig }: {
                 onChange={(v) => upd((c) => { c.acceptance[key] = v; })} />
             </Field>
           ))}
+        </div>
+      </Section>
+
+      <Section title="Diversification"
+        subtitle="A candidate that passed every gate still has to be more than another copy of what the bank holds."
+        right={<Toggle value={div.enabled}
+          onChange={(v) => setDiv({ enabled: v })}
+          label={div.enabled ? "On" : "Off"} />}>
+        <div className="form-grid">
+          <Field label="Max correlation"
+            hint="|Pearson| of in-sample daily returns against the accepted set.">
+            <Num value={div.max_correlation} min={0} max={1} step={0.05}
+              onChange={(v) => setDiv({ max_correlation: v })} />
+          </Field>
+          <Field label="Correlation min trades"
+            hint="Shorter histories are too noisy to compare.">
+            <Num value={div.min_trades} min={0} max={500} step={5}
+              onChange={(v) => setDiv({ min_trades: v })} />
+          </Field>
+          <Field label="Near duplicates"
+            hint="Same rules with neighbouring parameters count as one.">
+            <Toggle value={div.near_duplicate}
+              onChange={(v) => setDiv({ near_duplicate: v })}
+              label={div.near_duplicate ? "Rejected" : "Allowed"} />
+          </Field>
+          <Field label="Family cap"
+            hint="Maximum accepted strategies per rule family; 0 disables.">
+            <Num value={div.family_cap} min={0} max={1000} step={1}
+              onChange={(v) => setDiv({ family_cap: v })} />
+          </Field>
+          <Field label="Family cap share"
+            hint="Same cap as a share of the accepted target; used when the absolute cap is 0.">
+            <Num value={div.family_cap_pct} min={0} max={100} step={1} suffix="%"
+              onChange={(v) => setDiv({ family_cap_pct: v })} />
+          </Field>
+        </div>
+        <div className="note-box" style={{ marginTop: 12 }}>
+          Families group the same indicator set and exit policy regardless of parameter values.
+          The correlation gate clusters accepted strategies by their in-sample returns, so two different
+          rule sets that trade the same way are treated as one. Rejected candidates are counted under
+          "diversity" in the run funnel.
         </div>
       </Section>
 

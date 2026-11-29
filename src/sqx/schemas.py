@@ -67,6 +67,7 @@ class SettingsRequest(BaseModel):
     performance: str = "balanced"
     workers: int = 0
     clear_cache_after_run: bool = True
+    rust_only: bool = False
 
 
 class Mt5PathRequest(BaseModel):
@@ -99,6 +100,32 @@ class Mt5TesterRequest(BaseModel):
     deposit: float = 10000
     leverage: str = "1:30"
     model: int = 0          # 0 every tick .. 4 every tick based on real ticks
+    launch: bool = True
+    login: str = ""
+    password: str = ""
+    server: str = ""
+
+
+class Mt5BacktestRequest(BaseModel):
+    """A parity run: exported EAs in the real tester against our engine."""
+
+    path: str = ""
+    bank_id: str = ""
+    strategy_ids: list[str] = []
+    name: str | None = None
+    symbol: str = ""
+    model: int = 1                 # 1 = 1 minute OHLC
+    from_date: str = ""
+    to_date: str = ""
+    deposit: float = 10000
+    leverage: str = "1:30"
+    lots: float = 0.1
+    spread_pips: float = 0.0
+    slippage_pips: float = 0.0
+    commission_per_lot: float = 0.0
+    server_offset_hours: int = 0
+    tolerances: dict[str, float] = {}
+    timeout_sec: float = 1800
     launch: bool = True
     login: str = ""
     password: str = ""

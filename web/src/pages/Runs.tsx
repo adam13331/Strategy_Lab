@@ -3,7 +3,7 @@ import { api, dur, fmt, pct } from "../api";
 import {
   Badge, Empty, ErrorBox, Icon, LineChart, Loading, PageHeader, Section, SplitRail,
 } from "../components";
-import type { Metrics, RunInfo, StrategyDetail, StrategyRow } from "../types";
+import type { Config, Gates, Metrics, RunInfo, StrategyDetail, StrategyRow } from "../types";
 
 const FUNNEL: { key: string; label: string; tone: string }[] = [
   { key: "generated", label: "Tested", tone: "neutral" },
@@ -12,6 +12,7 @@ const FUNNEL: { key: string; label: string; tone: string }[] = [
   { key: "is_fail", label: "Failed in-sample", tone: "bad" },
   { key: "ratio_fail", label: "Decay ratio", tone: "warn" },
   { key: "quick_fail", label: "Cross-checks", tone: "warn" },
+  { key: "diversity", label: "Not diverse enough", tone: "accent" },
   { key: "oos_fail", label: "Failed OOS (enforced)", tone: "warn" },
   { key: "accepted", label: "Accepted", tone: "good" },
 ];
@@ -106,6 +107,166 @@ function MetricsTable({ isMetrics, oos }: { isMetrics: Metrics; oos: Metrics }) 
         })}
       </tbody>
     </table>
+  );
+}
+
+const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+const rng = (min?: number, max?: number, step?: number) =>
+  min === undefined || max === undefined ? "—"
+    : `${fmt(min, 0)}–${fmt(max, 0)}${step ? ` · step ${fmt(step, 2)}` : ""}`;
+
+function policyValue(p?: any): string {
+  if (!p) return "—";
+  if (p.mode === "never") return "off";
+  if (p.mode === "always" || p.mode === "use") {
+    return p.type === "atr"
+      ? `ATR ${rng(p.atr_period_min, p.atr_period_max, p.atr_period_step)} × ${rng(p.atr_mult_min, p.atr_mult_max, p.atr_mult_step)}`
+      : `${rng(p.pips_min, p.pips_max, p.pips_step)} pips`;
+  }
+  return p.mode || "—";
+}
+
+type ParamRow = { label: string; value: React.ReactNode };
+
+function ParamList({ rows }: { rows: ParamRow[] }) {
+  return (
+    <div className="config-list">
+      {rows.map((r) => (
+        <div key={r.label}><span>{r.label}</span><b>{r.value}</b></div>
+      ))}
+    </div>
+  );
+}
+
+function ParamCard({ title, children, wide }: {
+  title: string; children: React.ReactNode; wide?: boolean;
+}) {
+  return (
+    <div className={`param-card ${wide ? "wide" : ""}`}>
+      <h3>{title}</h3>
+      {children}
+    </div>
+  );
+}
+
+/* A run stores the whole config it was started with; this panel spells it out
+   so a finished generation can be read back without guessing. */
+function RunParameters({ cfg }: { cfg: Config }) {
+  const enabled = Object.entries(cfg.indicators || {}).filter(([, s]) => s.enabled);
+  const qc = cfg.split?.quick_checks;
+  const orders = cfg.orders;
+  const gateRows = (g?: Gates): ParamRow[] => [
+    { label: "Min trades", value: fmt(g?.min_trades, 0) },
+    { label: "Min Sharpe", value: fmt(g?.min_sharpe) },
+    { label: "Max stagnation", value: `${fmt(g?.max_stagnation_days, 0)} d` },
+    { label: "Min return / DD", value: fmt(g?.min_return_dd) },
+    { label: "Max drawdown", value: pct(g?.max_drawdown_pct) },
+    { label: "Min profit factor", value: fmt(g?.min_profit_factor) },
+    { label: "Min win rate", value: pct(g?.min_win_rate, 1) },
+  ];
+
+  return (
+    <details className="param-details">
+      <summary>
+        <span>Generation parameters</span>
+        <span className="muted">
+          {cfg.symbols?.join(", ")} · {cfg.timeframe} · {cfg.direction} · target {fmt(cfg.target_accepted, 0)}
+        </span>
+      </summary>
+      <div className="param-grid">
+        <ParamCard title="Universe">
+          <ParamList rows={[
+            { label: "Symbols", value: cfg.symbols?.join(", ") || "—" },
+            { label: "Timeframe", value: cfg.timeframe },
+            { label: "Direction", value: cfg.direction },
+            { label: "Opposite signal", value: cfg.opposite_signal },
+            { label: "Max entry indicators", value: fmt(cfg.max_entry_indicators, 0) },
+            { label: "Max exit indicators", value: fmt(cfg.max_exit_indicators, 0) },
+          ]} />
+        </ParamCard>
+        <ParamCard title="Search">
+          <ParamList rows={[
+            { label: "Target accepted", value: fmt(cfg.target_accepted, 0) },
+            { label: "OOS share", value: pct(cfg.oos_pct, 0) },
+            { label: "Seed", value: fmt(cfg.seed, 0) },
+            { label: "Quality", value: cfg.quality ?? cfg.generation_quality ?? "—" },
+            { label: "Precision", value: cfg.precision ?? cfg.generation_precision ?? "—" },
+            { label: "Model", value: fmt(cfg.model ?? cfg.generation_model, 0) },
+          ]} />
+        </ParamCard>
+        <ParamCard title="Exits">
+          <ParamList rows={[
+            { label: "Stop loss", value: policyValue(cfg.stop_loss) },
+            { label: "Take profit", value: policyValue(cfg.take_profit) },
+            { label: "Trailing", value: policyValue(cfg.trailing) },
+            { label: "Order types", value: orders?.types?.join(", ") || "—" },
+            { label: "Max orders", value: fmt(orders?.max_orders, 0) },
+            { label: "Order distance", value: orders?.distance_type === "atr"
+              ? `ATR ${rng(orders?.atr_period_min, orders?.atr_period_max, orders?.atr_period_step)} × ${rng(orders?.atr_mult_min, orders?.atr_mult_max, orders?.atr_mult_step)}`
+              : `${rng(orders?.pips_min, orders?.pips_max, orders?.pips_step)} pips` },
+            { label: "Expiry", value: `${rng(orders?.expiry_bars_min, orders?.expiry_bars_max, orders?.expiry_bars_step)} bars` },
+          ]} />
+        </ParamCard>
+        <ParamCard title="Risk">
+          <ParamList rows={[
+            { label: "Sizing", value: cfg.risk?.sizing === "risk_percent"
+              ? `risk ${pct(cfg.risk?.risk_percent, 2)}` : `${fmt(cfg.risk?.fixed_lot, 2)} lots` },
+            { label: "Leverage", value: `1:${fmt(cfg.risk?.leverage, 0)}` },
+            { label: "Balance", value: fmt(cfg.risk?.balance, 0) },
+            { label: "Spread", value: `${fmt(cfg.risk?.spread_pips, 1)} pips` },
+            { label: "Commission", value: fmt(cfg.risk?.commission_per_lot, 2) },
+            { label: "Slippage", value: `${fmt(cfg.risk?.slippage_pips, 1)} pips` },
+          ]} />
+        </ParamCard>
+        <ParamCard title="Session">
+          <ParamList rows={[
+            { label: "Hours", value: `${fmt(cfg.session?.start_hour, 0)}:00–${fmt(cfg.session?.end_hour, 0)}:00` },
+            { label: "Days", value: (cfg.session?.days || []).map((d) => DAY_NAMES[d]).join(" ") || "—" },
+            { label: "Close at end", value: cfg.session?.close_at_end ? "yes" : "no" },
+          ]} />
+        </ParamCard>
+        <ParamCard title="Acceptance · in-sample">
+          <ParamList rows={gateRows(cfg.acceptance?.is_gates)} />
+        </ParamCard>
+        <ParamCard title="Acceptance · out-of-sample">
+          <ParamList rows={gateRows(cfg.acceptance?.oos_gates)} />
+        </ParamCard>
+        <ParamCard title="OOS / IS decay floors">
+          <ParamList rows={[
+            { label: "Net return", value: fmt(cfg.acceptance?.min_oos_is_net_return) },
+            { label: "Sharpe", value: fmt(cfg.acceptance?.min_oos_is_sharpe) },
+            { label: "Return / DD", value: fmt(cfg.acceptance?.min_oos_is_return_dd) },
+            { label: "Profit factor", value: fmt(cfg.acceptance?.min_oos_is_profit_factor) },
+          ]} />
+        </ParamCard>
+        <ParamCard title="Split & cross-checks">
+          <ParamList rows={[
+            { label: "Purge", value: `${fmt(cfg.split?.purge_days, 0)} d` },
+            { label: "OOS report only", value: cfg.split?.oos_report_only ? "yes" : "no" },
+            { label: "Quick checks", value: qc?.enabled ? "on" : "off" },
+            { label: "Start-bar offsets", value: fmt(qc?.start_bar_offsets, 0) },
+            { label: "Cost multiplier", value: fmt(qc?.cost_multiplier, 2) },
+            { label: "Skipped trades", value: pct(qc?.skip_trade_pct, 1) },
+          ]} />
+        </ParamCard>
+        <ParamCard title={`Indicators · ${enabled.length} enabled`} wide>
+          {enabled.length > 0 ? (
+            <div className="config-list">
+              {enabled.map(([id, setting]) => (
+                <div key={id}>
+                  <span className="mono">{id}</span>
+                  <b className="wrap">
+                    {Object.entries(setting.params || {}).map(([name, p]) =>
+                      `${name} ${fmt(p.min, 0)}–${fmt(p.max, 0)}`).join(" · ") || "fixed"}
+                  </b>
+                </div>
+              ))}
+            </div>
+          ) : <p className="muted small">No indicators enabled.</p>}
+        </ParamCard>
+      </div>
+    </details>
   );
 }
 
@@ -374,6 +535,8 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
         </>
       )}
 
+      {cfg && <RunParameters cfg={cfg} />}
+
       <Section title="Accepted strategies" subtitle={`${total} kept from run ${runId ?? "—"}`}
         right={
           <div className="toolbar-right">
@@ -391,7 +554,7 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
           </div>
         }>
         {loading && rows.length === 0 ? <Loading what="Loading strategies" /> : (
-          <table className="table strategy-table">
+          <table className="table strategy-table strategy-table-fit">
             <thead>
               <tr>
                 {GRID_COLS.map((col) => {

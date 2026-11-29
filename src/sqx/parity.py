@@ -262,34 +262,40 @@ def compare_trades(py: pd.DataFrame, mt5: pd.DataFrame, pip_size: float,
     as drift instead of a wave of missing/extra trades.  Anything still unmatched
     is genuinely missing or extra.
     """
-    py = py.reset_index(drop=True)
-    mt5 = mt5.reset_index(drop=True)
+    py = py.sort_values("entry_ts").reset_index(drop=True)
+    mt5 = mt5.sort_values("entry_ts").reset_index(drop=True)
     tol = max(0, int(time_tolerance_sec))
     window = max(tol, int(match_window_sec))
+
+    # Row access through ``.iloc`` inside the matching loops costs ~100us per
+    # row: a 1.5k-by-1.2k comparison spent minutes there. Work on plain
+    # records and numpy arrays instead, so the run stays fast as trade counts
+    # grow.
+    py_recs = py.to_dict("records")
+    mt5_recs = mt5.to_dict("records")
+    py_t = py["entry_ts"].to_numpy(dtype="int64")
+    mt5_t = mt5["entry_ts"].to_numpy(dtype="int64")
+    py_side = py["side"].astype(str).to_numpy()
+    mt5_side = mt5["side"].astype(str).to_numpy()
+    used_py = np.zeros(len(py), dtype=bool)
+    used_mt5 = np.zeros(len(mt5), dtype=bool)
 
     matched: list[dict[str, Any]] = []
     missing_py: list[dict[str, Any]] = []
     extra_mt5: list[dict[str, Any]] = []
     side_flips: list[dict[str, Any]] = []
-    used_py: set[int] = set()
-    used_mt5: set[int] = set()
 
     i = j = 0
     while i < len(py) and j < len(mt5):
-        a = py.iloc[i]
-        b = mt5.iloc[j]
-        dt = int(b["entry_ts"]) - int(a["entry_ts"])
-        same_side = a["side"] == b["side"]
-        if same_side and abs(dt) <= tol:
-            matched.append({"py": a, "mt5": b, "entry_dt": dt})
-            used_py.add(i)
-            used_mt5.add(j)
-            i += 1
-            j += 1
-        elif abs(dt) <= tol:
-            side_flips.append({"py": a, "mt5": b, "entry_dt": dt})
-            used_py.add(i)
-            used_mt5.add(j)
+        dt = int(mt5_t[j]) - int(py_t[i])
+        a = py_recs[i]
+        b = mt5_recs[j]
+        if abs(dt) <= tol:
+            if py_side[i] == mt5_side[j]:
+                matched.append({"py": a, "mt5": b, "entry_dt": dt})
+            else:
+                side_flips.append({"py": a, "mt5": b, "entry_dt": dt})
+            used_py[i] = used_mt5[j] = True
             i += 1
             j += 1
         elif dt < -tol:
@@ -297,36 +303,29 @@ def compare_trades(py: pd.DataFrame, mt5: pd.DataFrame, pip_size: float,
         else:
             i += 1
 
-    # Pass 2: pair nearest same-side leftovers inside the drift window.
+    # Pass 2: pair nearest same-side leftovers inside the drift window. The
+    # candidates come from searchsorted on the sorted MT5 entries, so this is
+    # O(n log m) instead of a scan of every MT5 row per trade.
     for pi in range(len(py)):
-        if pi in used_py:
+        if used_py[pi]:
             continue
-        a = py.iloc[pi]
-        best_j = -1
-        best_dt = None
-        for mi in range(len(mt5)):
-            if mi in used_mt5:
-                continue
-            b = mt5.iloc[mi]
-            if b["side"] != a["side"]:
-                continue
-            dt = int(b["entry_ts"]) - int(a["entry_ts"])
-            if abs(dt) > window:
-                continue
-            if best_dt is None or abs(dt) < abs(best_dt):
-                best_j = mi
-                best_dt = dt
-        if best_j >= 0:
-            used_py.add(pi)
-            used_mt5.add(best_j)
-            matched.append({"py": a, "mt5": mt5.iloc[best_j],
-                            "entry_dt": int(best_dt)})
+        t = int(py_t[pi])
+        lo = int(np.searchsorted(mt5_t, t - window, side="left"))
+        hi = int(np.searchsorted(mt5_t, t + window, side="right"))
+        cand = np.arange(lo, hi) if hi > lo else np.empty(0, dtype=np.int64)
+        if len(cand):
+            cand = cand[(mt5_side[cand] == py_side[pi]) & ~used_mt5[cand]]
+        if len(cand):
+            best = int(cand[np.argmin(np.abs(mt5_t[cand] - t))])
+            used_py[pi] = used_mt5[best] = True
+            matched.append({"py": py_recs[pi], "mt5": mt5_recs[best],
+                            "entry_dt": int(mt5_t[best]) - t})
         else:
-            missing_py.append(a.to_dict())
+            missing_py.append(py_recs[pi])
 
     for mi in range(len(mt5)):
-        if mi not in used_mt5:
-            extra_mt5.append(mt5.iloc[mi].to_dict())
+        if not used_mt5[mi]:
+            extra_mt5.append(mt5_recs[mi])
 
     matched.sort(key=lambda m: int(m["py"]["entry_ts"]))
 

@@ -3,5 +3,6 @@
   "performance": "low_memory",
   "workers": 0,
   "clear_cache_after_run": true,
-  "terminal_path": ""
+  "rust_only": false,
+  "terminal_path": "/home/andris/.mt5/drive_c/Program Files/MetaTrader 5/"
 }

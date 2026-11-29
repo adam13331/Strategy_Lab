@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from .data import import_csv, list_csv_files, resample
 from .indicators import INDICATORS, catalogue
 from .instruments import infer, normalise
+from .mt5 import prefs as mt5_prefs
 from .mt5 import (check_terminal, compare_with_sqx, export_strategies,
                   launch_status, run_in_tester)
 from .portfolio import compose as compose_portfolio
@@ -37,6 +38,7 @@ from .schemas import (
     PortfolioExportRequest,
     Mt5TesterRequest,
     Mt5CompareRequest,
+    Mt5BacktestRequest,
     PortfolioRequest,
     Mt5PortfolioRequest,
     ValidateSpecRequest,
@@ -67,6 +69,7 @@ def _total_ram_mb() -> int:
 def _settings_payload() -> dict[str, Any]:
     from .runtime import load_runtime
     from .engine import indicator_cache_stats
+    from . import rust_engine
     rt = load_runtime()
     return {
         "settings": rt.__dict__,
@@ -77,7 +80,9 @@ def _settings_payload() -> dict[str, Any]:
         "effective": {
             "workers": rt.effective_workers(),
             "cache_budget_mb": round(rt.cache_budget_bytes() / (1024 * 1024)),
+            "engine_slots": rust_engine.max_processes(),
         },
+        "engine": {"rust_available": rust_engine.binary() is not None},
         "cache": indicator_cache_stats(),
         "terminal_path": rt.terminal_path,
     }
@@ -103,6 +108,7 @@ def put_settings(req: SettingsRequest) -> dict[str, Any]:
         performance=req.performance,
         workers=max(0, req.workers),
         clear_cache_after_run=bool(req.clear_cache_after_run),
+        rust_only=bool(req.rust_only),
     ))
     return _settings_payload()
 
@@ -526,6 +532,17 @@ def bank(bank_id: str) -> dict[str, Any]:
         raise HTTPException(404, "Bank not found")
     rec["strategies"] = store.list_bank_strategies(bank_id, limit=1000)
     return rec
+
+
+@app.get("/api/banks/{bank_id}/diversity")
+def bank_diversity(bank_id: str, threshold: float = 0.8,
+                   limit: int = 200) -> dict[str, Any]:
+    """Correlation, cluster and family report for one bank."""
+    from .diversity import bank_report
+    if not store.get_bank(bank_id):
+        raise HTTPException(404, "Bank not found")
+    return bank_report(bank_id, threshold=min(1.0, max(0.0, threshold)),
+                       limit=min(500, max(2, limit)))
 
 
 @app.get("/api/banks/{bank_id}/strategies/{strategy_id}")
@@ -1043,12 +1060,25 @@ def strategy_trades(strategy_id: str, limit: int = 1000) -> list[dict[str, Any]]
 
 
 # ----------------------------------------------------------------------- mt5
+@app.get("/api/mt5/config")
+def mt5_config() -> dict[str, Any]:
+    """Settings the parity page should start with (folder and spread)."""
+    prefs = mt5_prefs.load_prefs()
+    return {"path": mt5_prefs.terminal_path(),
+            "spread_pips": float(prefs.get("spread_pips") or 0)}
+
+
 @app.post("/api/mt5/check")
 def mt5_check(req: Mt5PathRequest) -> dict[str, Any]:
     try:
-        return check_terminal(req.path)
+        result = check_terminal(req.path)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(400, str(exc)) from exc
+    # Remember a folder that actually holds a usable terminal, so the next run
+    # (and a restarted server) does not ask for it again.
+    if result.get("ok") and (result.get("terminal") or {}).get("ok"):
+        mt5_prefs.remember_terminal_path(req.path)
+    return result
 
 
 @app.post("/api/mt5/build")
@@ -1200,6 +1230,90 @@ def mt5_tester_status(launch_id: str) -> dict[str, Any]:
         return launch_status(launch_id)
     except ValueError as exc:
         raise HTTPException(404, str(exc)) from exc
+
+
+# -------------------------------------------------- mt5 parity backtester
+@app.post("/api/mt5/backtest")
+def mt5_backtest_start(req: Mt5BacktestRequest) -> dict[str, Any]:
+    from .mt5_backtest import manager as mt5_manager
+    try:
+        return mt5_manager.start(req.model_dump(), req.name)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/mt5/backtest")
+def mt5_backtest_list(limit: int = 50) -> list[dict[str, Any]]:
+    from .mt5_backtest import manager as mt5_manager
+    return mt5_manager.list(min(200, max(1, limit)))
+
+
+@app.get("/api/mt5/backtest/{mt5_run_id}")
+def mt5_backtest_get(mt5_run_id: str) -> dict[str, Any]:
+    from .mt5_backtest import manager as mt5_manager
+    job = mt5_manager.get(mt5_run_id)
+    if job is not None:
+        snap = job.snapshot()
+        snap["results"] = store.list_mt5_results(mt5_run_id)
+        return snap
+    rec = store.get_mt5_run(mt5_run_id)
+    if not rec:
+        raise HTTPException(404, "MT5 backtest not found")
+    rec["results"] = store.list_mt5_results(mt5_run_id)
+    return rec
+
+
+@app.post("/api/mt5/backtest/{mt5_run_id}/stop")
+def mt5_backtest_stop(mt5_run_id: str) -> dict[str, Any]:
+    from .mt5_backtest import manager as mt5_manager
+    if not mt5_manager.stop(mt5_run_id):
+        raise HTTPException(404, "That MT5 backtest is not running")
+    return {"ok": True}
+
+
+@app.get("/api/mt5/backtest/{mt5_run_id}/events")
+def mt5_backtest_events(mt5_run_id: str):
+    from .mt5_backtest import manager as mt5_manager
+    if mt5_manager.get(mt5_run_id) is None:
+        rec = store.get_mt5_run(mt5_run_id)
+        if not rec:
+            raise HTTPException(404, "MT5 backtest not found")
+
+        def once():
+            payload = {"mt5_run_id": mt5_run_id, "status": rec["status"],
+                       "done": True}
+            yield f"data: {json.dumps(payload)}\n\n"
+        return StreamingResponse(once(), media_type="text/event-stream")
+
+    def stream():
+        last = None
+        while True:
+            job = mt5_manager.get(mt5_run_id)
+            if job is None:
+                yield ("data: " + json.dumps(
+                    {"mt5_run_id": mt5_run_id, "status": "unknown",
+                     "done": True}) + "\n\n")
+                return
+            snap = job.snapshot()
+            payload = dict(snap)
+            payload["done"] = snap["status"] in ("completed", "stopped", "failed")
+            blob = json.dumps(payload)
+            if blob != last:
+                last = blob
+                yield f"data: {blob}\n\n"
+            if payload["done"]:
+                return
+            time.sleep(1.0)
+
+    return StreamingResponse(stream(), media_type="text/event-stream")
+
+
+@app.get("/api/mt5/backtest/{mt5_run_id}/strategy/{strategy_id}")
+def mt5_backtest_strategy(mt5_run_id: str, strategy_id: str) -> dict[str, Any]:
+    rec = store.get_mt5_result(mt5_run_id, strategy_id)
+    if not rec:
+        raise HTTPException(404, "No result for that strategy yet")
+    return rec
 
 
 # ---------------------------------------------------------------- validation

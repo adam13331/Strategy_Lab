@@ -9,19 +9,13 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-import numpy as np
 import pandas as pd
 
 from .engine import (Context, IndicatorCache, execution_timeframe, load_context,
                      pack_trades, run_backtest)
 
-try:
-    import sqx_core as _sqx_core
-    _HAS_RUST_CORR = True
-except Exception:  # noqa: BLE001
-    _sqx_core = None
-    _HAS_RUST_CORR = False
 from . import validation
+from .diversity import DiversificationTracker, is_daily_returns
 from .settings import m1_path, result_dir, tf_path
 from .store import store
 from .strategy import (GenerateConfig, all_exit_conditions, sample_strategy,
@@ -98,6 +92,25 @@ def _warn_slow_indicators(cfg: GenerateConfig, contexts: dict[str, Any],
     return slow
 
 
+def _check_rust_only(config: GenerateConfig) -> None:
+    """Refuse a run that would quietly fall back to the Python engine."""
+    from .runtime import load_runtime
+    if not load_runtime().rust_only:
+        return
+    from . import rust_engine
+    if rust_engine.binary() is None:
+        raise ValueError(
+            "Rust-only mode is on, but the Rust engine binary is missing. "
+            "Build rust/sqx-gen (cargo build --release), or turn Rust-only "
+            "off in Settings.")
+    python_only = rust_engine.unsupported_indicators(config.indicators)
+    if python_only:
+        raise ValueError(
+            "Rust-only mode is on, but these enabled indicators are not "
+            "implemented by the Rust engine: " + ", ".join(python_only)
+            + ". Disable them, or turn Rust-only off in Settings.")
+
+
 class RunState:
     def __init__(self, run_id: str, config: GenerateConfig, attempts: int = 0,
                  accepted: int = 0, funnel: dict[str, Any] | None = None,
@@ -117,7 +130,7 @@ class RunState:
         self.funnel = {
             "generated": 0, "structural_duplicate": 0, "error": 0,
             "is_fail": 0, "oos_fail": 0, "ratio_fail": 0,
-            "quick_fail": 0, "accepted": 0,
+            "quick_fail": 0, "diversity": 0, "accepted": 0,
         }
         for key, value in (funnel or {}).items():
             if key in self.funnel:
@@ -193,6 +206,7 @@ class RunManager:
                         f"{sym} {tf} bars not built. Run resample first.")
         if not any(v.enabled for v in config.indicators.values()):
             raise ValueError("Enable at least one indicator")
+        _check_rust_only(config)
         if clear_banks:
             store.delete_banks(group="initial_generation")
         with self.lock:
@@ -243,6 +257,7 @@ class RunManager:
             config = GenerateConfig.model_validate(rec.get("config") or {})
         except Exception as exc:  # noqa: BLE001
             raise ValueError(f"Stored config cannot be replayed: {exc}") from exc
+        _check_rust_only(config)
         accepted = store.count_strategies(run_id)
         if accepted >= config.target_accepted:
             raise ValueError("This run already reached its target")
@@ -299,21 +314,24 @@ class RunManager:
             seen_hashes: set[str] = set()
             attempt = st.attempts
             new_accepted = 0
-            empty_batches = 0
             with st.lock:
                 st.accepted = len(accepted_ids)
                 st.funnel["accepted"] = len(accepted_ids)
             pending_attempts: list[tuple] = []
+            import contextlib
             import queue
             import threading
-            from concurrent.futures import ThreadPoolExecutor, as_completed
+            from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
             from .runtime import load_runtime
             from .engine import clear_indicator_cache
             from . import rust_engine
 
             rt = load_runtime()
             workers = rt.effective_workers()
-            batch_size = workers * 4
+            strict = bool(rt.rust_only)
+            window = workers * 4
+            _LOG.info("generation %s: %d workers, %d rust engine slots, rust-only=%s",
+                      st.run_id, workers, rust_engine.max_processes(), strict)
 
             persist_q: "queue.Queue[Any]" = queue.Queue()
 
@@ -333,7 +351,41 @@ class RunManager:
             persist_thread = threading.Thread(target=_persist_worker, daemon=True)
             persist_thread.start()
 
-            min_trades = int(cfg.acceptance.is_gates.min_trades)
+            # Attempt rows are written here, never on the loop: a DuckDB insert
+            # of 25 rows costs ~0.9 s, which was ~35 ms of every attempt.
+            attempts_q: "queue.Queue[Any]" = queue.Queue()
+
+            def _attempts_worker() -> None:
+                buf: list[tuple] = []
+                last_flush = time.time()
+                while True:
+                    try:
+                        task = attempts_q.get(timeout=1.0)
+                    except queue.Empty:
+                        if buf:
+                            store.insert_attempts(buf)
+                            buf = []
+                            last_flush = time.time()
+                        continue
+                    if task is None:
+                        if buf:
+                            store.insert_attempts(buf)
+                        attempts_q.task_done()
+                        break
+                    try:
+                        buf.extend(task)
+                        now = time.time()
+                        if len(buf) >= 500 or now - last_flush >= 2.0:
+                            store.insert_attempts(buf)
+                            buf = []
+                            last_flush = now
+                    except Exception:  # noqa: BLE001
+                        traceback.print_exc()
+                    attempts_q.task_done()
+
+            attempts_thread = threading.Thread(target=_attempts_worker, daemon=True)
+            attempts_thread.start()
+
             # The pre-gate may only reject what the full verdict would reject:
             # that holds exactly while the in-sample segment is the one doing
             # the gating (the default) -- with OOS gating on, the full run
@@ -348,12 +400,18 @@ class RunManager:
             def evaluate(pair):
                 sym, spec = pair
                 ctx = contexts[sym]
+                rust = rust_engine.supports(spec)
+                # In Rust-only mode a spec the Rust engine cannot run is an
+                # error, never a silent Python re-run.
+                if strict and not rust:
+                    raise RuntimeError(
+                        "rust-only: indicator not implemented by the Rust engine")
                 # The Rust engine evaluates a whole attempt (indicators,
                 # signals, fills, metrics) in one out-of-process call and keeps
                 # its indicator store across attempts.  It only knows the
                 # indicators ported to Rust, so a spec that uses anything else
                 # stays on the Python engine.
-                if rust_engine.supports(spec):
+                if rust:
                     if is_gated:
                         # Only the pre-gate needs the in-sample half on its own.
                         rs = rust_engine.evaluate(ctx, spec, is_only=True)
@@ -366,6 +424,9 @@ class RunManager:
                             full = rust_engine.evaluate(ctx, spec)
                             if full is not None:
                                 return full
+                        if strict:
+                            raise RuntimeError(
+                                "rust-only: the Rust engine returned no result")
                     else:
                         # One call returns both halves: the in-sample split is
                         # part of the same pass, so asking for it twice would
@@ -373,6 +434,9 @@ class RunManager:
                         full = rust_engine.evaluate(ctx, spec)
                         if full is not None:
                             return full
+                        if strict:
+                            raise RuntimeError(
+                                "rust-only: the Rust engine returned no result")
                 # Early gate: a candidate that already fails an in-sample gate
                 # can never be accepted, so the out-of-sample half is never
                 # simulated.  Survivors are then re-run in full.
@@ -391,119 +455,163 @@ class RunManager:
                 return run_backtest(spec, ctx, IndicatorCache(),
                                     {"pack_trades": False})
 
-            with ThreadPoolExecutor(max_workers=workers) as pool:
+            # Diversity limits: deterministic family/fingerprint caps plus a
+            # correlation gate on in-sample daily returns.
+            div_cfg = cfg.acceptance.diversification
+            tracker = (DiversificationTracker(div_cfg, cfg.target_accepted)
+                       if getattr(div_cfg, "enabled", False) else None)
+
+            # One executor per symbol where the worker count allows it: a worker
+            # thread then never switches bar context, so its Rust engine is
+            # built once and reused instead of being torn down and rebuilt (a
+            # ~300 MB snapshot reload) on every symbol change.
+            with contextlib.ExitStack() as pools_stack:
+                if len(cfg.symbols) <= workers:
+                    base, extra = divmod(workers, len(cfg.symbols))
+                    pools = {
+                        sym: pools_stack.enter_context(ThreadPoolExecutor(
+                            max_workers=base + (1 if i < extra else 0)))
+                        for i, sym in enumerate(cfg.symbols)
+                    }
+                else:
+                    shared_pool = pools_stack.enter_context(
+                        ThreadPoolExecutor(max_workers=workers))
+                    pools = {sym: shared_pool for sym in cfg.symbols}
+                # A fixed window of attempts stays in flight: the next candidate
+                # is submitted as soon as one finishes, so a slow backtest never
+                # holds the rest of a batch idle until its turn ends.
+                futures: dict[Any, tuple[str, dict[str, Any], str]] = {}
+                ready: list[tuple[str, dict[str, Any], str, bool, Any]] = []
+                old_draws = 0
+                old_limit = 200 * window
+                stop_sampling = False
                 while len(accepted_ids) < cfg.target_accepted and not st.stop.is_set():
-                    batch: list[tuple[str, dict[str, Any], str, bool]] = []
-                    for _ in range(batch_size):
+                    while not stop_sampling and len(futures) + len(ready) < window:
                         sym = rng.choice(cfg.symbols)
                         spec = sample_strategy(rng, cfg, sym)
                         h = spec_hash(spec)
                         if h in history_hashes:
+                            # Every draw repeating the history means the seed
+                            # stream is exhausted; stop instead of spinning.
+                            old_draws += 1
+                            if old_draws >= old_limit:
+                                _LOG.warning(
+                                    "generation %s: no unseen candidates left, stopping",
+                                    st.run_id)
+                                stop_sampling = True
+                                break
                             continue
+                        old_draws = 0
                         dup = h in seen_hashes
                         if not dup:
                             seen_hashes.add(h)
-                        batch.append((sym, spec, h, dup))
-                    if not batch:
-                        # Every sample repeated a candidate from the history;
-                        # give up instead of spinning on the same seed stream.
-                        empty_batches += 1
-                        if empty_batches >= 200:
-                            _LOG.warning(
-                                "generation %s: no unseen candidates left, stopping",
-                                st.run_id)
-                            break
-                        continue
-                    empty_batches = 0
-                    futures = {pool.submit(evaluate, (sym, spec)): i
-                               for i, (sym, spec, h, dup) in enumerate(batch) if not dup}
-
-                    def _completed():
-                        """Yield batch entries as their backtests finish.
-
-                        Waiting for a whole batch before recording anything made
-                        the run look frozen when one slow indicator took minutes.
-                        """
-                        for f in as_completed(futures):
-                            try:
-                                res = f.result()
-                            except Exception as exc:  # noqa: BLE001
-                                res = exc
-                            yield (*batch[futures[f]], res)
-                        for entry in batch:
-                            if entry[3]:
-                                yield (*entry, None)
-
-                    for sym, spec, h, dup, res in _completed():
-                        if len(accepted_ids) >= cfg.target_accepted:
-                            break
-                        attempt += 1
-                        is_m: dict[str, Any] = {}
-                        oos_m: dict[str, Any] = {}
-                        reason = ""
-                        status = "rejected"
-                        result = None
-                        corr_max = None
-                        nearest = None
-                        with st.lock:
-                            st.attempts = attempt
-                            st.funnel["generated"] += 1
-
                         if dup:
-                            reason = "structural_duplicate"
-                            with st.lock:
-                                st.funnel["structural_duplicate"] += 1
+                            # Structural duplicates are recorded without a backtest.
+                            ready.append((sym, spec, h, True, None))
                         else:
-                            if isinstance(res, Exception):
-                                reason = f"error:{type(res).__name__}: {res}"
+                            futures[pools[sym].submit(evaluate, (sym, spec))] = (sym, spec, h)
+                    if ready:
+                        sym, spec, h, dup, res = ready.pop(0)
+                    elif futures:
+                        finished, _ = wait(futures, return_when=FIRST_COMPLETED)
+                        fut = next(iter(finished))
+                        sym, spec, h = futures.pop(fut)
+                        try:
+                            res = fut.result()
+                        except Exception as exc:  # noqa: BLE001
+                            res = exc
+                        dup = False
+                    else:
+                        break
+                    if len(accepted_ids) >= cfg.target_accepted:
+                        break
+                    attempt += 1
+                    is_m: dict[str, Any] = {}
+                    oos_m: dict[str, Any] = {}
+                    reason = ""
+                    status = "rejected"
+                    result = None
+                    corr_max = None
+                    nearest = None
+                    with st.lock:
+                        st.attempts = attempt
+                        st.funnel["generated"] += 1
+
+                    if dup:
+                        reason = "structural_duplicate"
+                        with st.lock:
+                            st.funnel["structural_duplicate"] += 1
+                    else:
+                        if isinstance(res, Exception):
+                            reason = f"error:{type(res).__name__}: {res}"
+                            with st.lock:
+                                st.funnel["error"] += 1
+                        else:
+                            result = res
+                            is_m = result["metrics_is"]
+                            oos_m = result["metrics_oos"]
+                            verdict = ({"accepted": False,
+                                        "reason": result["is_gate"],
+                                        "segment": "is", "ratios": {}}
+                                       if result.get("is_gate") else
+                                       validate_result(result, cfg.acceptance,
+                                                       cfg.split))
+                            if not verdict["accepted"]:
+                                reason = verdict["reason"]
+                                bucket = ("ratio_fail" if reason.startswith("ratio:") else
+                                          "oos_fail" if reason.startswith("oos:") else
+                                          "is_fail")
                                 with st.lock:
-                                    st.funnel["error"] += 1
+                                    st.funnel[bucket] += 1
+                            elif is_m["trades"] == 0 or oos_m["trades"] == 0:
+                                reason = "no_trades"
+                                with st.lock:
+                                    st.funnel["is_fail"] += 1
                             else:
-                                result = res
-                                is_m = result["metrics_is"]
-                                oos_m = result["metrics_oos"]
-                                verdict = ({"accepted": False,
-                                            "reason": result["is_gate"],
-                                            "segment": "is", "ratios": {}}
-                                           if result.get("is_gate") else
-                                           validate_result(result, cfg.acceptance,
-                                                           cfg.split))
-                                if not verdict["accepted"]:
-                                    reason = verdict["reason"]
-                                    bucket = ("ratio_fail" if reason.startswith("ratio:") else
-                                              "oos_fail" if reason.startswith("oos:") else
-                                              "is_fail")
+                                # Only now are the trade dicts needed (the
+                                # cross-checks and the persisted parquet).
+                                result["trades"] = pack_trades(
+                                    contexts[sym], result["trade_arrays"])
+                                # Cheap builder-time cross-checks run only for
+                                # candidates that already passed the gates.
+                                qc = quick_checks(spec, contexts[sym], result,
+                                                  cfg.split.quick_checks,
+                                                  seed=int(h[:8], 16))
+                                if not qc["passed"]:
+                                    failed = [c["name"] for c in qc["checks"]
+                                              if not c.get("passed")]
+                                    reason = "quick:" + ",".join(failed)
                                     with st.lock:
-                                        st.funnel[bucket] += 1
-                                elif is_m["trades"] == 0 or oos_m["trades"] == 0:
-                                    reason = "no_trades"
-                                    with st.lock:
-                                        st.funnel["is_fail"] += 1
+                                        st.funnel["quick_fail"] += 1
                                 else:
-                                    # Only now are the trade dicts needed (the
-                                    # cross-checks and the persisted parquet).
-                                    result["trades"] = pack_trades(
-                                        contexts[sym], result["trade_arrays"])
-                                    # Cheap builder-time cross-checks run only for
-                                    # candidates that already passed the gates.
-                                    qc = quick_checks(spec, contexts[sym], result,
-                                                      cfg.split.quick_checks,
-                                                      seed=int(h[:8], 16))
-                                    if not qc["passed"]:
-                                        failed = [c["name"] for c in qc["checks"]
-                                                  if not c.get("passed")]
-                                        reason = "quick:" + ",".join(failed)
+                                    # Diversity comes last: a candidate that
+                                    # passed the gates is only worth a slot if
+                                    # it is not another copy of what the bank
+                                    # already holds.  Family and fingerprint
+                                    # checks are deterministic; correlation is
+                                    # one vectorised pass over the accepted
+                                    # in-sample returns.
+                                    returns = is_daily_returns(
+                                        result["daily_eq"], result["day_ts"],
+                                        result["split_day"])
+                                    div = (tracker.check(
+                                        spec, returns,
+                                        int(is_m.get("trades") or 0))
+                                        if tracker is not None else {})
+                                    if div.get("reject"):
+                                        reason = "diversity:" + str(div["reject"])
                                         with st.lock:
-                                            st.funnel["quick_fail"] += 1
+                                            st.funnel["diversity"] += 1
                                     else:
-                                        # Correlation de-duplication is intentionally
-                                        # NOT applied during generation; it is
-                                        # handled by the portfolio composer.
+                                        corr_max = div.get("corr_max")
+                                        nearest = div.get("nearest")
                                         sid = f"{sym}_{cfg.timeframe}_{st.run_id}_{len(accepted_ids)+1:04d}"
                                         accepted_ids.append(sid)
                                         new_accepted += 1
                                         persist_q.put((st, sid, spec, h, result,
                                                        corr_max, nearest))
+                                        if tracker is not None:
+                                            tracker.add(sid, spec, returns)
                                         status = "accepted"
                                         with st.lock:
                                             st.accepted = len(accepted_ids)
@@ -519,34 +627,37 @@ class RunManager:
                                                 "trades": oos_m.get("trades"),
                                                 "gate_segment": verdict["segment"],
                                                 "ratios": verdict["ratios"],
+                                                "corr_max": corr_max,
                                             })
 
-                        pending_attempts.append((
-                            st.run_id, attempt, sym, cfg.timeframe, status, reason,
-                            int(is_m.get("trades", 0)), int(oos_m.get("trades", 0)),
-                            float(is_m.get("sharpe", 0)), float(oos_m.get("sharpe", 0)),
-                            h, None,
-                        ))
-                        if len(pending_attempts) >= 25:
-                            store.insert_attempts(pending_attempts)
-                            pending_attempts = []
-                        with st.lock:
-                            st.current = {
-                                "symbol": sym,
-                                "is_sharpe": is_m.get("sharpe"),
-                                "oos_sharpe": oos_m.get("sharpe"),
-                                "reason": reason or None,
-                            }
+                    pending_attempts.append((
+                        st.run_id, attempt, sym, cfg.timeframe, status, reason,
+                        int(is_m.get("trades", 0)), int(oos_m.get("trades", 0)),
+                        float(is_m.get("sharpe", 0)), float(oos_m.get("sharpe", 0)),
+                        h, None,
+                    ))
+                    if len(pending_attempts) >= 100:
+                        attempts_q.put(pending_attempts)
+                        pending_attempts = []
+                    with st.lock:
+                        st.current = {
+                            "symbol": sym,
+                            "is_sharpe": is_m.get("sharpe"),
+                            "oos_sharpe": oos_m.get("sharpe"),
+                            "reason": reason or None,
+                        }
                     now = time.time()
-                    st._last_persist = now
-                    store.update_run(st.run_id, stats_json=json.dumps(st.stats()))
-                    if st.stop.is_set():
-                        break
+                    if now - st._last_persist >= 2.0:
+                        st._last_persist = now
+                        store.update_run(st.run_id,
+                                         stats_json=json.dumps(st.stats()))
 
             persist_q.put(None)
             persist_thread.join()
             if pending_attempts:
-                store.insert_attempts(pending_attempts)
+                attempts_q.put(pending_attempts)
+            attempts_q.put(None)
+            attempts_thread.join()
             # Bank the accepted strategies as an "initial generation" databank.
             try:
                 if new_accepted:
@@ -624,47 +735,6 @@ class RunManager:
                 pass
 
     # ------------------------------------------------------------------ helpers
-    @staticmethod
-    def _returns(daily_eq: np.ndarray, split_day: int, base: float) -> np.ndarray:
-        eq = daily_eq[:split_day]
-        if len(eq) == 0:
-            return np.array([])
-        aug = np.concatenate(([base], eq.astype(np.float64)))
-        r = np.diff(aug) / np.where(aug[:-1] == 0, np.nan, aug[:-1])
-        return r
-
-    @staticmethod
-    def _correlation(result: dict[str, Any], accepted: list[dict[str, Any]],
-                     threshold: float, method: str, base: float) -> tuple[float | None, str | None]:
-        rets = RunManager._returns(result["daily_eq"], result["split_day"], base)
-        if not accepted:
-            return None, None
-        m = min(len(rets), min((len(a["rets"]) for a in accepted), default=len(rets)))
-        if m < 30:
-            return None, None
-        x = np.ascontiguousarray(rets[:m], dtype=np.float64)
-        mat = np.ascontiguousarray(
-            np.array([a["rets"][:m] for a in accepted], dtype=np.float64))
-        if _HAS_RUST_CORR:
-            best, idx = _sqx_core.best_correlation(x, mat, method)
-        else:
-            best, idx = -2.0, -1
-            for r, a in enumerate(accepted):
-                y = mat[r]
-                if np.std(y) == 0:
-                    continue
-                if method == "spearman":
-                    c = float(pd.Series(x).corr(pd.Series(y), method="spearman"))
-                else:
-                    c = float(np.corrcoef(x, y)[0, 1])
-                if np.isfinite(c) and c > best:
-                    best, idx = c, r
-        if idx < 0 or not np.isfinite(best):
-            return None, None
-        if best < -2.0 + 1e-12:
-            return None, None
-        return (best if best > -2.0 else None), accepted[idx]["id"]
-
     def _persist_strategy(self, st: RunState, sid: str, spec: dict[str, Any],
                           h: str, result: dict[str, Any], corr_max: float | None,
                           nearest: str | None) -> None:

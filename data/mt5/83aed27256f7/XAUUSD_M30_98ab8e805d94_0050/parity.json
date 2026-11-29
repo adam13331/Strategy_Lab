@@ -1,0 +1,33 @@
+{
+  "passed": false,
+  "counts": {
+    "python": 1246,
+    "mt5": 0,
+    "matched": 0
+  },
+  "message": "The tester closed before finishing the run (exit code 186); it wrote neither a report nor a trade journal. Tester log: 2025.12.08 01:00:59   failed market sell 0.1 XAUUSD.TICK, close #2228 buy 0.1 XAUUSD.TICK 4241.77 [Market closed] \u00b7 2025.12.23 00:00:00   failed market buy 0.1 XAUUSD.TICK tp: 4489.00 [Market closed]",
+  "tolerances": {
+    "entry_time_sec": 60.0,
+    "price_pips": 2.0,
+    "match_window_sec": 300.0,
+    "threshold": 0.95
+  },
+  "launch": {
+    "ok": true,
+    "finished": false,
+    "stopped": false,
+    "timed_out": false,
+    "exit_code": 186,
+    "elapsed": 16.0,
+    "error": null
+  },
+  "report": null,
+  "server_offset_hours": 0,
+  "artifacts": {
+    "set": "/home/andris/.mt5/drive_c/Program Files/MetaTrader 5/MQL5/Profiles/Tester/XAUUSD_M30_98ab8e805d94_0050.set",
+    "ini": "/home/andris/.mt5/drive_c/Program Files/MetaTrader 5/SQX_runs/83aed27256f7_XAUUSD_M30_98ab8e805d94_0050.ini",
+    "source": "/home/andris/.mt5/drive_c/Program Files/MetaTrader 5/MQL5/Experts/SQX/XAUUSD_M30_98ab8e805d94_0050.mq5",
+    "journal": null,
+    "report": null
+  }
+}

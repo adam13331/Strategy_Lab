@@ -11,7 +11,8 @@ from typing import Any
 from ..mql5_ea import build_ea, build_portfolio_ea
 from ..runtime import load_runtime
 from ..store import store
-from .paths import _read_text, _run_tool, _short_win_path, _tool_path, _win_path
+from .paths import (_count, _read_text, _run_tool, _short_win_path, _tool_path,
+                    _win_path)
 from .terminal import check_terminal
 
 __all__ = [
@@ -19,6 +20,7 @@ __all__ = [
     "_file_stem",
     "journal_name",
     "find_journal",
+    "_terminal_data_roots",
     "export_strategies",
     "export_portfolio",
 ]
@@ -98,6 +100,28 @@ def journal_name(strategy_id: str) -> str:
     return f"sqx_{_file_stem(strategy_id)}_trades.csv"
 
 
+def _terminal_data_roots(mql5: Path) -> list[Path]:
+    """``MetaQuotes/Terminal`` folders this installation may be writing to.
+
+    Under Wine the program files live in ``drive_c/Program Files`` while the
+    terminal's data folders live in ``drive_c/users/<user>/AppData/Roaming``.
+    The EA's FILE_COMMON journal lands in the *shared* ``Terminal/Common``
+    folder there, not next to the executable.
+    """
+    roots: list[Path] = [mql5.parent.parent]
+    for parent in mql5.parents:
+        if parent.name.lower() != "drive_c":
+            continue
+        users = parent / "users"
+        if users.is_dir():
+            for user in users.iterdir():
+                base = user / "AppData" / "Roaming" / "MetaQuotes" / "Terminal"
+                if base.is_dir():
+                    roots.append(base)
+        break
+    return roots
+
+
 def find_journal(mql5: Path, strategy_id: str) -> Path | None:
     """Locate the newest journal for a strategy across tester/common folders."""
     name = journal_name(strategy_id)
@@ -106,6 +130,12 @@ def find_journal(mql5: Path, strategy_id: str) -> Path | None:
         data_dir / "Common" / "Files" / name,
         mql5 / "Files" / name,
     ]
+    for root in _terminal_data_roots(mql5):
+        candidates.append(root / "Common" / "Files" / name)
+        try:
+            candidates.extend(root.glob(f"*/MQL5/Files/{name}"))
+        except OSError:
+            pass
     for pattern in (f"Tester/*/MQL5/Files/{name}",
                     f"Tester/*/Files/{name}",
                     f"Tester/**/{name}"):

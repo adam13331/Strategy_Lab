@@ -32,6 +32,10 @@ export type QuickChecks = {
   cost_multiplier: number; cost_max_sharpe_drop_pct: number;
   skip_trade_pct: number; skip_max_net_drop_pct: number;
 };
+export type Diversification = {
+  enabled: boolean; max_correlation: number; min_trades: number;
+  near_duplicate: boolean; family_cap: number; family_cap_pct: number;
+};
 export type SplitPlan = {
   purge_days: number; oos_report_only: boolean; quick_checks: QuickChecks;
 };
@@ -57,6 +61,8 @@ export type Config = {
     is_gates: Gates; oos_gates: Gates;
     min_oos_is_net_return: number; min_oos_is_sharpe: number;
     min_oos_is_return_dd: number; min_oos_is_profit_factor: number;
+    complexity_penalty?: number;
+    diversification?: Diversification;
   };
   split: SplitPlan;
   precision?: string;
@@ -232,3 +238,21 @@ export type GenerationTemplate = {
   saved_at?: string;
   config: Config;
 };
+
+/* ------------------------------------------------------- mt5 parity runs */
+export type Mt5ResultRow = {
+  mt5_run_id?: string; strategy_id: string; symbol?: string; timeframe?: string;
+  status: string; verdict?: string | null; similarity?: number | null;
+  summary?: any; parity?: any; error?: string | null;
+};
+
+export type Mt5Run = {
+  mt5_run_id: string; name?: string; bank_id?: string | null; status: string;
+  strategies_total?: number; strategies_done?: number;
+  current?: { strategy_id?: string; stage?: string } | null;
+  recent?: Mt5ResultRow[]; results?: Mt5ResultRow[];
+  elapsed?: number; settings?: any; error?: string | null;
+  stats?: any; created_at?: string;
+};
+
+export type Mt5Detail = Mt5ResultRow & { parity?: any };

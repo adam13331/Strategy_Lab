@@ -15,6 +15,7 @@ class RuntimeSettings:
     performance: str = "balanced"  # low_memory | balanced | high_throughput
     workers: int = 0             # 0 = auto from performance profile
     clear_cache_after_run: bool = True
+    rust_only: bool = False      # refuse the Python engine instead of falling back
     terminal_path: str = ""      # last MetaTrader 5 folder the user checked
 
     def effective_workers(self) -> int:

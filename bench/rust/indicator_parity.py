@@ -13,7 +13,9 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import atexit
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -59,6 +61,8 @@ def main() -> int:
 
     ctx = load_context(args.symbol, args.tf, 40, SESSION)
     tmp = Path(tempfile.mkdtemp(prefix="sqx-indparity-"))
+    # The snapshot is hundreds of MB: never leave it behind, even on a failure.
+    atexit.register(shutil.rmtree, tmp, ignore_errors=True)
     rustctx.write_context(ctx, tmp / "context.bin")
     rustctx.write_catalogue(tmp / "catalogue.txt")
 

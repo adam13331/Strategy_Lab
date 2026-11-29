@@ -10,12 +10,14 @@ type Settings = {
   performance: Perf;
   workers: number;
   clear_cache_after_run: boolean;
+  rust_only: boolean;
 };
 
 type Payload = {
   settings: Settings;
   system: { cpu_count: number; total_ram_mb: number };
-  effective: { workers: number; cache_budget_mb: number };
+  effective: { workers: number; cache_budget_mb: number; engine_slots?: number };
+  engine?: { rust_available: boolean };
   cache: { entries: number; bytes: number; budget: number };
 };
 
@@ -192,6 +194,29 @@ export function SettingsPage() {
             </button>
           ))}
         </div>
+      </Section>
+
+      <Section
+        title="Engine"
+        subtitle="The Rust engine evaluates a whole attempt per call. The Python engine is only a fallback for indicators the Rust engine cannot compute."
+      >
+        <div className="inline-note">
+          <Toggle
+            value={settings.rust_only}
+            onChange={(v) => upd((s) => { s.rust_only = v; })}
+            label="Rust only — never fall back to Python"
+          />
+        </div>
+        <p className="hint" style={{ marginTop: 8 }}>
+          {payload.engine?.rust_available === false
+            ? "The Rust engine binary was not found. Build rust/sqx-gen (cargo build --release) before enabling this."
+            : "With this on, a generation refuses to start while an enabled indicator is Python-only, and a failed Rust call is recorded as an error instead of being re-run in Python. One engine process is kept per worker, so lower the worker count if RAM runs short."}
+        </p>
+        <p className="hint">
+          {payload.effective.engine_slots ?? payload.effective.workers} Rust engine
+          slot{payload.effective.engine_slots === 1 ? "" : "s"} for
+          {" "}{payload.effective.workers} worker{payload.effective.workers === 1 ? "" : "s"}.
+        </p>
       </Section>
 
       <Section

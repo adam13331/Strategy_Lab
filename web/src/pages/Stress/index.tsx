@@ -12,9 +12,10 @@ type StressTab = "pipeline" | "runs" | "verdicts";
 /* The stress page container: the tabbed views (pipeline form, run history,
    verdicts), live run state and the request that starts a pipeline. The stage
    form, run list and verdicts live in their own modules. */
-export function StressPanel({ runs, goBanks, initialStrategyId }: {
+export function StressPanel({ runs, goBanks, initialStrategyId, onSendToMt5 }: {
   runs: RunInfo[]; goBanks?: (bankId?: string) => void;
   initialStrategyId?: string;
+  onSendToMt5?: (ids: string[]) => void;
 }) {
   const withAccepted = runs.filter((r) => (r.stats?.accepted ?? 0) > 0);
   const initialSource = (withAccepted.find((r) => r.status === "completed")
@@ -287,7 +288,7 @@ export function StressPanel({ runs, goBanks, initialStrategyId }: {
       )}
 
       {tab === "verdicts" && (current ? (
-        <StressResults current={current} goBanks={goBanks} />
+        <StressResults current={current} goBanks={goBanks} onSendToMt5={onSendToMt5} />
       ) : (
         <div className="empty">Pick a stress run above to see which strategies
           cleared each stage.</div>

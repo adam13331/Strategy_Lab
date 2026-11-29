@@ -214,6 +214,9 @@ input[type="range"] { accent-color: var(--accent); width: 100%; }
 .num-wrap { display: flex; align-items: center; gap: 7px; }
 .num-wrap input { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .suffix { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.page-body { display: flex; flex-direction: column; gap: 22px; }
+.row-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.row-actions input, .row-actions select { flex: 1 1 auto; min-width: 0; }
 .form-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .section.inner .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .form-row { display: grid; grid-template-columns: 2fr 1fr auto; gap: 12px; align-items: end; }
@@ -571,6 +574,58 @@ select {
 .bank-strategies-wrap { max-height: 220px; overflow: auto; border: 1px solid var(--border); border-radius: var(--r-control); }
 .bank-strategies-wrap thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
 .strategy-table-compact th, .strategy-table-compact td { padding: 3px 6px; font-size: 11px; white-space: nowrap; }
+
+/* The accepted grid carries thirteen columns; tighten it so the whole row fits
+   without a horizontal scrollbar. */
+.strategy-table-fit th, .strategy-table-fit td {
+  padding: 6px 7px; font-size: 11.5px; white-space: nowrap;
+}
+.strategy-table-fit th { font-size: 11px; }
+.table-wrap { overflow-x: auto; }
+
+/* Verdict lights: one dot per status, the word lives in the tooltip. */
+.light {
+  display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+  background: #3a4448; vertical-align: middle;
+}
+.light.good { background: var(--good); }
+.light.bad { background: var(--bad); }
+.light.warn { background: var(--warn); }
+.light.neutral { background: transparent; border: 1px solid var(--border-strong); }
+.light.accent { background: var(--accent); }
+.verdict-table th.light-col, .verdict-table td.light-col { text-align: center; width: 34px; }
+.verdict-table th.light-col { font-size: 10.5px; }
+
+/* Generation parameters: the config a run was started with. */
+.param-details {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--r-card); margin-bottom: 16px; padding: 0 20px;
+}
+.param-details > summary {
+  display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+  padding: 15px 0; cursor: pointer; list-style: none;
+  font-size: 15px; color: var(--text);
+}
+.param-details > summary::-webkit-details-marker { display: none; }
+.param-details > summary::before {
+  content: "▸"; color: var(--muted); font-size: 11px; align-self: center;
+  transition: transform 140ms var(--ease);
+}
+.param-details[open] > summary::before { transform: rotate(90deg); }
+.param-details > summary .muted { font-size: 12px; }
+.param-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 14px; padding-bottom: 18px;
+}
+.param-card {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: var(--r-control); padding: 12px 14px; min-width: 0;
+}
+.param-card.wide { grid-column: 1 / -1; }
+.param-card h3 { font-size: 11.5px; color: var(--muted); font-weight: 400; margin-bottom: 6px; }
+.param-card .config-list > div { padding: 5px 0; font-size: 11.5px; }
+.param-card .config-list b { word-break: break-word; }
+.param-card .config-list b.wrap { max-width: 70%; }
 .detail { margin-top: 24px; border-top: 1px solid var(--border); padding-top: 20px; }
 .detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
 .detail-head h2 { font-size: 17px; }

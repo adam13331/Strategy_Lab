@@ -146,6 +146,28 @@ class Acceptance(BaseModel):
     # gates above) is unchanged on purpose: complexity biases the ranking of
     # what gets promoted, it must not reject a strategy for being simple.
     complexity_penalty: float = Field(0.02, ge=0.0, le=1.0)
+    # Keeping the accepted set from filling up with one idea at many parameter
+    # settings.  None of this weakens a gate: it only refuses to spend a result
+    # slot on another copy of what is already in the bank.
+    diversification: "Diversification" = Field(default_factory=lambda: Diversification())
+
+
+class Diversification(BaseModel):
+    """Deduplication and diversity limits applied when a candidate is accepted.
+
+    ``family_cap`` (absolute) and ``family_cap_pct`` (percent of the accepted
+    target) cap how many strategies may come from one coarse family; 0 disables
+    each.  ``max_correlation`` is |Pearson| of in-sample daily returns against
+    the accepted set; ``min_trades`` keeps noisy short histories out of the
+    comparison.
+    """
+
+    enabled: bool = True
+    max_correlation: float = Field(0.90, ge=0.0, le=1.0)
+    min_trades: int = Field(20, ge=0)
+    near_duplicate: bool = True
+    family_cap: int = Field(0, ge=0)
+    family_cap_pct: float = Field(0.0, ge=0.0, le=100.0)
 
 
 class QuickChecks(BaseModel):
@@ -270,6 +292,15 @@ def sample_params(rng: random.Random, ind_id: str,
         lo = r.min if r else p.min
         hi = r.max if r else p.max
         step = r.step if r else p.step
+        # A saved generation config can carry a range wider than the parameter
+        # allows (one 2..200 range for periods, session hours/minutes and
+        # applied-price codes). The engine would compute with the illegal value
+        # while MT5's indicator rejects it and falls back, so the two sides stop
+        # agreeing: the catalogue domain always wins.
+        if hi < p.min or lo > p.max:
+            lo, hi = p.min, p.max
+        else:
+            lo, hi = max(lo, p.min), min(hi, p.max)
         out[p.name] = _grid(rng, lo, hi, step, p.integer)
     return out
 

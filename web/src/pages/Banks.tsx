@@ -3,6 +3,7 @@ import { api, fmt, pct } from "../api";
 import { ErrorBox, LineChart, Loading, Section } from "../components";
 import type { BankInfo, BankStrategy, Metrics } from "../types";
 import { ManualSpecPanel, RetestPanel } from "./BanksTools";
+import { BankDiversityPanel } from "./BanksDiversity";
 
 function RobustTable({ metrics }: { metrics: Record<string, { median: number; p05: number }> }) {
   const rows: { l: string; k: string; f?: (n: number) => string }[] = [
@@ -260,6 +261,8 @@ export function BanksPage({ initialBankId, openRun, onProof }: {
               </div>
             )}
           </Section>
+
+          <BankDiversityPanel bankId={bankId || ""} />
 
           <RetestPanel bankId={bankId || ""} onDone={refreshAll} />
           <ManualSpecPanel bankId={bankId || ""} onDone={refreshAll} />

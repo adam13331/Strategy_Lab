@@ -1,0 +1,43 @@
+{
+  "passed": false,
+  "counts": {
+    "python": 395,
+    "mt5": 0,
+    "matched": 0
+  },
+  "message": "The terminal did not finish.",
+  "tolerances": {
+    "entry_time_sec": 60.0,
+    "price_pips": 2.0,
+    "match_window_sec": 300.0,
+    "threshold": 0.95
+  },
+  "launch": {
+    "ok": true,
+    "finished": false,
+    "stopped": false,
+    "timed_out": false,
+    "exit_code": 0,
+    "elapsed": 10.0,
+    "error": null
+  },
+  "report": {
+    "report": "/home/andris/.mt5/drive_c/Program Files/MetaTrader 5/SQX_reports/b56d8f333871_XAUUSD_M30_98ab8e805d94_0020.htm",
+    "trades": 0,
+    "sharpe": 0.0,
+    "net_profit": 0.0,
+    "initial_deposit": 0.0,
+    "net_return": null,
+    "max_dd": 0.0,
+    "return_dd": null,
+    "profit_factor": 0.0
+  },
+  "server_offset_hours": 0,
+  "artifacts": {
+    "set": "/home/andris/.mt5/drive_c/Program Files/MetaTrader 5/MQL5/Profiles/Tester/XAUUSD_M30_98ab8e805d94_0020.set",
+    "ini": "/home/andris/.mt5/drive_c/Program Files/MetaTrader 5/SQX_runs/b56d8f333871_XAUUSD_M30_98ab8e805d94_0020.ini",
+    "source": "/home/andris/.mt5/drive_c/Program Files/MetaTrader 5/MQL5/Experts/SQX/XAUUSD_M30_98ab8e805d94_0020.mq5",
+    "journal": null,
+    "report": "/home/andris/.mt5/drive_c/Program Files/MetaTrader 5/SQX_reports/b56d8f333871_XAUUSD_M30_98ab8e805d94_0020.htm"
+  }
+}

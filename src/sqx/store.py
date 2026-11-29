@@ -198,6 +198,32 @@ CREATE TABLE IF NOT EXISTS bank_strategies (
     created_at TIMESTAMP,
     PRIMARY KEY (bank_id, strategy_id)
 );
+CREATE TABLE IF NOT EXISTS mt5_runs (
+    mt5_run_id VARCHAR PRIMARY KEY,
+    name VARCHAR,
+    bank_id VARCHAR,
+    status VARCHAR,
+    settings_json VARCHAR,
+    stats_json VARCHAR,
+    created_at TIMESTAMP,
+    started_at TIMESTAMP,
+    finished_at TIMESTAMP,
+    error VARCHAR
+);
+CREATE TABLE IF NOT EXISTS mt5_results (
+    mt5_run_id VARCHAR,
+    strategy_id VARCHAR,
+    symbol VARCHAR,
+    timeframe VARCHAR,
+    status VARCHAR,
+    verdict VARCHAR,
+    similarity DOUBLE,
+    summary_json VARCHAR,
+    parity_json VARCHAR,
+    error VARCHAR,
+    created_at TIMESTAMP,
+    PRIMARY KEY (mt5_run_id, strategy_id)
+);
 CREATE TABLE IF NOT EXISTS mt5_strategies (
     strategy_id VARCHAR PRIMARY KEY,
     name VARCHAR,
@@ -251,6 +277,10 @@ class Store:
             )
             self.conn.execute(
                 """UPDATE stress_runs SET status = 'interrupted', finished_at = now()
+                   WHERE status IN ('queued', 'running', 'stopping')"""
+            )
+            self.conn.execute(
+                """UPDATE mt5_runs SET status = 'interrupted', finished_at = now()
                    WHERE status IN ('queued', 'running', 'stopping')"""
             )
             try:
@@ -826,6 +856,110 @@ class Store:
                 "DELETE FROM mt5_strategies WHERE strategy_id = ?",
                 [strategy_id])
         return True
+
+    # -------------------------------------------------- mt5 tester backtests
+    def insert_mt5_run(self, row: dict[str, Any]) -> None:
+        with self._lock:
+            self.conn.execute(
+                """INSERT OR REPLACE INTO mt5_runs
+                   (mt5_run_id, name, bank_id, status, settings_json, stats_json,
+                    created_at, started_at, finished_at, error)
+                   VALUES (?, ?, ?, ?, ?, ?, now(), ?, ?, ?)""",
+                [row["mt5_run_id"], row.get("name"), row.get("bank_id"),
+                 row.get("status", "queued"),
+                 json.dumps(row.get("settings") or {}),
+                 json.dumps(row.get("stats") or {}),
+                 row.get("started_at"), row.get("finished_at"),
+                 row.get("error")],
+            )
+
+    def update_mt5_run(self, mt5_run_id: str, **kw: Any) -> None:
+        fields: list[str] = []
+        args: list[Any] = []
+        for key, value in kw.items():
+            if key in ("settings", "stats"):
+                fields.append(f"{key}_json = ?")
+                args.append(json.dumps(value or {}))
+            elif key in ("name", "bank_id", "status", "error"):
+                fields.append(f"{key} = ?")
+                args.append(value)
+            elif key in ("started_at", "finished_at"):
+                fields.append(f"{key} = ?")
+                args.append(value)
+        if not fields:
+            return
+        with self._lock:
+            self.conn.execute(
+                f"UPDATE mt5_runs SET {', '.join(fields)} WHERE mt5_run_id = ?",
+                [*args, mt5_run_id],
+            )
+
+    def get_mt5_run(self, mt5_run_id: str) -> dict[str, Any] | None:
+        rows = _rows(self._read().execute(
+            "SELECT * FROM mt5_runs WHERE mt5_run_id = ?", [mt5_run_id]))
+        if rows.empty:
+            return None
+        r = rows.to_dict("records")[0]
+        r["settings"] = _json(r.pop("settings_json"))
+        r["stats"] = _json(r.pop("stats_json"))
+        r["created_at"] = str(r["created_at"])
+        return r
+
+    def list_mt5_runs(self, limit: int = 50) -> list[dict[str, Any]]:
+        rows = _rows(self._read().execute(
+            """SELECT mt5_run_id, name, bank_id, status, settings_json,
+                      stats_json, created_at, started_at, finished_at, error
+               FROM mt5_runs ORDER BY created_at DESC LIMIT ?""",
+            [max(1, int(limit))]))
+        out = []
+        for r in rows.to_dict("records"):
+            r["settings"] = _json(r.pop("settings_json"))
+            r["stats"] = _json(r.pop("stats_json"))
+            r["created_at"] = str(r["created_at"])
+            out.append(r)
+        return out
+
+    def upsert_mt5_result(self, row: dict[str, Any]) -> None:
+        with self._lock:
+            self.conn.execute(
+                """INSERT OR REPLACE INTO mt5_results
+                   (mt5_run_id, strategy_id, symbol, timeframe, status, verdict,
+                    similarity, summary_json, parity_json, error, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())""",
+                [row["mt5_run_id"], row["strategy_id"], row.get("symbol"),
+                 row.get("timeframe"), row.get("status", "queued"),
+                 row.get("verdict"), row.get("similarity"),
+                 json.dumps(row.get("summary") or {}),
+                 json.dumps(row.get("parity") or {}), row.get("error")],
+            )
+
+    def list_mt5_results(self, mt5_run_id: str) -> list[dict[str, Any]]:
+        rows = _rows(self._read().execute(
+            """SELECT mt5_run_id, strategy_id, symbol, timeframe, status,
+                      verdict, similarity, summary_json, error, created_at
+               FROM mt5_results WHERE mt5_run_id = ?
+               ORDER BY similarity DESC NULLS LAST, strategy_id""",
+            [mt5_run_id]))
+        out = []
+        for r in rows.to_dict("records"):
+            r["summary"] = _json(r.pop("summary_json"))
+            r["created_at"] = str(r["created_at"])
+            out.append(r)
+        return out
+
+    def get_mt5_result(self, mt5_run_id: str,
+                       strategy_id: str) -> dict[str, Any] | None:
+        rows = _rows(self._read().execute(
+            """SELECT * FROM mt5_results
+               WHERE mt5_run_id = ? AND strategy_id = ?""",
+            [mt5_run_id, strategy_id]))
+        if rows.empty:
+            return None
+        r = rows.to_dict("records")[0]
+        r["summary"] = _json(r.pop("summary_json"))
+        r["parity"] = _json(r.pop("parity_json"))
+        r["created_at"] = str(r["created_at"])
+        return r
 
     def get_strategy(self, strategy_id: str) -> dict[str, Any] | None:
         rows = _rows(self._read().execute(
