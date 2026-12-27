@@ -605,7 +605,7 @@ def compute(seg: Segment) -> dict[str, float | None]:
         stats["ReturnDDRatio"] = round2(safe_div(net, abs(dd_money)))
 
     # CAGR / AnnualPctReturn / CalmarRatio / RecoveryFactor
-    if years <= 0 or initial <= 0:
+    if years <= 0 or initial <= 0 or (initial + net) <= 0:
         cagr = 0.0
     else:
         cagr = round2((math.pow((initial + net) / initial, 1.0 / years) - 1.0) * 100.0)

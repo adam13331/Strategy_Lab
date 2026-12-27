@@ -264,7 +264,7 @@ double lastSesLow[NUM_SESSIONS];
 int    lastSesNB[NUM_SESSIONS];
 
 //+------------------------------------------------------------------+
-void OnInit()
+int OnInit()
 {
    ExtProfileRows  = (int)MathMax(10, MathMin(500, InpProfileRows));
    ExtValueAreaPct = MathMax(30.0, MathMin(95.0, InpValueAreaPct));
@@ -327,6 +327,7 @@ void OnInit()
       VPDisplayInit(prefix, MathMin(VP_MAX_HIST, MathMax(1, InpMaxDisplaySess)));
       g_vpShowStats = InpShowStats;
    }
+   return(INIT_SUCCEEDED);
 }
 
 //+------------------------------------------------------------------+

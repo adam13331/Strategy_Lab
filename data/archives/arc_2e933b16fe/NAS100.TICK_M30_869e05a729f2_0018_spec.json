@@ -1,0 +1,181 @@
+{
+  "schema": 1,
+  "symbol": "NAS100.TICK",
+  "timeframe": "M30",
+  "direction": "both",
+  "entry": {
+    "long": [
+      {
+        "indicator": "SqSchaffTrendCycle",
+        "output": "value",
+        "operator": "ge",
+        "params": {
+          "schaff": 12,
+          "fast": 22,
+          "slow": 125
+        },
+        "operand": {
+          "kind": "level",
+          "value": 80
+        },
+        "shift": 0
+      },
+      {
+        "indicator": "SqAnchoredVWAP",
+        "output": "upper",
+        "operator": "cross_above",
+        "params": {
+          "session_type": 2,
+          "std_dev_mult": 0.9
+        },
+        "operand": {
+          "kind": "price",
+          "value": null
+        },
+        "shift": 0
+      }
+    ],
+    "short": [
+      {
+        "indicator": "SqVolumeProfile",
+        "output": "ibl",
+        "operator": "le",
+        "params": {
+          "session_type": 10,
+          "profile_rows": 138,
+          "bin_size_mode": 2,
+          "ticks_per_bin": 34,
+          "value_area_pct": 63.0,
+          "hvn_count": 8,
+          "hvn_threshold_pct": 66,
+          "lvn_threshold_pct": 38,
+          "enable_lvn": 1,
+          "enable_vcp": 1,
+          "cluster_spread": 9.5,
+          "max_cluster_centers": 8,
+          "pivot_method": 2,
+          "pivot_pct": 8.1,
+          "pivot_ticks": 2,
+          "pivot_atr_multiple": 8.1,
+          "pivot_atr_period": 98,
+          "ib_minutes": 130,
+          "tick_size_override": 500.00001,
+          "show_profile": 0,
+          "show_va_shading": 1,
+          "show_ib_box": 0,
+          "show_level_labels": 1,
+          "show_stats": 0,
+          "max_display_sess": 2
+        },
+        "operand": {
+          "kind": "series",
+          "series": "weekly_low",
+          "value": null
+        },
+        "shift": 1
+      },
+      {
+        "schema": 2,
+        "lhs": {
+          "block": "SqSessionOHLC",
+          "output": "value",
+          "params": {
+            "price_type": 2,
+            "start_hours": 22,
+            "start_minutes": 12,
+            "end_hours": 22,
+            "end_minutes": 32,
+            "days_ago": 2
+          },
+          "shift": 1
+        },
+        "op": "cross_below",
+        "rhs": {
+          "kind": "ref",
+          "block": "SqBBWidthRatio",
+          "output": "value",
+          "params": {
+            "period": 17,
+            "deviations": 1.5,
+            "price": 6
+          },
+          "shift": 0
+        }
+      }
+    ]
+  },
+  "execution": {
+    "orders": [
+      {
+        "type": "market"
+      }
+    ],
+    "expiry_bars": 0,
+    "oco": true
+  },
+  "exit": {
+    "conditions_long": [],
+    "conditions_short": [
+      {
+        "indicator": "SqLinReg",
+        "output": "value",
+        "operator": "ge",
+        "params": {
+          "period": 99,
+          "price": 2
+        },
+        "operand": {
+          "kind": "price",
+          "value": null
+        },
+        "shift": 1
+      }
+    ],
+    "opposite_signal": "reverse",
+    "stop_loss": {
+      "mode": "stop_loss",
+      "type": "atr",
+      "atr_period": 11,
+      "atr_mult": 2.5
+    },
+    "take_profit": {
+      "mode": "none",
+      "type": null
+    },
+    "trailing": {
+      "mode": "none"
+    },
+    "max_bars_in_trade": 240,
+    "cooldown_bars": 480,
+    "close_at_session_end": true
+  },
+  "session": {
+    "start_hour": 0,
+    "end_hour": 22,
+    "close_at_end": true,
+    "days": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  "risk": {
+    "sizing": "fixed_lot",
+    "fixed_lot": 0.1,
+    "risk_percent": 1.0,
+    "lot_per_10k": 0.1,
+    "fixed_risk_money": 100.0,
+    "leverage": 100.0,
+    "balance": 100000.0,
+    "spread_pips": 0.0,
+    "commission_per_lot": 7.0,
+    "slippage_pips": 0.0
+  },
+  "meta": {
+    "seed_source": "run",
+    "generator": "1.0.0",
+    "precision": "m1_ohlc"
+  }
+}

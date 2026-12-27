@@ -1,143 +1,83 @@
 import React from "react";
 import { fmt } from "../../api";
 import { Section } from "../../components";
-import type { ProfileDef, StageMap } from "./types";
+import type { ProfileDef } from "./types";
 
-/* Profile choice, editable thresholds and the prop-firm stage table. */
-export function ProfileSection({ profiles, profileId, chooseProfile, overrides,
-  setOverrides, activeProfile, stages, setStages, defaultsFor, updateStage }: {
-  profiles: ProfileDef[];
-  profileId: string;
-  chooseProfile: (id: string) => void;
-  overrides: Record<string, string>;
-  setOverrides: React.Dispatch<React.SetStateAction<Record<string, string>>>;
-  activeProfile?: ProfileDef;
-  stages: StageMap;
-  setStages: React.Dispatch<React.SetStateAction<StageMap>>;
-  defaultsFor: (id: string) => StageMap;
-  updateStage: (sid: string, key: string, value: string) => void;
+export type RuleCfg = { op: string; threshold: number; weight: number };
+
+/* One editable metrics table: every imported metric with direction,
+   threshold and weight. Weight 0 keeps the metric visible but unscored. */
+export function ProfileSection({ profile, rules, setRules, onReset }: {
+  profile: ProfileDef | null;
+  rules: Record<string, RuleCfg>;
+  setRules: React.Dispatch<React.SetStateAction<Record<string, RuleCfg>>>;
+  onReset: () => void;
 }) {
+  if (!profile) return null;
+  const active = Object.values(rules).filter((r) => (r?.weight ?? 0) > 0).length;
+  const update = (key: string, patch: Partial<RuleCfg>) => {
+    setRules((prev) => ({ ...prev, [key]: { ...prev[key], ...patch } }));
+  };
   return (
-    <Section title="Profile"
-      subtitle="Each profile weights the metrics that decide success for that capital source.">
-      <div className="head-actions">
-        {profiles.map((p) => (
-          <button key={p.id} className={`btn ${profileId === p.id ? "primary" : ""}`}
-            onClick={() => chooseProfile(p.id)}>{p.label}</button>
-        ))}
-        {Object.keys(overrides).length > 0 && (
-          <button className="btn tiny" style={{ marginLeft: "auto" }}
-            onClick={() => setOverrides({})}>Reset thresholds</button>
-        )}
-      </div>
-      {activeProfile && (
-        <>
-          <p className="muted small" style={{ marginTop: 10 }}>{activeProfile.subtitle}</p>
-          <table className="table" style={{ marginTop: 10 }}>
-            <thead>
-              <tr><th>Metric</th><th>Threshold</th><th>Weight</th><th>Why</th></tr>
-            </thead>
-            <tbody>
-              {activeProfile.rules.map((r) => (
-                <tr key={r.key}>
+    <Section title="Custom profile"
+      subtitle={profile.subtitle}
+      right={
+        <div className="head-actions">
+          <span className="muted small">{active} weighted metrics</span>
+          <button className="btn tiny" onClick={onReset}>Reset defaults</button>
+        </div>
+      }>
+      <div style={{ overflowX: "auto" }}>
+        <table className="table">
+          <thead>
+            <tr><th>Metric</th><th>Rule</th><th>Threshold</th>
+              <th>Weight</th><th>Notes</th></tr>
+          </thead>
+          <tbody>
+            {profile.rules.map((r) => {
+              const cur = rules[r.key] || { op: r.op, threshold: r.threshold, weight: r.weight };
+              const weighted = (cur.weight ?? 0) > 0;
+              return (
+                <tr key={r.key} style={{ opacity: weighted ? 1 : 0.6 }}>
                   <td>{r.label}</td>
-                  <td className="mono">
-                    {r.op}{" "}
-                    <input type="number" step={0.5} className="mono"
-                      style={{ width: 84 }}
-                      value={overrides[r.key] ?? String(r.threshold)}
-                      onChange={(e) => setOverrides((prev) => ({
-                        ...prev, [r.key]: e.target.value,
-                      }))} />
-                    <span className="muted"> {r.unit}</span>
-                    {overrides[r.key] !== undefined && (
-                      <span className="muted small"> (default {fmt(r.threshold, 2)})</span>
-                    )}
+                  <td>
+                    <select className="mono" value={cur.op}
+                      onChange={(e) => update(r.key, { op: e.target.value })}>
+                      <option value=">=">&gt;=</option>
+                      <option value="<=">&lt;=</option>
+                    </select>
                   </td>
-                  <td className="mono">{r.weight}</td>
-                  <td className="muted small">{r.rule}</td>
+                  <td className="mono">
+                    <input type="number" step={0.1} className="mono"
+                      style={{ width: 92 }}
+                      value={String(cur.threshold ?? "")}
+                      onChange={(e) => update(r.key, {
+                        threshold: e.target.value === "" ? 0 : Number(e.target.value),
+                      })} />
+                    <span className="muted"> {r.unit}</span>
+                  </td>
+                  <td className="mono">
+                    <input type="number" step={1} min={0} className="mono"
+                      style={{ width: 76 }}
+                      value={String(cur.weight ?? 0)}
+                      onChange={(e) => update(r.key, {
+                        weight: Math.max(0, Number(e.target.value) || 0),
+                      })} />
+                  </td>
+                  <td className="muted small">
+                    {r.rule}
+                    {!weighted && <> · off (weight 0)</>}
+                  </td>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-
-          {profileId === "propfirm" && Object.keys(stages).length > 0 && (
-            <>
-              <div className="head-actions" style={{ marginTop: 16 }}>
-                <h3 className="eyebrow" style={{ margin: 0 }}>Prop firm stages</h3>
-                <button className="btn tiny"
-                  onClick={() => setStages(defaultsFor("propfirm"))}>Reset stages</button>
-              </div>
-              <p className="muted small">
-                Daily basis: fixed = % of the stage's starting balance, trailing = %
-                of that day's opening equity. Overall basis: fixed = % of the
-                starting balance, trailing = % of the running peak. Leave max days
-                or consistency empty to disable that rule.
-              </p>
-              <div style={{ overflowX: "auto" }}>
-                <table className="table">
-                  <thead>
-                    <tr><th>Stage</th><th>Target %</th><th>Daily loss %</th>
-                      <th>Daily basis</th><th>Overall loss %</th><th>Overall basis</th>
-                      <th>Min days</th><th>Max days</th><th>Consistency %</th>
-                      <th>Payout split %</th></tr>
-                  </thead>
-                  <tbody>
-                    {["stage1", "stage2", "funded"].map((sid) => {
-                      const c = stages[sid] || {};
-                      const num = (key: string) => (
-                        <input type="number" className="mono"
-                          step={key === "consistency_pct" ? 1 : 0.5}
-                          style={{ width: 68 }}
-                          value={String(c[key] ?? "")}
-                          onChange={(e) => updateStage(sid, key, e.target.value)} />
-                      );
-                      return (
-                        <tr key={sid}>
-                          <td>{String(c.label ?? sid)}</td>
-                          <td>{sid === "funded"
-                            ? <span className="muted">—</span>
-                            : num("profit_target_pct")}</td>
-                          <td>{num("daily_loss_pct")}</td>
-                          <td>
-                            <select value={String(c.daily_mode ?? "fixed")}
-                              onChange={(e) => updateStage(sid, "daily_mode", e.target.value)}>
-                              <option value="fixed">fixed</option>
-                              <option value="trailing">trailing</option>
-                            </select>
-                          </td>
-                          <td>{num("max_loss_pct")}</td>
-                          <td>
-                            <select value={String(c.max_mode ?? "fixed")}
-                              onChange={(e) => updateStage(sid, "max_mode", e.target.value)}>
-                              <option value="fixed">fixed</option>
-                              <option value="trailing">trailing</option>
-                            </select>
-                          </td>
-                          <td>{num("min_days")}</td>
-                          <td>{num("max_days")}</td>
-                          <td>{num("consistency_pct")}</td>
-                          <td>{sid === "funded"
-                            ? num("profit_split_pct")
-                            : <span className="muted">—</span>}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              <p className="muted small">
-                Stage and threshold edits apply to the next composition.
-              </p>
-            </>
-          )}
-          {activeProfile.notes.length > 0 && (
-            <p className="muted small" style={{ marginTop: 8 }}>
-              {activeProfile.notes.join(" ")}
-            </p>
-          )}
-        </>
-      )}
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small" style={{ marginTop: 8 }}>
+        Score is the weighted share of rules passed, scaled to 100. Set weight 0
+        to keep a metric out of the score. Changes apply to the next composition.
+      </p>
     </Section>
   );
 }

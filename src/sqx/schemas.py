@@ -36,6 +36,10 @@ class InstrumentUpdate(BaseModel):
     commission_per_lot: float | None = None
     spread_pips: float | None = None
     slippage_pips: float | None = None
+    swap_long_per_lot: float | None = None
+    swap_short_per_lot: float | None = None
+    swap_triple_day: int | None = None
+    market_hours: dict[str, Any] | None = None
     quote_currency: str | None = None
     account_currency: str | None = None
     conversion: str | None = None
@@ -64,10 +68,15 @@ class StressRequest(BaseModel):
 
 class SettingsRequest(BaseModel):
     max_ram_mb: int = 0
-    performance: str = "balanced"
+    performance: str = "high_throughput"
     workers: int = 0
     clear_cache_after_run: bool = True
-    rust_only: bool = False
+    rust_only: bool = True
+
+
+class CredentialsRequest(BaseModel):
+    username: str = ""
+    password: str = ""
 
 
 class Mt5PathRequest(BaseModel):
@@ -114,12 +123,14 @@ class Mt5BacktestRequest(BaseModel):
     strategy_ids: list[str] = []
     name: str | None = None
     symbol: str = ""
+    data_symbol: str = ""          # lab dataset symbol; empty = strategy symbol
     model: int = 1                 # 1 = 1 minute OHLC
     from_date: str = ""
     to_date: str = ""
     deposit: float = 10000
     leverage: str = "1:30"
     lots: float = 0.1
+    use_strategy_sizing: bool = True
     spread_pips: float = 0.0
     slippage_pips: float = 0.0
     commission_per_lot: float = 0.0
@@ -149,9 +160,7 @@ class PortfolioRequest(BaseModel):
     min_months: int = 6
     min_strategies: int = 1
     max_strategies: int = 999
-    profile: str = "personal"
-    profile_overrides: dict[str, float] = {}
-    stages: dict[str, dict[str, Any]] = {}
+    profile_rules: dict[str, Any] = {}
 
 
 class ValidateSpecRequest(BaseModel):
@@ -166,6 +175,11 @@ class ManualStrategyRequest(BaseModel):
     bank_id: str = ""
     symbol: str = ""
     timeframe: str = ""
+
+
+class ArchiveRequest(BaseModel):
+    name: str | None = None
+    bank_id: str | None = None
 
 
 class OptimizeBody(BaseModel):
@@ -192,6 +206,47 @@ class Mt5PortfolioRequest(BaseModel):
     min_months: int = 6
     min_strategies: int = 1
     max_strategies: int = 999
-    profile: str = "personal"
-    profile_overrides: dict[str, float] = {}
-    stages: dict[str, dict[str, Any]] = {}
+    profile_rules: dict[str, Any] = {}
+
+
+class PermanentPortfolioRequest(BaseModel):
+    """Compose from permanent archives, with optional manual weights and prop rules."""
+
+    strategy_ids: list[str] = []
+    max_corr: float = 0.5
+    vol_target: float = 0.12
+    min_months: int = 6
+    min_strategies: int = 1
+    max_strategies: int = 999
+    profile_rules: dict[str, Any] = {}
+    weights: dict[str, float] = {}
+    exposure: float = 1.0
+    prop_rules: dict[str, Any] = {}
+    shuffle_rounds: int = 2000
+    seed: int = 2026
+
+
+class PermanentPortfolioExportRequest(BaseModel):
+    strategy_ids: list[str] = []
+    weights: dict[str, float] = {}
+    exposure: float = 1.0
+    path: str = ""
+
+
+class IndicatorParityRequest(BaseModel):
+    """One bar-by-bar indicator check in the MT5 Strategy Tester."""
+
+    indicator: str
+    symbol: str = ""
+    timeframe: str = "M30"
+    from_date: str = ""
+    to_date: str = ""
+    params: dict[str, Any] = {}
+    data_symbol: str = ""
+    terminal: str = ""
+    csv_path: str = ""
+    abs_tol: float = 1e-4
+    rel_tol: float = 1e-6
+    warmup_bars: int = 600
+    model: int = 1
+    wait: int = 600

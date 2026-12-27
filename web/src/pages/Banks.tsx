@@ -50,6 +50,7 @@ export function BanksPage({ initialBankId, openRun, onProof }: {
   const [minTrades, setMinTrades] = React.useState(0);
   const [minSharpe, setMinSharpe] = React.useState(0);
   const [gridTotal, setGridTotal] = React.useState(0);
+  const [archiveMsg, setArchiveMsg] = React.useState<string | null>(null);
 
   async function exportEa(strategyId: string) {
     if (!bankId) return;
@@ -84,6 +85,15 @@ export function BanksPage({ initialBankId, openRun, onProof }: {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
+    } catch (e) { setError(String(e)); }
+  }
+
+  async function archiveStrategy(strategyId: string) {
+    setError(null); setArchiveMsg(null);
+    try {
+      const r = await api.post<any>(`/api/strategies/${encodeURIComponent(strategyId)}/archive`,
+        { bank_id: bankId || null });
+      setArchiveMsg(`Saved ${r.archive_id} permanently in the Hall of Fame bank ${r.bank_id}.`);
     } catch (e) { setError(String(e)); }
   }
 
@@ -171,7 +181,9 @@ export function BanksPage({ initialBankId, openRun, onProof }: {
           <select value={bankId || ""} onChange={(e) => { setBankId(e.target.value); setSelected(undefined); }}>
             {banks.length === 0 && <option value="">No banks yet</option>}
             {banks.map((b) => (
-              <option key={b.bank_id} value={b.bank_id}>{b.bank_id} · {b.name} · {b.count}</option>
+              <option key={b.bank_id} value={b.bank_id}>
+                {b.bank_id} · {b.name} · {b.count}{(b.needs_revalidation ?? 0) > 0 ? " · needs revalidation" : ""}
+              </option>
             ))}
           </select>
           <button className="btn small danger" onClick={deleteBank} disabled={!bankId}>Delete bank</button>
@@ -202,6 +214,11 @@ export function BanksPage({ initialBankId, openRun, onProof }: {
               <span className="stat-value small mono">{bank.source_run_id || "—"}</span></div>
             <div className="stat"><span className="stat-label">Test run</span>
               <span className="stat-value small mono">{bank.rob_id || "—"}</span></div>
+            {(bank.needs_revalidation ?? 0) > 0 && (
+              <div className="stat"><span className="stat-label">Data changed</span>
+                <span className="stat-value">{bank.needs_revalidation} need revalidation</span>
+                <span className="stat-sub">{(bank.stale_symbols || []).join(", ")}</span></div>
+            )}
           </div>
 
           <Section title="Surviving strategies"
@@ -276,9 +293,13 @@ export function BanksPage({ initialBankId, openRun, onProof }: {
                     <button className="btn small" title="Re-run the stress pipeline on this strategy alone"
                       onClick={() => onProof(detail.strategy_id)}>Stress again</button>
                   )}
+                  <button className="btn small" onClick={() => archiveStrategy(detail.strategy_id)}>
+                    Save permanent record
+                  </button>
                   <button className="btn small" onClick={() => exportEa(detail.strategy_id)}>Export MQ5</button>
                   <button className="btn small" onClick={() => exportJson(detail.strategy_id)}>Export JSON</button>
                 </div>}>
+                {archiveMsg && <div className="callout">{archiveMsg}</div>}
                 <div className="two-col">
                   <div>
                     <h3 className="subhead">Rules</h3>

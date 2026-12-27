@@ -8,9 +8,10 @@ import pandas as pd
 import threading
 from numba import njit
 
-from . import indicators
-from .instruments import infer
-from .settings import TF_SECONDS, m1_path, tf_path
+from . import conditions, indicators
+from .instruments import infer, parse_market_hours
+from .bars import BARS
+from .settings import TF_SECONDS
 from .store import store
 from .strategy import exit_conditions
 
@@ -58,6 +59,7 @@ class Context:
     m1_low: np.ndarray
     m1_close: np.ndarray
     m1_day_id: np.ndarray
+    m1_spread: np.ndarray
     day_ts: np.ndarray
     entry_ok: np.ndarray
     force_close: np.ndarray
@@ -94,16 +96,33 @@ def execution_timeframe(signal_timeframe: str, precision: str | None = None) -> 
     return "M1"
 
 
+def _market_open_mask(base_ts: np.ndarray, schedule: Any) -> np.ndarray:
+    """Bars whose weekday/time falls inside the instrument's market hours."""
+    spans_by_day = parse_market_hours(schedule)
+    n = len(base_ts)
+    allowed = np.zeros(n, dtype=bool)
+    if not spans_by_day:
+        return allowed
+    weekdays = ((base_ts // 86400) + 3) % 7
+    minutes = ((base_ts % 86400) // 60).astype(np.int64)
+    for day, spans in spans_by_day.items():
+        day_mask = weekdays == day
+        if not day_mask.any():
+            continue
+        for start, end in spans:
+            allowed |= day_mask & (minutes >= start) & (minutes <= end)
+    return allowed
+
+
 def load_context(symbol: str, timeframe: str, oos_pct: int,
                  session: dict[str, Any],
                  execution_timeframe: str = "M1",
                  purge_days: int = 0) -> Context:
     tf = timeframe.upper()
     base_tf = execution_timeframe.upper()
-    src = m1_path(symbol) if tf == "M1" else tf_path(symbol, tf)
-    if not src.exists():
+    if not BARS.exists(symbol, tf):
         raise FileNotFoundError(f"Missing {symbol} {tf} bars. Resample the data first.")
-    tdf = pd.read_parquet(src)
+    tdf = BARS.read(symbol, tf)
     tdf["ts"] = pd.to_datetime(tdf["ts"])
     tdf = tdf.sort_values("ts").reset_index(drop=True)
     tf_ts = _secs(tdf["ts"])
@@ -111,11 +130,10 @@ def load_context(symbol: str, timeframe: str, oos_pct: int,
     tf_seconds = TF_SECONDS[tf]
     tf_close_ts = tf_ts + tf_seconds
 
-    bsrc = m1_path(symbol) if base_tf == "M1" else tf_path(symbol, base_tf)
-    if not bsrc.exists():
+    if not BARS.exists(symbol, base_tf):
         raise FileNotFoundError(
             f"Missing {symbol} {base_tf} bars. Resample the data first.")
-    bdf = pd.read_parquet(bsrc)
+    bdf = BARS.read(symbol, base_tf)
     bdf["ts"] = pd.to_datetime(bdf["ts"])
     bdf = bdf.sort_values("ts").reset_index(drop=True)
     base_ts = _secs(bdf["ts"])
@@ -203,11 +221,20 @@ def load_context(symbol: str, timeframe: str, oos_pct: int,
         purge_start = max(0, min(purge_start, split_idx))
         entry_ok[purge_start:split_idx] = 0
 
+    # Broker trading sessions stored on the instrument: bars outside the
+    # market hours cannot open a trade (MT5 rejects such orders as "market
+    # closed").  A missing schedule means no restriction.
+    hours = get_instrument(symbol).get("market_hours")
+    if hours is not None:
+        entry_ok = entry_ok.copy()
+        entry_ok[~_market_open_mask(base_ts, hours)] = 0
+
     return Context(
         symbol=symbol, timeframe=tf, tf_seconds=tf_seconds, tf_df=tf_df,
         tf_ts=tf_ts, tf_close_ts=tf_close_ts, tf_to_m1=tf_to_base,
         m1_prev_tf=base_prev_tf, m1_ts=base_ts, m1_open=base_open, m1_high=base_high,
         m1_low=base_low, m1_close=base_close, m1_day_id=day_id.astype(np.int64),
+        m1_spread=bdf["spread"].to_numpy(dtype=np.float64) if "spread" in bdf.columns else np.full(len(base_ts), 0.0),
         day_ts=day_ts, entry_ok=entry_ok, force_close=force_close,
         split_idx=split_idx, split_day=split_day, start_ts=start_ts, end_ts=end_ts,
         m1_tf_idx=base_tf_idx,
@@ -255,56 +282,149 @@ def _store_cond_mask(key: tuple, res: np.ndarray) -> None:
 
 
 def _cond_key(c: dict[str, Any], df: pd.DataFrame, ts=None) -> tuple:
-    op = c["operator"]
-    operand = c["operand"]
-    keyval = operand.get("value") if operand.get("kind") == "level" else operand.get("kind")
-    params = tuple(sorted((k, (float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else str(v))) for k, v in c["params"].items()))
-    return (c["indicator"], params, c["output"], op, operand.get("kind"), keyval,
-            _df_fingerprint(df, ts))
+    """Identity of a condition's mask, whatever schema the spec uses.
+
+    Built from the normalised condition, so a v2 rule and its v1 equivalent
+    produce the same mask; ``shift`` is part of the key because the indicator
+    arrays do not change with it but the mask does, and a missing shift would
+    silently reuse the unshifted mask of an earlier candidate.
+    """
+    return conditions.normalize(c).key() + (_df_fingerprint(df, ts),)
+
+
+def _shift_series(a: np.ndarray, shift: int) -> np.ndarray:
+    """``a`` read ``shift`` bars later; NaN where the history does not reach."""
+    if shift <= 0:
+        return a
+    out = np.full(a.shape, np.nan, dtype=np.float64)
+    if shift < len(a):
+        out[shift:] = a[:-shift]
+    return out
+
+
+def _series_values(name: str, df: pd.DataFrame, ts=None) -> np.ndarray:
+    """A price-series block's value on every signal bar."""
+    if name in ("daily_high", "daily_low", "weekly_high", "weekly_low"):
+        return _bucket_values(name, df, ts)
+    if name == "hl2":
+        return ((df["high"].to_numpy(dtype=np.float64)
+                 + df["low"].to_numpy(dtype=np.float64)) / 2.0)
+    if name in df.columns:
+        return df[name].to_numpy(dtype=np.float64)
+    raise ValueError(f"Unknown price series: {name!r}")
+
+
+def _bucket_values(name: str, df: pd.DataFrame, ts=None) -> np.ndarray:
+    """Previous completed daily/weekly bar's high or low, carried forward.
+
+    MT5 reads ``iHigh(_Symbol, PERIOD_D1, 1)`` -- the last *closed* day -- so a
+    bar inside day D must see D-1.  Using the bucket the bar itself belongs to
+    would be lookahead.
+    """
+    n = len(df)
+    if not n:
+        return np.zeros(0, dtype=np.float64)
+    stamps = (np.asarray(ts, dtype=np.int64) if ts is not None
+              else np.arange(n, dtype=np.int64))
+    weekly = name.startswith("weekly")
+    span = 7 * 86400 if weekly else 86400
+    # 1970-01-01 was a Thursday: +3 days moves the weekly boundary to Monday.
+    buckets = (stamps + (3 * 86400 if weekly else 0)) // span
+    _, inv = np.unique(buckets, return_inverse=True)
+    high = name.endswith("high")
+    values = df["high" if high else "low"].to_numpy(dtype=np.float64)
+    values = np.nan_to_num(values, nan=(-np.inf if high else np.inf))
+    agg = np.full(int(inv.max()) + 1, -np.inf if high else np.inf,
+                  dtype=np.float64)
+    if high:
+        np.maximum.at(agg, inv, values)
+    else:
+        np.minimum.at(agg, inv, values)
+    agg[~np.isfinite(agg)] = np.nan
+    prev = np.full_like(agg, np.nan)
+    prev[1:] = agg[:-1]
+    return prev[inv]
+
+
+def _ref_values(ref: conditions.Ref, cache: IndicatorCache,
+                ctx: Context) -> np.ndarray:
+    """One block output, already lagged by the ref's own shift."""
+    arr = cache.get(ref.block, ref.params, ctx.tf_df, ts=ctx.tf_ts)[ref.output]
+    a = np.asarray(arr, dtype=np.float64)
+    return _shift_series(a, ref.shift) if ref.shift else a
+
+
+def _compare(a: np.ndarray, b: np.ndarray, op: str) -> np.ndarray:
+    if op == "gt":
+        sig = a > b
+    elif op in ("ge", "gte"):
+        sig = a >= b
+    elif op == "lt":
+        sig = a < b
+    elif op in ("le", "lte"):
+        sig = a <= b
+    elif op == "cross_above":
+        sig = np.zeros(len(a), dtype=bool)
+        sig[1:] = (a[1:] > b[1:]) & (a[:-1] <= b[:-1])
+    elif op == "cross_below":
+        sig = np.zeros(len(a), dtype=bool)
+        sig[1:] = (a[1:] < b[1:]) & (a[:-1] >= b[:-1])
+    else:
+        sig = np.zeros(len(a), dtype=bool)
+    return sig & np.isfinite(a) & np.isfinite(b)
+
+
+def _time_mask(cond: conditions.Condition, ctx: Context) -> np.ndarray:
+    """Bool mask for a BarHourIs / BarDayOfWeekIs / BarMonthIs block."""
+    ts = np.asarray(ctx.tf_ts, dtype=np.int64)
+    n = len(ts)
+    if not n:
+        return np.zeros(0, dtype=bool)
+    if cond.time_block == "BarHourIs":
+        values = (ts % 86400) // 3600
+    elif cond.time_block == "BarDayOfWeekIs":
+        values = ((ts // 86400) + 3) % 7      # 0 = Monday, as Session.days
+    elif cond.time_block == "BarMonthIs":
+        values = np.asarray(pd.to_datetime(ts, unit="s").month, dtype=np.int64)
+    else:
+        return np.zeros(n, dtype=bool)
+    mask = values == int(cond.time_value or 0)
+    shift = int(cond.shift or 0)
+    if shift:
+        lagged = np.zeros(n, dtype=bool)
+        if shift < n:
+            lagged[shift:] = mask[:n - shift]
+        mask = lagged
+    return mask
 
 
 def _eval_condition(c: dict[str, Any], cache: IndicatorCache,
                     ctx: Context) -> np.ndarray:
-    key = _cond_key(c, ctx.tf_df, ctx.tf_ts)
+    cond = conditions.normalize(c)
+    key = cond.key() + (_df_fingerprint(ctx.tf_df, ctx.tf_ts),)
     with _COND_MASK_LOCK:
         cached = _COND_MASK_CACHE.get(key)
         if cached is not None and len(cached) == len(ctx.tf_df):
             _COND_MASK_CACHE.move_to_end(key)
     if cached is not None and len(cached) == len(ctx.tf_df):
         return cached.copy()
-    arr = cache.get(c["indicator"], c["params"], ctx.tf_df,
-                    ts=ctx.tf_ts)[c["output"]]
-    a = arr.astype(np.float64, copy=False)
-    op = c["operator"]
-    if op == "is_true":
-        res = np.nan_to_num(a, nan=0.0) > 0.5
+    if cond.time_block:
+        res = _time_mask(cond, ctx)
     else:
-        kind = c["operand"]["kind"]
-        if kind == "price":
-            b = ctx.tf_df["close"].to_numpy(dtype=np.float64)
-        elif kind == "level":
-            b = np.full(len(a), float(c["operand"]["value"]), dtype=np.float64)
+        a = _ref_values(cond.lhs, cache, ctx)
+        if cond.op == "is_true":
+            res = np.nan_to_num(a, nan=0.0) > 0.5
+        elif cond.kind == "level":
+            b = np.full(len(a), float(cond.level if cond.level is not None else 0.0),
+                        dtype=np.float64)
+            res = _compare(a, b, cond.op)
+        elif cond.kind == "series":
+            b = _series_values(cond.series or "close", ctx.tf_df, ctx.tf_ts)
+            res = _compare(a, b, cond.op)
+        elif cond.kind == "ref":
+            res = _compare(a, _ref_values(cond.rhs, cache, ctx), cond.op)
         else:
             res = np.zeros(len(a), dtype=bool)
-            _store_cond_mask(key, res)
-            return res
-        if op in ("gt",):
-            sig = a > b
-        elif op in ("ge", "gte"):
-            sig = a >= b
-        elif op in ("lt",):
-            sig = a < b
-        elif op in ("le", "lte"):
-            sig = a <= b
-        elif op == "cross_above":
-            sig = np.zeros(len(a), dtype=bool)
-            sig[1:] = (a[1:] > b[1:]) & (a[:-1] <= b[:-1])
-        elif op == "cross_below":
-            sig = np.zeros(len(a), dtype=bool)
-            sig[1:] = (a[1:] < b[1:]) & (a[:-1] >= b[:-1])
-        else:
-            sig = np.zeros(len(a), dtype=bool)
-        res = sig & np.isfinite(a) & np.isfinite(b)
     _store_cond_mask(key, res)
     return res.copy()
 
@@ -529,11 +649,11 @@ def _atr_m1(period: int, cache: IndicatorCache, ctx: Context) -> np.ndarray:
 def _simulate(
     op, hi, lo, cl, day_id, n_days,
     entry_long, entry_short, exit_long, exit_short,
-    entry_ok, force_close, split_idx,
+    entry_ok, trade_ok, force_close, swap_factor, split_idx,
     sl_atr, tp_atr, trail_atr,
     sl_mode, sl_fixed, tp_mode, tp_fixed, trail_mode,
-    lots, use_risk_pct, risk_pct, leverage, contract, pip, inverse_quote,
-    half_spread, slippage, commission,
+    lots, sizing_mode, sizing_value, leverage, contract, pip, inverse_quote,
+    spread_arr, slippage, commission, swap_long, swap_short,
     opposite_reverse, max_bars, cooldown_bars, balance,
     daily_eq, t_entry_i, t_exit_i, t_side, t_entry_px, t_exit_px,
     t_pnl, t_reason,
@@ -553,6 +673,8 @@ def _simulate(
     trail = 0.0
     trade_n = 0
     cooldown_until = -1
+    swap_acc = 0.0
+    pending_exit = 0
     max_trades = t_pnl.shape[0]
     n_orders = order_types.shape[0]
     pending_side = np.zeros(n_orders, dtype=np.int64)
@@ -564,6 +686,38 @@ def _simulate(
         daily_eq[d] = balance
 
     for i in range(n):
+        # overnight swap charge on the first bar of a new trading day
+        if pos != 0 and swap_factor[i] != 0 and i > entry_i:
+            sw = (swap_long if pos == 1 else swap_short) * swap_factor[i] * lots_cur
+            eq += sw
+            swap_acc += sw
+
+        # an exit blocked by a closed trading session fills at the first
+        # open bar, at that bar's open price
+        if pos != 0 and pending_exit != 0 and trade_ok[i] == 1:
+            reason = pending_exit
+            raw = op[i]
+            if pos == 1:
+                exit_px = raw - slippage
+                pnl = (exit_px - entry_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
+            else:
+                exit_px = raw + spread_arr[i] + slippage
+                pnl = (entry_px - exit_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
+            eq += pnl - commission * lots_cur
+            if trade_n < max_trades:
+                t_entry_i[trade_n] = entry_i
+                t_exit_i[trade_n] = i
+                t_side[trade_n] = pos
+                t_entry_px[trade_n] = entry_px
+                t_exit_px[trade_n] = exit_px
+                t_pnl[trade_n] = pnl - 2.0 * commission * lots_cur + swap_acc
+                t_reason[trade_n] = reason
+                trade_n += 1
+                cooldown_until = i + cooldown_bars
+            pos = 0
+            pending_exit = 0
+            swap_acc = 0.0
+
         # forced exits at the bar open
         if pos != 0:
             reason = 0
@@ -578,58 +732,67 @@ def _simulate(
                 reason = 10
                 raw = op[i]
             if reason != 0:
-                if pos == 1:
-                    exit_px = raw - half_spread - slippage
-                    pnl = (exit_px - entry_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
+                if trade_ok[i] == 0:
+                    if pending_exit == 0:
+                        pending_exit = reason
                 else:
-                    exit_px = raw + half_spread + slippage
-                    pnl = (entry_px - exit_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
-                eq += pnl - commission * lots_cur
-                if trade_n < max_trades:
-                    t_entry_i[trade_n] = entry_i
-                    t_exit_i[trade_n] = i
-                    t_side[trade_n] = pos
-                    t_entry_px[trade_n] = entry_px
-                    t_exit_px[trade_n] = exit_px
-                    t_pnl[trade_n] = pnl - 2.0 * commission * lots_cur
-                    t_reason[trade_n] = reason
-                    trade_n += 1
-                    cooldown_until = i + cooldown_bars
-                pos = 0
+                    if pos == 1:
+                        exit_px = raw - slippage
+                        pnl = (exit_px - entry_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
+                    else:
+                        exit_px = raw + spread_arr[i] + slippage
+                        pnl = (entry_px - exit_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
+                    eq += pnl - commission * lots_cur
+                    if trade_n < max_trades:
+                        t_entry_i[trade_n] = entry_i
+                        t_exit_i[trade_n] = i
+                        t_side[trade_n] = pos
+                        t_entry_px[trade_n] = entry_px
+                        t_exit_px[trade_n] = exit_px
+                        t_pnl[trade_n] = pnl - 2.0 * commission * lots_cur + swap_acc
+                        t_reason[trade_n] = reason
+                        trade_n += 1
+                        cooldown_until = i + cooldown_bars
+                    pos = 0
+                    swap_acc = 0.0
 
         # indicator exit at the open
         if pos != 0:
             if skip_exit[i] == 0 and ((pos == 1 and exit_long[i]) or (pos == -1 and exit_short[i])):
-                raw = op[i]
-                if pos == 1:
-                    exit_px = raw - half_spread - slippage
-                    pnl = (exit_px - entry_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
+                if trade_ok[i] == 0:
+                    pending_exit = 4
                 else:
-                    exit_px = raw + half_spread + slippage
-                    pnl = (entry_px - exit_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
-                eq += pnl - commission * lots_cur
-                if trade_n < max_trades:
-                    t_entry_i[trade_n] = entry_i
-                    t_exit_i[trade_n] = i
-                    t_side[trade_n] = pos
-                    t_entry_px[trade_n] = entry_px
-                    t_exit_px[trade_n] = exit_px
-                    t_pnl[trade_n] = pnl - 2.0 * commission * lots_cur
-                    t_reason[trade_n] = 4
-                    trade_n += 1
-                    cooldown_until = i + cooldown_bars
-                pos = 0
+                    raw = op[i]
+                    if pos == 1:
+                        exit_px = raw - slippage
+                        pnl = (exit_px - entry_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
+                    else:
+                        exit_px = raw + spread_arr[i] + slippage
+                        pnl = (entry_px - exit_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
+                    eq += pnl - commission * lots_cur
+                    if trade_n < max_trades:
+                        t_entry_i[trade_n] = entry_i
+                        t_exit_i[trade_n] = i
+                        t_side[trade_n] = pos
+                        t_entry_px[trade_n] = entry_px
+                        t_exit_px[trade_n] = exit_px
+                        t_pnl[trade_n] = pnl - 2.0 * commission * lots_cur + swap_acc
+                        t_reason[trade_n] = 4
+                        trade_n += 1
+                        cooldown_until = i + cooldown_bars
+                    pos = 0
+                    swap_acc = 0.0
 
         # opposite signal reversal / close at open
-        if pos != 0 and opposite_reverse == 1 and entry_ok[i] == 1 and skip_exit[i] == 0:
+        if pos != 0 and opposite_reverse == 1 and entry_ok[i] == 1 and trade_ok[i] == 1 and skip_exit[i] == 0:
             do_rev = (pos == 1 and entry_short[i] == 1) or (pos == -1 and entry_long[i] == 1)
             if do_rev:
                 raw = op[i]
                 if pos == 1:
-                    exit_px = raw - half_spread - slippage
+                    exit_px = raw - slippage
                     pnl = (exit_px - entry_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
                 else:
-                    exit_px = raw + half_spread + slippage
+                    exit_px = raw + spread_arr[i] + slippage
                     pnl = (entry_px - exit_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
                 eq += pnl - commission * lots_cur
                 if trade_n < max_trades:
@@ -638,12 +801,13 @@ def _simulate(
                     t_side[trade_n] = pos
                     t_entry_px[trade_n] = entry_px
                     t_exit_px[trade_n] = exit_px
-                    t_pnl[trade_n] = pnl - 2.0 * commission * lots_cur
+                    t_pnl[trade_n] = pnl - 2.0 * commission * lots_cur + swap_acc
                     t_reason[trade_n] = 5
                     trade_n += 1
                     # allow the reverse entry on this same bar
                     cooldown_until = i - 1
                 pos = 0
+                swap_acc = 0.0
 
         # pending limit/stop orders trigger when price reaches the level
         pending_fill_side = 0
@@ -732,11 +896,12 @@ def _simulate(
                             # no usable distance: fall back to a market fill
                             raw = op[i]
             if side != 0:
+                # A disabled policy gets an empty array: never read it.
+                dist_sl = sl_fixed if sl_mode == 1 else (sl_atr[i] if sl_mode == 2 else 0.0)
+                dist_tp = tp_fixed if tp_mode == 1 else (tp_atr[i] if tp_mode == 2 else 0.0)
+                dist_tr = trail_atr[i] if trail_mode != 0 else 0.0
                 if side == 1:
-                    entry_px = raw + half_spread + slippage
-                    dist_sl = sl_fixed if sl_mode == 1 else sl_atr[i]
-                    dist_tp = tp_fixed if tp_mode == 1 else tp_atr[i]
-                    dist_tr = trail_atr[i]
+                    entry_px = raw + spread_arr[i] + slippage
                     if sl_mode != 0 and dist_sl <= 0:
                         side = 0
                     if tp_mode != 0 and dist_tp <= 0:
@@ -748,10 +913,7 @@ def _simulate(
                         tp = entry_px + dist_tp if tp_mode != 0 else 0.0
                         trail = entry_px - dist_tr if trail_mode != 0 else 0.0
                 else:
-                    entry_px = raw - half_spread - slippage
-                    dist_sl = sl_fixed if sl_mode == 1 else sl_atr[i]
-                    dist_tp = tp_fixed if tp_mode == 1 else tp_atr[i]
-                    dist_tr = trail_atr[i]
+                    entry_px = raw - slippage
                     if sl_mode != 0 and dist_sl <= 0:
                         side = 0
                     if tp_mode != 0 and dist_tp <= 0:
@@ -763,8 +925,8 @@ def _simulate(
                         tp = entry_px - dist_tp if tp_mode != 0 else 0.0
                         trail = entry_px + dist_tr if trail_mode != 0 else 0.0
                 if side != 0:
-                    if use_risk_pct == 1 and sl_mode != 0:
-                        risk_money = eq * risk_pct / 100.0
+                    if sizing_mode == 1 and sl_mode != 0:
+                        risk_money = eq * sizing_value / 100.0
                         # pip value per lot in account currency
                         pv = (pip * contract
                               * (1.0 / entry_px if inverse_quote == 1 else 1.0)
@@ -772,6 +934,22 @@ def _simulate(
                         sl_pips = abs(entry_px - sl) / pip if pip > 0 else 0.0
                         if sl_pips > 0 and pv > 0:
                             lots_cur = risk_money / (sl_pips * pv)
+                        else:
+                            lots_cur = lots
+                    elif sizing_mode == 2:
+                        # lot_per_10k: lots per 10,000 of current balance
+                        if eq > 0:
+                            lots_cur = sizing_value * eq / 10000.0
+                        else:
+                            lots_cur = lots
+                    elif sizing_mode == 3 and sl_mode != 0:
+                        # fixed_risk: constant money risked at the stop
+                        pv = (pip * contract
+                              * (1.0 / entry_px if inverse_quote == 1 else 1.0)
+                              ) if entry_px > 0 else 0.0
+                        sl_pips = abs(entry_px - sl) / pip if pip > 0 else 0.0
+                        if sl_pips > 0 and pv > 0:
+                            lots_cur = sizing_value / (sl_pips * pv)
                         else:
                             lots_cur = lots
                     else:
@@ -784,18 +962,20 @@ def _simulate(
                     if lots_cur > 0:
                         pos = side
                         entry_i = i
+                        swap_acc = 0.0
+                        pending_exit = 0
                         eq -= commission * lots_cur
                     else:
                         pos = 0
 
         # intrabar exits (prices adjusted to the side of the book)
-        if pos != 0:
+        if pos != 0 and trade_ok[i] == 1:
             reason = 0
             exit_px = 0.0
             if pos == 1:
-                om = op[i] - half_spread - slippage
-                lm = lo[i] - half_spread - slippage
-                hm = hi[i] - half_spread - slippage
+                om = op[i] - slippage
+                lm = lo[i] - slippage
+                hm = hi[i] - slippage
                 if sl_mode != 0 and om <= sl:
                     exit_px = om
                     reason = 1
@@ -812,9 +992,9 @@ def _simulate(
                     exit_px = trail
                     reason = 3
             else:
-                om = op[i] + half_spread + slippage
-                hm = hi[i] + half_spread + slippage
-                lm = lo[i] + half_spread + slippage
+                om = op[i] + spread_arr[i] + slippage
+                hm = hi[i] + spread_arr[i] + slippage
+                lm = lo[i] + spread_arr[i] + slippage
                 if sl_mode != 0 and om >= sl:
                     exit_px = om
                     reason = 1
@@ -842,20 +1022,21 @@ def _simulate(
                     t_side[trade_n] = pos
                     t_entry_px[trade_n] = entry_px
                     t_exit_px[trade_n] = exit_px
-                    t_pnl[trade_n] = pnl - 2.0 * commission * lots_cur
+                    t_pnl[trade_n] = pnl - 2.0 * commission * lots_cur + swap_acc
                     t_reason[trade_n] = reason
                     trade_n += 1
                     cooldown_until = i + cooldown_bars
                 pos = 0
+                swap_acc = 0.0
             if pos != 0 and trail_mode != 0:
                 if pos == 1:
-                    cand = cl[i] - half_spread - slippage - trail_atr[i]
+                    cand = cl[i] - slippage - trail_atr[i]
                     if cand > trail:
                         trail = cand
                     if trail < sl and sl_mode != 0:
                         trail = sl
                 else:
-                    cand = cl[i] + half_spread + slippage + trail_atr[i]
+                    cand = cl[i] + spread_arr[i] + slippage + trail_atr[i]
                     if trail == 0.0 or cand < trail:
                         trail = cand
                     if trail > sl and sl_mode != 0:
@@ -865,7 +1046,8 @@ def _simulate(
         if pos == 1:
             eq_mark = eq + (cl[i] - entry_px) * contract * lots_cur * (1.0 / cl[i] if inverse_quote == 1 else 1.0)
         elif pos == -1:
-            eq_mark = eq + (entry_px - cl[i]) * contract * lots_cur * (1.0 / cl[i] if inverse_quote == 1 else 1.0)
+            ask_close = cl[i] + spread_arr[i]
+            eq_mark = eq + (entry_px - ask_close) * contract * lots_cur * (1.0 / ask_close if inverse_quote == 1 else 1.0)
         else:
             eq_mark = eq
         daily_eq[day_id[i]] = eq_mark
@@ -878,10 +1060,10 @@ def _simulate(
     if pos != 0:
         i = n - 1
         if pos == 1:
-            exit_px = cl[i] - half_spread - slippage
+            exit_px = cl[i] - slippage
             pnl = (exit_px - entry_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
         else:
-            exit_px = cl[i] + half_spread + slippage
+            exit_px = cl[i] + spread_arr[i] + slippage
             pnl = (entry_px - exit_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
         eq += pnl - commission * lots_cur
         if trade_n < max_trades:
@@ -890,7 +1072,7 @@ def _simulate(
             t_side[trade_n] = pos
             t_entry_px[trade_n] = entry_px
             t_exit_px[trade_n] = exit_px
-            t_pnl[trade_n] = pnl - 2.0 * commission * lots_cur
+            t_pnl[trade_n] = pnl - 2.0 * commission * lots_cur + swap_acc
             t_reason[trade_n] = 9
             trade_n += 1
         daily_eq[day_id[i]] = eq
@@ -1153,19 +1335,60 @@ def run_backtest(spec: dict[str, Any], ctx: Context, cache: IndicatorCache,
     order_dists_win = order_dists[:, :cut] if is_only else order_dists
     events_win = None if events is None else events[events < cut]
 
+    # Trading-session mask for exits: MT5 rejects a close while the symbol's
+    # trading session is closed, so a pending exit fills at the first open bar.
+    hours = inst.get("market_hours")
+    if hours is None:
+        trade_ok = np.ones(n_m1, dtype=np.uint8)
+    else:
+        trade_ok = _market_open_mask(ctx.m1_ts, hours).astype(np.uint8)
+
+    # Swap charge at the first bar of each trading day.  MT5 swaps are charged
+    # per rollover at 00:00; weekends are skipped and one weekday is triple.
+    def _opt_num(key: str, default: Any) -> float:
+        value = opts.get(key)
+        return float(default if value is None else value)
+
+    swap_long = _opt_num("swap_long_per_lot", inst.get("swap_long_per_lot", 0.0))
+    swap_short = _opt_num("swap_short_per_lot", inst.get("swap_short_per_lot", 0.0))
+    triple = opts.get("swap_triple_day")
+    triple_day = int(inst.get("swap_triple_day", 2) if triple is None else triple)
+    swap_factor = np.zeros(n_m1, dtype=np.uint8)
+    if n_m1 > 1 and (swap_long != 0.0 or swap_short != 0.0):
+        changes = np.nonzero(ctx.m1_day_id[1:] != ctx.m1_day_id[:-1])[0] + 1
+        for j in changes:
+            wd = int(((int(ctx.m1_ts[j]) // 86400) + 3) % 7)
+            if wd <= 4:                 # Monday..Friday rollover
+                swap_factor[j] = 3 if wd == ((triple_day + 1) % 7) else 1
+
+    sizing_mode = str(risk.get("sizing") or "fixed_lot").strip().lower()
+    mode_code = {"fixed_lot": 0, "risk_percent": 1, "lot_per_10k": 2,
+                 "fixed_risk": 3}.get(sizing_mode, 0)
+    if mode_code == 1:
+        sizing_value = float(risk.get("risk_percent", 1.0) or 1.0)
+    elif mode_code == 2:
+        sizing_value = float(risk.get("lot_per_10k", 0.1) or 0.1)
+    elif mode_code == 3:
+        sizing_value = float(risk.get("fixed_risk_money", 100.0) or 100.0)
+    else:
+        sizing_value = 0.0
+
     final_eq, maxdd, trade_n = _simulate_dispatch(
         _win(ctx.m1_open), _win(ctx.m1_high), _win(ctx.m1_low), _win(ctx.m1_close),
         _win(ctx.m1_day_id),
         n_days, _win(long_sig), _win(short_sig), _win(exit_long), _win(exit_short),
-        _win(entry_ok), _win(ctx.force_close), (cut if is_only else ctx.split_idx),
+        _win(entry_ok), _win(trade_ok), _win(ctx.force_close), _win(swap_factor),
+        (cut if is_only else ctx.split_idx),
         _win(sl_arr), _win(tp_arr), _win(trail_arr),
         sl_mode, sl_fixed, tp_mode, tp_fixed, trail_mode,
-        float(risk["fixed_lot"]), 1 if risk["sizing"] == "risk_percent" else 0,
-        float(risk["risk_percent"]), float(risk["leverage"]),
+        float(risk["fixed_lot"]), mode_code, sizing_value,
+        float(risk["leverage"]),
         instrument_contract, instrument_pip, inverse_quote,
-        float(opts.get("spread_pips", risk["spread_pips"])) * instrument_pip / 2.0,
+        _win(ctx.m1_spread) if ctx.m1_spread is not None and ctx.m1_spread.size else
+         np.full(cut if is_only else ctx.split_idx, float(opts.get("spread_pips", risk["spread_pips"])) * instrument_pip),
         float(opts.get("slippage_pips", risk["slippage_pips"])) * instrument_pip / 2.0,
         float(opts.get("commission_per_lot", risk["commission_per_lot"])),
+        swap_long, swap_short,
         1 if ex["opposite_signal"] == "reverse" else 0,
         int(ex["max_bars_in_trade"]), int(ex.get("cooldown_bars", 0)),
         float(risk["balance"]),

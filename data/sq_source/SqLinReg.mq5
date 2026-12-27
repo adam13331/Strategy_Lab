@@ -21,7 +21,7 @@ int period, mode;
 
 double ind_buffer[];
 
-void OnInit()
+int OnInit()
   {
    if(LRPeriod <= 0){
       printf("Incorrect value for input variable LRPeriod=%d. Indicator will use value=%d for calculations.", LRPeriod, 14);
@@ -52,6 +52,7 @@ void OnInit()
    string short_name="SqLinReg("+string(period)+")";
    IndicatorSetString(INDICATOR_SHORTNAME,short_name);
 //---- end of initialization function
+   return(INIT_SUCCEEDED);
 }
   
 int OnCalculate(const int rates_total,

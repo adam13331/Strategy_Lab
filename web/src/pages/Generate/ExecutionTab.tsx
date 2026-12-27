@@ -1,11 +1,15 @@
 import React from "react";
+import { fmt } from "../../api";
 import { DaysPicker, Field, Num, RangeRow, Section, Seg, Toggle } from "../../components";
-import type { Config } from "../../types";
+import type { Config, SymbolInfo } from "../../types";
 
 type Upd = (fn: (c: Config) => void) => void;
 
 /* Entry execution, account/costs and the session window. */
-export function ExecutionTab({ config, upd }: { config: Config; upd: Upd }) {
+export function ExecutionTab({ config, upd, symbols, go }: {
+  config: Config; upd: Upd; symbols: SymbolInfo[]; go?: (page: string) => void;
+}) {
+  const selectedSymbols = symbols.filter((s) => config.symbols.includes(s.symbol));
   return (
     <>
       <Section title="Entry execution" subtitle="Market fills at the next M1 open. Limit and stop entries become pending orders at a sampled distance.">
@@ -98,17 +102,45 @@ export function ExecutionTab({ config, upd }: { config: Config; upd: Upd }) {
             <Num value={config.risk.leverage} min={1} suffix="x"
               onChange={(v) => upd((c) => { c.risk.leverage = v; })} />
           </Field>
-          <Field label="Spread" hint="Round-turn, in pips.">
-            <Num value={config.risk.spread_pips} step={0.1} min={0} suffix="pips"
-              onChange={(v) => upd((c) => { c.risk.spread_pips = v; })} />
-          </Field>
-          <Field label="Slippage">
-            <Num value={config.risk.slippage_pips} step={0.1} min={0} suffix="pips"
-              onChange={(v) => upd((c) => { c.risk.slippage_pips = v; })} />
-          </Field>
-          <Field label="Commission">
-            <Num value={config.risk.commission_per_lot} step={1} min={0} suffix="/lot"
-              onChange={(v) => upd((c) => { c.risk.commission_per_lot = v; })} />
+                    <Field label="Costs from the Data page" className="span-2"
+            hint="Spread and slippage are averaged from the M1 bar data (Spread/Slippage CSV columns). Commission is from the instrument record saved on the Data page.">
+            {selectedSymbols.length ? (
+              <div className="table-wrap">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Symbol</th><th className="num">Spread (pips)</th>
+                      <th className="num">Slippage (pips)</th>
+                      <th className="num">Commission / lot</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {selectedSymbols.map((s) => {
+                      const inst = s.instrument;
+                      const spread = s.avg_spread ?? inst?.spread_pips ?? 0;
+                      const slippage = s.avg_slippage ?? inst?.slippage_pips ?? 0;
+                      return (
+                        <tr key={s.symbol}>
+                          <td className="mono">{s.symbol}</td>
+                          <td className="num">{fmt(spread, 2)}</td>
+                          <td className="num">{fmt(slippage, 2)}</td>
+                          <td className="num">{fmt(inst?.commission_per_lot ?? 0, 2)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <span className="muted">Select a symbol to see its saved costs.</span>
+            )}
+            {go && (
+              <div style={{ marginTop: 8 }}>
+                <button className="btn tiny ghost" onClick={() => go("data")}>
+                  Change costs on the Data page
+                </button>
+              </div>
+            )}
           </Field>
         </div>
       </Section>

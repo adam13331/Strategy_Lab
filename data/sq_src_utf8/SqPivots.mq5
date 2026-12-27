@@ -184,6 +184,8 @@ int OnCalculate(const int rates_total,
          // *****************************************************
    
          PreviousClosingBar = FindLastTimeMatchFast(CloseMinutesIntoDay, i + 1, time, PreviousClosingBar, true);
+         if(PreviousClosingBar < 0) PreviousClosingBar = 0;
+         if(PreviousClosingBar >= rates_total) PreviousClosingBar = rates_total - 1;
          
          //Print(TimeToString(time[i], TIME_DATE | TIME_MINUTES), " - ", PreviousClosingBar, ", ", TimeToString(time[PreviousClosingBar], TIME_DATE | TIME_MINUTES));
          
@@ -220,7 +222,7 @@ int OnCalculate(const int rates_total,
          R3 =  P + 2 * (PreviousHigh - PreviousLow);
          S3 =  P - 2 * (PreviousHigh - PreviousLow);
          
-         LabelShiftTime = time[LabelShift];
+         LabelShiftTime = rates_total > 0 ? time[MathMin(MathMax(LabelShift, 0), rates_total - 1)] : 0;
          
          if (i == 0){
       

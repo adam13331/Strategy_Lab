@@ -429,6 +429,22 @@ fn simulate(
                         } else {
                             lots_cur = lots;
                         }
+                    } else if use_risk_pct == 2 {
+                        // lot_per_10k: risk_pct carries lots per 10,000 balance
+                        if eq > 0.0 {
+                            lots_cur = risk_pct * eq / 10000.0;
+                        } else {
+                            lots_cur = lots;
+                        }
+                    } else if use_risk_pct == 3 && sl_mode != 0 {
+                        // fixed_risk: risk_pct carries the money risked at the stop
+                        let pv = if entry_px > 0.0 { pip * contract * conv(entry_px) } else { 0.0 };
+                        let sl_pips = if pip > 0.0 { (entry_px - sl).abs() / pip } else { 0.0 };
+                        if sl_pips > 0.0 && pv > 0.0 {
+                            lots_cur = risk_pct / (sl_pips * pv);
+                        } else {
+                            lots_cur = lots;
+                        }
                     } else {
                         lots_cur = lots;
                     }

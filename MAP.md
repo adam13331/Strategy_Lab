@@ -31,6 +31,7 @@ then the one module you actually need.
 | `settings.py` | 64 | paths, `TIMEFRAMES`, `TF_SECONDS`, `TF_PANDAS` (resample rules) | top |
 | `store.py` | 712 | DuckDB schema and every read/write; `store` singleton. Writes take `_lock`; reads use `_read()` (per-thread cursor) and return plain dicts | `_SCHEMA`, `class Store`, `_rows` |
 | `data.py` | 242 | CSV import (DuckDB `read_csv`), quality report, resampling to parquet | `import_csv`, `resample` |
+| `bars.py` | 211 | bar storage behind `BARS`: parquet (default) or ArcticDB when `SQX_STORE=arctic` | `ParquetBars`, `ArcticBars` |
 | `indicators.py` | 185 | `Param`/`Output`/`Indicator` types, 53 implementations, catalogue | `INDICATORS` (681), `compute` (919), `catalogue` (915) |
 | `strategy.py` | 521 | `GenerateConfig` (pydantic), sampler, `spec_hash`, rule text | `sample_strategy` (304), `_condition`, `_resolve_policy` |
 | `engine.py` | 1028 | `load_context`, signal building, numba `_simulate`, metrics, gates | `load_context` (55), `_simulate` (213), `run_backtest` (667) |

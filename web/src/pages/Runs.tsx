@@ -1,21 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { api, dur, fmt, pct } from "../api";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, dur, fmt, pct, perMin } from "../api";
 import {
   Badge, Empty, ErrorBox, Icon, LineChart, Loading, PageHeader, Section, SplitRail,
 } from "../components";
+import { RunOutcome } from "../Rejections";
 import type { Config, Gates, Metrics, RunInfo, StrategyDetail, StrategyRow } from "../types";
-
-const FUNNEL: { key: string; label: string; tone: string }[] = [
-  { key: "generated", label: "Tested", tone: "neutral" },
-  { key: "structural_duplicate", label: "Structural duplicate", tone: "warn" },
-  { key: "error", label: "Errors", tone: "bad" },
-  { key: "is_fail", label: "Failed in-sample", tone: "bad" },
-  { key: "ratio_fail", label: "Decay ratio", tone: "warn" },
-  { key: "quick_fail", label: "Cross-checks", tone: "warn" },
-  { key: "diversity", label: "Not diverse enough", tone: "accent" },
-  { key: "oos_fail", label: "Failed OOS (enforced)", tone: "warn" },
-  { key: "accepted", label: "Accepted", tone: "good" },
-];
 
 const REASONS: Record<number, string> = {
   1: "Stop loss", 2: "Take profit", 3: "Trailing", 4: "Exit signal",
@@ -24,9 +13,9 @@ const REASONS: Record<number, string> = {
 
 type GridCol = {
   key: string; label: string; num?: boolean;
-  sort?: string;              // server sort key; absent = not sortable
-  segment?: "is" | "oos";     // segment the filter reads from
-  metric?: string;            // metric the filter bounds; absent = not filterable
+  sort?: string;                    // server sort key; absent = not sortable
+  segment?: "is" | "oos" | "all";  // segment the filter reads from
+  metric?: string;                  // metric the filter bounds; absent = not filterable
 };
 
 // One column spec drives the header controls and the body cells, so a column
@@ -38,16 +27,24 @@ const GRID_COLS: GridCol[] = [
   { key: "is_sharpe", label: "IS Sharpe", num: true, sort: "is_sharpe", segment: "is", metric: "sharpe" },
   { key: "is_return_dd", label: "IS R/DD", num: true, sort: "is_return_dd", segment: "is", metric: "return_dd" },
   { key: "is_profit_factor", label: "IS PF", num: true, sort: "is_profit_factor", segment: "is", metric: "profit_factor" },
+  { key: "is_net_return", label: "IS net", num: true, sort: "is_net_return", segment: "is", metric: "net_return" },
+  { key: "is_max_dd", label: "IS max DD", num: true, sort: "is_max_dd", segment: "is", metric: "max_dd" },
+  { key: "is_win_rate", label: "IS win %", num: true, sort: "is_win_rate", segment: "is", metric: "win_rate" },
+  { key: "is_stagnation", label: "IS stag.", num: true, sort: "is_stagnation_days", segment: "is", metric: "stagnation_days" },
   { key: "is_trades", label: "IS trades", num: true, sort: "is_trades", segment: "is", metric: "trades" },
   { key: "oos_sharpe", label: "OOS Sharpe", num: true, sort: "oos_sharpe", segment: "oos", metric: "sharpe" },
   { key: "oos_return_dd", label: "OOS R/DD", num: true, sort: "oos_return_dd", segment: "oos", metric: "return_dd" },
   { key: "oos_profit_factor", label: "OOS PF", num: true, sort: "oos_profit_factor", segment: "oos", metric: "profit_factor" },
+  { key: "oos_net_return", label: "OOS net", num: true, sort: "oos_net_return", segment: "oos", metric: "net_return" },
+  { key: "oos_max_dd", label: "OOS max DD", num: true, sort: "oos_max_dd", segment: "oos", metric: "max_dd" },
+  { key: "oos_win_rate", label: "OOS win %", num: true, sort: "oos_win_rate", segment: "oos", metric: "win_rate" },
+  { key: "oos_stagnation", label: "OOS stag.", num: true, sort: "oos_stagnation_days", segment: "oos", metric: "stagnation_days" },
   { key: "oos_trades", label: "OOS trades", num: true, sort: "oos_trades", segment: "oos", metric: "trades" },
-  { key: "corr", label: "Corr", num: true },
-  { key: "score", label: "Score", num: true, sort: "score" },
+  { key: "corr", label: "Corr", num: true, sort: "correlation_max", segment: "all", metric: "correlation_max" },
+  { key: "score", label: "Score", num: true, sort: "score", segment: "all", metric: "score" },
 ];
 
-const filterKey = (col: GridCol) => `${col.segment}_${col.metric}`;
+const filterKey = (col: GridCol) => `${col.segment}:${col.metric}`;
 
 function gridCell(r: StrategyRow, col: GridCol): React.ReactNode {
   switch (col.key) {
@@ -60,7 +57,10 @@ function gridCell(r: StrategyRow, col: GridCol): React.ReactNode {
   if (!col.metric) return "";
   const metrics = col.segment === "is" ? r.metrics_is : r.metrics_oos;
   const value = (metrics as unknown as Record<string, number>)[col.metric];
-  return col.metric === "trades" ? fmt(value, 0) : fmt(value);
+  if (col.metric === "trades" || col.metric === "stagnation_days") return fmt(value, 0);
+  if (col.metric === "win_rate") return pct(value, 1);
+  if (col.metric === "net_return" || col.metric === "max_dd") return pct(value);
+  return fmt(value);
 }
 
 const statusTone = (s: string) =>
@@ -181,8 +181,8 @@ function RunParameters({ cfg }: { cfg: Config }) {
             { label: "Timeframe", value: cfg.timeframe },
             { label: "Direction", value: cfg.direction },
             { label: "Opposite signal", value: cfg.opposite_signal },
-            { label: "Max entry indicators", value: fmt(cfg.max_entry_indicators, 0) },
-            { label: "Max exit indicators", value: fmt(cfg.max_exit_indicators, 0) },
+            { label: "Entry rules", value: cfg.rules ? `${cfg.rules.entry.min}-${cfg.rules.entry.max}` : "-" },
+            { label: "Exit rules", value: cfg.rules ? `${cfg.rules.exit.min}-${cfg.rules.exit.max}` : "-" },
           ]} />
         </ParamCard>
         <ParamCard title="Search">
@@ -243,7 +243,6 @@ function RunParameters({ cfg }: { cfg: Config }) {
         <ParamCard title="Split & cross-checks">
           <ParamList rows={[
             { label: "Purge", value: `${fmt(cfg.split?.purge_days, 0)} d` },
-            { label: "OOS report only", value: cfg.split?.oos_report_only ? "yes" : "no" },
             { label: "Quick checks", value: qc?.enabled ? "on" : "off" },
             { label: "Start-bar offsets", value: fmt(qc?.start_bar_offsets, 0) },
             { label: "Cost multiplier", value: fmt(qc?.cost_multiplier, 2) },
@@ -270,12 +269,13 @@ function RunParameters({ cfg }: { cfg: Config }) {
   );
 }
 
-export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, refreshRuns, openStrategy, goGenerate, onProof }: {
+export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, refreshRuns, openStrategy, goGenerate, onProof, onSendToStress }: {
   runs: RunInfo[]; runId?: string; setRunId: (id: string) => void;
   selectedId?: string; setSelectedId: (id?: string) => void;
   refreshRuns: () => Promise<void>; openStrategy: (id: string) => void;
   goGenerate: () => void;
   onProof?: (id: string) => void;
+  onSendToStress?: (ids: string[]) => void;
 }) {
   const [run, setRun] = useState<RunInfo | null>(null);
   const [rows, setRows] = useState<StrategyRow[]>([]);
@@ -288,15 +288,77 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [packBusy, setPackBusy] = useState(false);
+  const [archiving, setArchiving] = useState(false);
+  const [archiveMsg, setArchiveMsg] = useState<string | null>(null);
   // The table header carries both controls: clicking a label sorts on that
   // column, the caret opens a min/max range for it. Each IS/OOS column keeps its
   // own segment and metric, so the filters are independent. An empty bound is
   // "no limit" on that side.
-  const [sortKey, setSortKey] = useState("score");
-  const [order, setOrder] = useState<"asc" | "desc">("desc");
-  const [filters, setFilters] = useState<Record<string, { min: string; max: string }>>({});
+  const [sortKey, setSortKey] = useState(() => {
+    try { return localStorage.getItem("runs.sortKey") || "score"; }
+    catch { return "score"; }
+  });
+  const [order, setOrder] = useState<"asc" | "desc">(() => {
+    try { return localStorage.getItem("runs.order") === "asc" ? "asc" : "desc"; }
+    catch { return "desc"; }
+  });
+  const [filters, setFilters] = useState<Record<string, { min: string; max: string }>>(() => {
+    try {
+      const raw = localStorage.getItem("runs.filters");
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch { return {}; }
+  });
   const [openFilter, setOpenFilter] = useState<string | null>(null);
+  const [checks, setChecks] = useState<string[]>([]);
+  // Columns the user hid from the accepted table. Stored per browser so the
+  // chosen layout survives a reload.
+  const [hiddenCols, setHiddenCols] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem("runs.hiddenCols");
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((k: unknown) => typeof k === "string") : [];
+    } catch { return []; }
+  });
+  const [openCols, setOpenCols] = useState(false);
+  const colsMenuRef = useRef<HTMLDivElement>(null);
   const limit = 50;
+
+  useEffect(() => {
+    try { localStorage.setItem("runs.hiddenCols", JSON.stringify(hiddenCols)); } catch { /* ignore */ }
+  }, [hiddenCols]);
+
+  useEffect(() => {
+    try { localStorage.setItem("runs.filters", JSON.stringify(filters)); } catch { /* ignore */ }
+  }, [filters]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("runs.sortKey", sortKey);
+      localStorage.setItem("runs.order", order);
+    } catch { /* ignore */ }
+  }, [sortKey, order]);
+
+  useEffect(() => {
+    if (!openCols) return;
+    const onDown = (e: MouseEvent) => {
+      if (colsMenuRef.current && !colsMenuRef.current.contains(e.target as Node)) setOpenCols(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [openCols]);
+
+  const visibleCols = useMemo(
+    () => GRID_COLS.filter((c) => !hiddenCols.includes(c.key)),
+    [hiddenCols]);
+
+  function toggleCol(key: string) {
+    setHiddenCols((prev) => {
+      if (prev.includes(key)) return prev.filter((k) => k !== key);
+      if (GRID_COLS.length - prev.length <= 1) return prev;
+      return [...prev, key];
+    });
+  }
 
   const selected = runs.find((r) => r.run_id === runId);
   const status = run?.status ?? selected?.status ?? "—";
@@ -336,8 +398,7 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
     });
     Object.entries(filters).forEach(([key, band]) => {
       if (band.min === "" && band.max === "") return;
-      const [segment, metric] = key.split("_");
-      q.append("filter", `${segment}:${metric}:${band.min}:${band.max}`);
+      q.append("filter", `${key}:${band.min}:${band.max}`);
     });
     api.get<any>(`/api/strategies?${q.toString()}`)
       .then((r) => { if (alive) { setRows(r.items); setTotal(r.total); } })
@@ -357,6 +418,7 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
   }, [runId, status, loadRows]);
 
   useEffect(() => {
+    setArchiveMsg(null);
     if (!selectedId) { setDetail(null); setEquity([]); setTrades([]); return; }
     let alive = true;
     setLoading(true); setError(null);
@@ -448,11 +510,20 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
       download(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), `${id}.json`);
     } catch (e) { setError(String(e)); }
   }
+  async function savePermanent(id: string) {
+    setError(null); setArchiveMsg(null); setArchiving(true);
+    try {
+      const r = await api.post<any>(`/api/strategies/${encodeURIComponent(id)}/archive`, {});
+      setArchiveMsg(`Saved ${r.archive_id} permanently in the Hall of Fame bank ${r.bank_id}.`);
+    } catch (e) { setError(String(e)); }
+    finally { setArchiving(false); }
+  }
 
   const accepted = run?.accepted ?? run?.stats?.accepted ?? 0;
   const target = run?.target ?? run?.stats?.target ?? run?.config?.target_accepted ?? 0;
   const attempts = run?.attempts ?? run?.stats?.attempts ?? 0;
   const funnel = run?.funnel ?? run?.stats?.funnel ?? {};
+  const rejected = Math.max(0, attempts - accepted);
   const progress = target ? Math.min(100, (accepted / target) * 100) : 0;
   const live = ["queued", "running", "stopping"].includes(status);
   const canResume = !live && ["stopped", "interrupted", "failed"].includes(status)
@@ -499,36 +570,30 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
 
       {run && (
         <>
-          <div className="run-hero">
-            <div className="run-progress">
-              <div className="run-progress-head">
-                <Badge tone={statusTone(status) as any}>{status}</Badge>
-                <span className="mono">{fmt(accepted, 0)} / {fmt(target, 0)} accepted</span>
-              </div>
-              <div className="progress"><div style={{ width: `${progress}%` }} /></div>
-              <div className="run-sub">
-                <span>{fmt(attempts, 0)} tested</span>
-                <span>{fmt(run.throughput ?? 0, 2)}/s</span>
-                <span>{dur(run.elapsed)}</span>
-                <span>{cfg?.timeframe} · {cfg?.symbols?.join(", ")}</span>
-              </div>
-              <SplitRail is={100 - oosShare} oos={oosShare} />
+          <div className="run-progress run-outcome-panel">
+            <div className="run-progress-head">
+              <Badge tone={statusTone(status) as any}>{status}</Badge>
+              <span className="mono">{fmt(accepted, 0)} / {fmt(target, 0)} accepted</span>
             </div>
-            <div className="run-funnel">
-              {FUNNEL.map((f) => {
-                const v = Number((funnel as any)[f.key] || 0);
-                const base = Number((funnel as any).generated || attempts || 0);
-                const w = base ? Math.max(v > 0 ? 2 : 0, (v / base) * 100) : 0;
-                return (
-                  <div className="funnel-row" key={f.key}>
-                    <span>{f.label}</span>
-                    <div className="funnel-track">
-                      <div className={`funnel-fill ${f.tone}`} style={{ width: `${w}%` }} />
-                    </div>
-                    <b>{fmt(v, 0)}</b>
-                  </div>
-                );
-              })}
+            <div className="progress"><div style={{ width: `${progress}%` }} /></div>
+            <div className="run-sub">
+              <span>{fmt(attempts, 0)} tested</span>
+              <span>{fmt(rejected, 0)} rejected</span>
+              <span>{fmt(run.throughput ?? 0, 2)}/s</span>
+              <span>{perMin(accepted, run.elapsed)} accepted/min</span>
+              <span>{dur(run.elapsed)}</span>
+              <span>{cfg?.timeframe} · {cfg?.symbols?.join(", ")}</span>
+            </div>
+            <SplitRail is={100 - oosShare} oos={oosShare} />
+            <div style={{ marginTop: 16 }}>
+              <div className="reason-head">
+                <strong>Outcome by reason</strong>
+                <span className="muted small">
+                  Counted at the first check a candidate fails; cross-checks list each failed check.
+                </span>
+              </div>
+              <RunOutcome reasons={run.reasons ?? run.stats?.reasons} funnel={funnel}
+                config={cfg} accepted={accepted} />
             </div>
           </div>
           {run.error && <ErrorBox error={run.error} />}
@@ -537,12 +602,43 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
 
       {cfg && <RunParameters cfg={cfg} />}
 
-      <Section title="Accepted strategies" subtitle={`${total} kept from run ${runId ?? "—"}`}
+      <Section title="Accepted strategies"
+        subtitle={activeFilters > 0
+          ? `${total} match the filters of ${accepted} kept from run ${runId ?? "—"}`
+          : `${total} kept from run ${runId ?? "—"}`}
         right={
           <div className="toolbar-right">
             {activeFilters > 0 && (
               <button className="btn ghost tiny" onClick={clearFilters}
                 title="Remove every column filter">Clear filters ({activeFilters})</button>
+            )}
+            <div className="col-picker-wrap" ref={colsMenuRef}>
+              <button className="btn tiny" onClick={() => setOpenCols((v) => !v)}
+                title="Choose which columns to show">
+                Columns ({visibleCols.length}/{GRID_COLS.length})
+              </button>
+              {openCols && (
+                <div className="col-picker">
+                  {GRID_COLS.map((col) => (
+                    <label key={col.key} className="col-picker-item">
+                      <input type="checkbox" checked={!hiddenCols.includes(col.key)}
+                        onChange={() => toggleCol(col.key)} />
+                      <span>{col.label}</span>
+                    </label>
+                  ))}
+                  <div className="col-picker-actions">
+                    <button className="btn tiny" onClick={() => setHiddenCols([])}>Show all</button>
+                    <button className="btn tiny primary" onClick={() => setOpenCols(false)}>Done</button>
+                  </div>
+                </div>
+              )}
+            </div>
+            {onSendToStress && checks.length > 0 && (
+              <button className="btn tiny primary"
+                title="Send the ticked strategies to the Validate page"
+                onClick={() => { onSendToStress(checks); setChecks([]); }}>
+                Send {checks.length} to stress tests
+              </button>
             )}
             <input className="search" placeholder="Filter by id, symbol or side" value={query}
               onChange={(e) => setQuery(e.target.value)} />
@@ -553,11 +649,34 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
               onClick={() => setOffset(offset + limit)}>Next</button>
           </div>
         }>
+        <div style={{ marginBottom: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+            <strong>Minimum thresholds</strong>
+            <span className="muted small">Set a minimum for any metric. Only matching strategies are shown.</span>
+          </div>
+          <div style={{ display: "grid", gap: 8,
+            gridTemplateColumns: "repeat(auto-fit, minmax(118px, 1fr))" }}>
+            {GRID_COLS.filter((col) => col.metric).map((col) => {
+              const key = filterKey(col);
+              const band = filters[key];
+              return (
+                <label key={key} style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                  <span className="muted" style={{ fontSize: 11 }}>{col.label}</span>
+                  <input type="number" step="0.1" placeholder="any"
+                    value={band?.min ?? ""}
+                    onChange={(e) => setBound(key, "min", e.target.value)} />
+                </label>
+              );
+            })}
+          </div>
+        </div>
         {loading && rows.length === 0 ? <Loading what="Loading strategies" /> : (
+          <div className="table-wrap">
           <table className="table strategy-table strategy-table-fit">
             <thead>
               <tr>
-                {GRID_COLS.map((col) => {
+                <th style={{ width: 28 }} />
+                {visibleCols.map((col) => {
                   const key = filterKey(col);
                   const band = col.metric ? filters[key] : undefined;
                   const on = !!band && (band.min !== "" || band.max !== "");
@@ -586,14 +705,14 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
                         <div className="col-filter" onClick={(e) => e.stopPropagation()}>
                           <div className="col-filter-row">
                             <span>Min</span>
-                            <input type="number" step="any" autoFocus
+                            <input type="number" step="0.1" autoFocus
                               placeholder="no minimum"
                               value={band?.min ?? ""}
                               onChange={(e) => setBound(key, "min", e.target.value)} />
                           </div>
                           <div className="col-filter-row">
                             <span>Max</span>
-                            <input type="number" step="any"
+                            <input type="number" step="0.1"
                               placeholder="no maximum"
                               value={band?.max ?? ""}
                               onChange={(e) => setBound(key, "max", e.target.value)} />
@@ -619,7 +738,14 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
               {filtered.map((r) => (
                 <tr key={r.strategy_id} className={`clickable ${selectedId === r.strategy_id ? "selected" : ""}`}
                   onClick={() => { setSelectedId(r.strategy_id); }}>
-                  {GRID_COLS.map((col) => (
+                  <td onClick={(e) => e.stopPropagation()}>
+                    <input type="checkbox" checked={checks.includes(r.strategy_id)}
+                      aria-label={`select ${r.strategy_id} for stress tests`}
+                      onChange={() => setChecks((cur) => cur.includes(r.strategy_id)
+                        ? cur.filter((x) => x !== r.strategy_id)
+                        : [...cur, r.strategy_id])} />
+                  </td>
+                  {visibleCols.map((col) => (
                     <td key={col.key} className={col.num ? "num" : undefined}>
                       {gridCell(r, col)}
                     </td>
@@ -628,6 +754,7 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
               ))}
             </tbody>
           </table>
+          </div>
         )}
         {!loading && filtered.length === 0 && (
           <Empty title="No strategies in this run yet">
@@ -645,6 +772,11 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
             </div>
             <div className="head-actions">
               <Badge tone="accent">score {fmt(detail.score, 3)}</Badge>
+              <button className="btn small" disabled={archiving}
+                title="Save this strategy permanently in the Hall of Fame bank"
+                onClick={() => savePermanent(detail.strategy_id)}>
+                {archiving ? "Saving…" : "Save permanent record"}
+              </button>
               {onProof && (
                 <button className="btn small" title="Send only this strategy to the stress pipeline"
                   onClick={() => onProof(detail.strategy_id)}>Stress</button>
@@ -661,6 +793,8 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
               </button>
             </div>
           </div>
+
+          {archiveMsg && <div className="callout" style={{ marginBottom: 12 }}>{archiveMsg}</div>}
 
           <div className="detail-grid">
             <Section title="Rules">

@@ -229,6 +229,14 @@ double volumeBins[];
 double bullVolumeBins[];
 double bearVolumeBins[];
 double clusterBins[];
+double diffTotal[];
+double diffBull[];
+double diffBear[];
+int    candIdx[];
+double candVol[];
+int    accIdx[];
+int    peakIdx[];
+double peakVal[];
 
 //--- Session tracking - mirrors Java instance variables exactly
 datetime currentSessionStart = 0;
@@ -293,7 +301,7 @@ double lastSessionHigh = 0;
 double lastSessionLow  = 0;
 
 //+------------------------------------------------------------------+
-void OnInit()
+int OnInit()
 {
    // Validate parameters - mirrors Java SQUtils.fixAllowedRange
    ExtSessionType  = (int)MathMax(1, MathMin(10, InpSessionType));
@@ -304,6 +312,14 @@ void OnInit()
    ArrayResize(bullVolumeBins, MAX_BINS);
    ArrayResize(bearVolumeBins, MAX_BINS);
    ArrayResize(clusterBins,    MAX_BINS);
+   ArrayResize(diffTotal,      MAX_BINS + 1);
+   ArrayResize(diffBull,       MAX_BINS + 1);
+   ArrayResize(diffBear,       MAX_BINS + 1);
+   ArrayResize(candIdx,        MAX_BINS);
+   ArrayResize(candVol,        MAX_BINS);
+   ArrayResize(accIdx,         10);
+   ArrayResize(peakIdx,        MAX_BINS);
+   ArrayResize(peakVal,        MAX_BINS);
    ArrayInitialize(volumeBins,     0.0);
    ArrayInitialize(bullVolumeBins, 0.0);
    ArrayInitialize(bearVolumeBins, 0.0);
@@ -393,6 +409,7 @@ void OnInit()
       VPDisplayInit(prefix, MathMin(VP_MAX_HIST, MathMax(1, InpMaxDisplaySess)));
       g_vpShowStats = InpShowStats;
    }
+   return(INIT_SUCCEEDED);
 }
 
 //+------------------------------------------------------------------+
@@ -465,7 +482,7 @@ bool IsSunday(datetime t)
 int GetIBPeriodSeconds()
 {
    if(InpIBMinutes > 0)
-      return InpIBMinutes * 60;
+      return (int)MathMax(1, MathMin(1440, InpIBMinutes)) * 60;
 
    int baseType;
    if     (ExtSessionType == 1 || ExtSessionType == 5)  baseType = 1;
@@ -522,7 +539,7 @@ double ComputePivotThreshold(int currentBar,
       case 2: // Fixed Ticks
          return InpPivotTicks * tickSize;
       case 3: // ATR Multiple
-         return ComputeATR(InpPivotATRPeriod, currentBar, high, low, close, totalBars) * InpPivotATRMultiple;
+         return ComputeATR((int)MathMax(1, MathMin(1000, InpPivotATRPeriod)), currentBar, high, low, close, totalBars) * InpPivotATRMultiple;
       default: // 1 = Percentage
       {
          double refPrice = (zzDirection == 1) ? zzPivotHigh : zzPivotLow;
@@ -894,7 +911,10 @@ void CalculateVolumeProfile(int              currentBar,
       double effectiveTickSize = (InpTickSizeOverride > 0)
                                  ? InpTickSizeOverride
                                  : SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
-      binSize = InpTicksPerBin * effectiveTickSize;
+      if(effectiveTickSize <= 0) effectiveTickSize = _Point;
+      int ticksPerBin = (int)MathMax(1, MathMin(1000, InpTicksPerBin));
+      binSize = ticksPerBin * effectiveTickSize;
+      if(binSize <= 0) binSize = _Point;
       numBins = (int)MathCeil(range / binSize);
       numBins = (int)MathMax(1, MathMin(numBins, MAX_BINS));
    }
@@ -912,6 +932,12 @@ void CalculateVolumeProfile(int              currentBar,
       volumeBins[j]     = 0.0;
       bullVolumeBins[j] = 0.0;
       bearVolumeBins[j] = 0.0;
+   }
+   for(int j = 0; j <= numBins; j++)
+   {
+      diffTotal[j] = 0.0;
+      diffBull[j]  = 0.0;
+      diffBear[j]  = 0.0;
    }
 
    //--- Second pass: accumulate volume into bins ---
@@ -947,13 +973,17 @@ void CalculateVolumeProfile(int              currentBar,
          double perBin = barVol / binsSpanned;
          bool isBull = (cl >= op);
 
-         for(int b = vBinLow; b <= vBinHigh; b++)
+         diffTotal[vBinLow] += perBin;
+         if(vBinHigh + 1 <= numBins) diffTotal[vBinHigh + 1] -= perBin;
+         if(isBull)
          {
-            volumeBins[b] += perBin;
-            if(isBull)
-               bullVolumeBins[b] += perBin;
-            else
-               bearVolumeBins[b] += perBin;
+            diffBull[vBinLow] += perBin;
+            if(vBinHigh + 1 <= numBins) diffBull[vBinHigh + 1] -= perBin;
+         }
+         else
+         {
+            diffBear[vBinLow] += perBin;
+            if(vBinHigh + 1 <= numBins) diffBear[vBinHigh + 1] -= perBin;
          }
 
          totalVolume += barVol;
@@ -965,6 +995,20 @@ void CalculateVolumeProfile(int              currentBar,
    }
 
    if(totalVolume == 0) return;
+
+   //--- Materialise the per-bin volumes from the difference arrays ---
+   {
+      double runTotal = 0.0, runBull = 0.0, runBear = 0.0;
+      for(int j = 0; j < numBins; j++)
+      {
+         runTotal += diffTotal[j];
+         runBull  += diffBull[j];
+         runBear  += diffBear[j];
+         volumeBins[j]     = runTotal;
+         bullVolumeBins[j] = runBull;
+         bearVolumeBins[j] = runBear;
+      }
+   }
 
    //--- Find POC ---
    int    pocIndex  = 0;
@@ -1119,15 +1163,11 @@ void FindHVNs(int pocIndex, double binSize, double sessionLow, int numBins)
       if(volumeBins[j] > maxVol) maxVol = volumeBins[j];
    if(maxVol <= 0) return;
 
-   double threshold = maxVol * InpHvnThresholdPct / 100.0;
-   int    maxNodes  = (int)MathMin(InpHvnCount, 5);
+   double threshold = maxVol * MathMax(10, MathMin(90, InpHvnThresholdPct)) / 100.0;
+   int    maxNodes  = (int)MathMax(1, MathMin(InpHvnCount, 5));
 
    // Collect candidates: local maxima above threshold, excluding POC
-   int    candidateIdx[];
-   double candidateVol[];
-   ArrayResize(candidateIdx, numBins);
-   ArrayResize(candidateVol, numBins);
-   int candidateCount = 0;
+   int    candidateCount = 0;
 
    for(int j = 0; j < numBins; j++)
    {
@@ -1139,39 +1179,27 @@ void FindHVNs(int pocIndex, double binSize, double sessionLow, int numBins)
 
       if(volumeBins[j] > left && volumeBins[j] > right)
       {
-         candidateIdx[candidateCount] = j;
-         candidateVol[candidateCount] = volumeBins[j];
+         candIdx[candidateCount] = j;
+         candVol[candidateCount] = volumeBins[j];
          candidateCount++;
       }
    }
 
-   // Sort by volume descending (selection sort)
-   for(int a = 0; a < candidateCount - 1; a++)
-   {
-      int best = a;
-      for(int b = a + 1; b < candidateCount; b++)
-         if(candidateVol[b] > candidateVol[best]) best = b;
-      if(best != a)
-      {
-         double tmpV = candidateVol[a]; candidateVol[a] = candidateVol[best]; candidateVol[best] = tmpV;
-         int    tmpI = candidateIdx[a]; candidateIdx[a] = candidateIdx[best]; candidateIdx[best] = tmpI;
-      }
-   }
+   // Sort by volume descending (heapsort)
+   SortCandidates(candIdx, candVol, candidateCount, false);
 
    // Greedy selection with valley check
-   int accepted[];
-   ArrayResize(accepted, maxNodes);
    int acceptedCount = 0;
 
    for(int c = 0; c < candidateCount && acceptedCount < maxNodes; c++)
    {
-      int    idx = candidateIdx[c];
-      double vol = candidateVol[c];
+      int    idx = candIdx[c];
+      double vol = candVol[c];
       bool   ok  = true;
 
       for(int k = 0; k < acceptedCount; k++)
       {
-         int    prevIdx    = accepted[k];
+         int    prevIdx    = accIdx[k];
          int    rangeStart = (int)MathMin(idx, prevIdx) + 1;
          int    rangeEnd   = (int)MathMax(idx, prevIdx);
          double minBetween = DBL_MAX;
@@ -1185,7 +1213,7 @@ void FindHVNs(int pocIndex, double binSize, double sessionLow, int numBins)
 
       if(ok)
       {
-         accepted[acceptedCount]  = idx;
+         accIdx[acceptedCount]    = idx;
          prevHVN[acceptedCount]   = sessionLow + (idx + 0.5) * binSize;
          acceptedCount++;
       }
@@ -1204,43 +1232,29 @@ void FindLVNs(int pocIndex, double binSize, double sessionLow, int numBins)
       if(volumeBins[j] > maxVol) maxVol = volumeBins[j];
    if(maxVol <= 0) return;
 
-   double threshold = maxVol * InpLvnThresholdPct / 100.0;
-   int    maxNodes  = (int)MathMin(InpHvnCount, 5); // Java reuses HvnCount
+   double threshold = maxVol * MathMax(10, MathMin(90, InpLvnThresholdPct)) / 100.0;
+   int    maxNodes  = (int)MathMax(1, MathMin(InpHvnCount, 5)); // Java reuses HvnCount
 
    // Collect candidates: local minima below threshold (j=1..numBins-2)
-   int    candidateIdx[];
-   double candidateVol[];
-   ArrayResize(candidateIdx, numBins);
-   ArrayResize(candidateVol, numBins);
-   int candidateCount = 0;
+   int    candidateCount = 0;
 
    for(int j = 1; j < numBins - 1; j++)
    {
       if(volumeBins[j] > threshold) continue;
       if(volumeBins[j] < volumeBins[j - 1] && volumeBins[j] < volumeBins[j + 1])
       {
-         candidateIdx[candidateCount] = j;
-         candidateVol[candidateCount] = volumeBins[j];
+         candIdx[candidateCount] = j;
+         candVol[candidateCount] = volumeBins[j];
          candidateCount++;
       }
    }
 
-   // Sort by volume ascending (selection sort)
-   for(int a = 0; a < candidateCount - 1; a++)
-   {
-      int best = a;
-      for(int b = a + 1; b < candidateCount; b++)
-         if(candidateVol[b] < candidateVol[best]) best = b;
-      if(best != a)
-      {
-         double tmpV = candidateVol[a]; candidateVol[a] = candidateVol[best]; candidateVol[best] = tmpV;
-         int    tmpI = candidateIdx[a]; candidateIdx[a] = candidateIdx[best]; candidateIdx[best] = tmpI;
-      }
-   }
+   // Sort by volume ascending (heapsort)
+   SortCandidates(candIdx, candVol, candidateCount, true);
 
    int count = (int)MathMin(maxNodes, candidateCount);
    for(int n = 0; n < count; n++)
-      prevLVN[n] = sessionLow + (candidateIdx[n] + 0.5) * binSize;
+      prevLVN[n] = sessionLow + (candIdx[n] + 0.5) * binSize;
 }
 
 //+------------------------------------------------------------------+
@@ -1250,10 +1264,6 @@ void ApplyClusterEnhancement(int numBins, double binSize, double sessionLow, dou
 {
    // 1. Find local peaks (bins >= both neighbors and above average)
    double avg = totalVolume / MathMax(1, numBins);
-   int    peakIndices[];
-   double peakValues[];
-   ArrayResize(peakIndices, numBins);
-   ArrayResize(peakValues,  numBins);
    int peakCount = 0;
 
    for(int j = 0; j < numBins; j++)
@@ -1262,14 +1272,14 @@ void ApplyClusterEnhancement(int numBins, double binSize, double sessionLow, dou
       bool rightOk = (j == numBins - 1) || (volumeBins[j] >= volumeBins[j + 1]);
       if(leftOk && rightOk && volumeBins[j] > avg)
       {
-         peakIndices[peakCount] = j;
-         peakValues[peakCount]  = volumeBins[j];
+         peakIdx[peakCount] = j;
+         peakVal[peakCount] = volumeBins[j];
          peakCount++;
       }
    }
 
    // 2. Keep strongest N peaks
-   int maxCenters = (int)MathMin(InpMaxClusterCenters, peakCount);
+   int maxCenters = (int)MathMin((int)MathMax(1, MathMin(10, InpMaxClusterCenters)), peakCount);
    if(maxCenters == 0)
    {
       prevVPOC = prevPOC;
@@ -1279,27 +1289,17 @@ void ApplyClusterEnhancement(int numBins, double binSize, double sessionLow, dou
    }
 
    // Simple selection sort for top N
-   for(int a = 0; a < maxCenters; a++)
-   {
-      int bestIdx = a;
-      for(int b = a + 1; b < peakCount; b++)
-         if(peakValues[b] > peakValues[bestIdx]) bestIdx = b;
-      if(bestIdx != a)
-      {
-         int    tmpI = peakIndices[a]; peakIndices[a] = peakIndices[bestIdx]; peakIndices[bestIdx] = tmpI;
-         double tmpV = peakValues[a];  peakValues[a]  = peakValues[bestIdx];  peakValues[bestIdx]  = tmpV;
-      }
-   }
+   SortCandidates(peakIdx, peakVal, peakCount, false);
 
    // 3. Build Gaussian-enhanced profile
-   double sigma = InpClusterSpread;
+   double sigma = MathMax(0.5, MathMin(20.0, InpClusterSpread));
    for(int j = 0; j < numBins; j++)
       clusterBins[j] = 0;
 
    for(int c = 0; c < maxCenters; c++)
    {
-      int    center    = peakIndices[c];
-      double centerVol = peakValues[c];
+      int    center    = peakIdx[c];
+      double centerVol = peakVal[c];
       for(int j = 0; j < numBins; j++)
       {
          double dist   = (j - center) / sigma;
@@ -1354,6 +1354,47 @@ void ApplyClusterEnhancement(int numBins, double binSize, double sessionLow, dou
 
    prevVVAL = sessionLow + lo * binSize;
    prevVVAH = sessionLow + (hi + 1) * binSize;
+}
+
+//+------------------------------------------------------------------+
+//| Sort parallel candidate arrays (heapsort, O(n log n))            |
+//+------------------------------------------------------------------+
+void SiftDown(int &idx[], double &vol[], int start, int count, bool ascending)
+{
+   int root = start;
+   while(2 * root + 1 < count)
+   {
+      int child = 2 * root + 1;
+      if(child + 1 < count)
+      {
+         bool rightFirst = ascending ? (vol[child + 1] < vol[child])
+                                     : (vol[child + 1] > vol[child]);
+         if(rightFirst) child++;
+      }
+      bool swapNeeded = ascending ? (vol[root] > vol[child])
+                                  : (vol[root] < vol[child]);
+      if(swapNeeded)
+      {
+         double tv = vol[root]; vol[root] = vol[child]; vol[child] = tv;
+         int    ti = idx[root]; idx[root] = idx[child]; idx[child] = ti;
+         root = child;
+      }
+      else
+         return;
+   }
+}
+
+void SortCandidates(int &idx[], double &vol[], int count, bool ascending)
+{
+   if(count < 2) return;
+   for(int start = count / 2 - 1; start >= 0; start--)
+      SiftDown(idx, vol, start, count, ascending);
+   for(int end = count - 1; end > 0; end--)
+   {
+      double tv = vol[end]; vol[end] = vol[0]; vol[0] = tv;
+      int    ti = idx[end]; idx[end] = idx[0]; idx[0] = ti;
+      SiftDown(idx, vol, 0, end, ascending);
+   }
 }
 
 //+------------------------------------------------------------------+

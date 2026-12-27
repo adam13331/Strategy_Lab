@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from .profiles import (DEFAULT_PROFILE, PROPFIRM_STAGES,
+from .profiles import (DEFAULT_PROFILE,
                        evaluate as evaluate_profile, get_profile)
 from .settings import bank_dir
 from .store import store
@@ -158,9 +158,76 @@ def _avg_pair_corr(corr: pd.DataFrame, ids: list[str]) -> float:
     return float(np.mean(vals)) if vals else 0.0
 
 
+def _risk_parity_weights(sub: pd.DataFrame) -> dict[str, float]:
+    """Equal risk contribution weights from the return covariance matrix."""
+    ids = list(sub.columns)
+    n = len(ids)
+    if n == 0:
+        return {}
+    if n == 1:
+        return {ids[0]: 1.0}
+    cov = sub.cov().to_numpy(dtype=float) * TRADING_DAYS
+    cov = np.nan_to_num(cov, nan=0.0)
+    diag = np.diag(cov)
+    if np.all(diag <= 0):
+        return {sid: 1.0 / n for sid in ids}
+    x = 1.0 / np.maximum(diag, 1e-18)
+    x = x / x.sum()
+    for _ in range(200):
+        port_var = float(x @ cov @ x)
+        if port_var <= 1e-18:
+            break
+        marginal = cov @ x
+        contrib = x * marginal
+        target = port_var / n
+        x = x * np.sqrt(target / np.maximum(contrib, 1e-18))
+        total = x.sum()
+        if total <= 1e-18:
+            break
+        x = x / total
+    return {sid: float(w) for sid, w in zip(ids, x)}
+
+
+def _risk_contributions(weights: dict[str, float],
+                        daily: pd.DataFrame) -> dict[str, float]:
+    """Share of portfolio variance contributed by each strategy."""
+    ids = [sid for sid in weights if sid in daily.columns]
+    if not ids:
+        return {}
+    w = np.array([float(weights[sid]) for sid in ids], dtype=float)
+    cov = daily[ids].cov().to_numpy(dtype=float) * TRADING_DAYS
+    cov = np.nan_to_num(cov, nan=0.0)
+    port_var = float(w @ cov @ w)
+    if port_var <= 1e-18:
+        return {sid: round(1.0 / len(ids), 4) for sid in ids}
+    contrib = w * (cov @ w) / port_var
+    total = float(contrib.sum())
+    if abs(total) > 1e-12:
+        contrib = contrib / total
+    return {sid: round(float(v), 4) for sid, v in zip(ids, contrib)}
+
+
+def _diversification_ratio(weights: dict[str, float],
+                           daily: pd.DataFrame) -> float:
+    ids = [sid for sid in weights if sid in daily.columns]
+    if not ids:
+        return 1.0
+    w = np.array([float(weights[sid]) for sid in ids], dtype=float)
+    vols = daily[ids].std(ddof=1).to_numpy(dtype=float)
+    port = daily[ids].to_numpy(dtype=float) @ w
+    port_vol = float(np.std(port, ddof=1)) if len(port) > 1 else 0.0
+    if port_vol <= 1e-18:
+        return 1.0
+    return float(np.sum(np.abs(w) * vols) / port_vol)
+
+
 def _weights(mode: str, ids: list[str], daily: pd.DataFrame,
              vol_target: float) -> tuple[dict[str, float], float]:
     n = len(ids)
+    if mode == "risk_parity":
+        weights = _risk_parity_weights(daily[ids])
+        exposure = 1.0
+        return weights, exposure
     vols = {sid: float(daily[sid].std(ddof=1)) for sid in ids}
     if mode == "equal" or all(v <= 0 for v in vols.values()):
         weights = {sid: 1.0 / n for sid in ids}
@@ -177,6 +244,35 @@ def _weights(mode: str, ids: list[str], daily: pd.DataFrame,
     return weights, exposure
 
 
+def _correlation_clusters(ids: list[str], corr: pd.DataFrame,
+                          threshold: float) -> list[list[str]]:
+    """Group strategies connected by strong absolute monthly correlation."""
+    parent = {sid: sid for sid in ids}
+
+    def find(x: str) -> str:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a: str, b: str) -> None:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    limit = abs(float(threshold))
+    for i, a in enumerate(ids):
+        for b in ids[i + 1:]:
+            if a in corr.index and b in corr.columns:
+                c = corr.loc[a, b]
+                if np.isfinite(c) and abs(float(c)) >= limit:
+                    union(a, b)
+    groups: dict[str, list[str]] = {}
+    for sid in ids:
+        groups.setdefault(find(sid), []).append(sid)
+    return list(groups.values())
+
+
 def _equity_points(returns: pd.Series) -> list[dict[str, Any]]:
     if returns.empty:
         return []
@@ -187,179 +283,149 @@ def _equity_points(returns: pd.Series) -> list[dict[str, Any]]:
             for ts, v in monthly.items()]
 
 
-# ------------------------------------------------------------- prop firm sim
-_STAGE_INT_KEYS = {"min_days", "max_days"}
-_STAGE_NUM_KEYS = {"profit_target_pct", "daily_loss_pct", "max_loss_pct",
-                   "consistency_pct", "profit_split_pct", "min_days", "max_days"}
+DEFAULT_PROP_RULES = {
+    "profit_target_pct": 10.0,
+    "max_daily_loss_pct": 5.0,
+    "max_total_loss_pct": 10.0,
+    "min_trading_days": 0,
+    "max_days": 30,
+    "rounds": 1000,
+}
 
 
-def _stage_config(user: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
-    """Merge user stage settings over the prop-firm defaults."""
-    user = user or {}
-    resolved: dict[str, dict[str, Any]] = {}
-    for sid, default in PROPFIRM_STAGES.items():
-        cfg = dict(default)
-        for key, value in (user.get(sid) or {}).items():
-            if key not in cfg or value is None or value == "":
-                continue
-            if key in _STAGE_NUM_KEYS:
-                try:
-                    cfg[key] = int(value) if key in _STAGE_INT_KEYS else float(value)
-                except (TypeError, ValueError):
-                    continue
-            elif key in ("daily_mode", "max_mode"):
-                if value not in ("fixed", "trailing"):
-                    continue
-                cfg[key] = value
-        resolved[sid] = cfg
-    return resolved
+def normalize_prop_rules(rules: dict[str, Any] | None) -> dict[str, Any]:
+    raw = rules or {}
+    out = dict(DEFAULT_PROP_RULES)
+    def number(key: str, lo: float, hi: float, integer: bool = False):
+        try:
+            value = float(raw.get(key, out[key]))
+        except (TypeError, ValueError):
+            return
+        value = max(lo, min(hi, value))
+        out[key] = int(round(value)) if integer else value
+    number("profit_target_pct", 0.1, 1000.0)
+    number("max_daily_loss_pct", 0.1, 100.0)
+    number("max_total_loss_pct", 0.1, 100.0)
+    number("min_trading_days", 0, 365, integer=True)
+    number("max_days", 1, 1000, integer=True)
+    number("rounds", 50, 20000, integer=True)
+    return out
 
 
-def _run_stage(daily: np.ndarray, start: int, cfg: dict[str, Any],
-               equity0: float, target_pct: float | None) -> dict[str, Any]:
-    """Walk one stage from ``start``; returns pass/fail, reason, days, equity."""
-    equity = float(equity0)
-    peak = equity
-    best_day = 0.0
-    target = (equity * (1.0 + target_pct / 100.0)
-              if target_pct is not None else None)
-    day_limit = (cfg.get("daily_loss_pct") or 0.0) / 100.0
-    max_limit = (cfg.get("max_loss_pct") or 0.0) / 100.0
-    min_days = int(cfg.get("min_days") or 0)
-    max_days = cfg.get("max_days")
-    consistency = cfg.get("consistency_pct")
-    days = 0
-    for r in daily[start:]:
-        days += 1
-        prev = equity
-        equity = prev * (1.0 + float(r))
-        if day_limit > 0:
-            base_equity = prev if cfg.get("daily_mode") == "trailing" else equity0
-            if prev - equity > day_limit * base_equity + 1e-12:
-                return {"ok": False, "reason": "daily_loss",
-                        "days": days, "equity": equity}
-        if max_limit > 0:
-            anchor = peak if cfg.get("max_mode") == "trailing" else equity0
-            if equity < anchor * (1.0 - max_limit) - 1e-12:
-                return {"ok": False, "reason": "max_loss",
-                        "days": days, "equity": equity}
-        peak = max(peak, equity)
-        if equity > prev:
-            best_day = max(best_day, equity - prev)
-        if target is not None and equity >= target and days >= min_days:
-            profit = equity - equity0
-            if (consistency and profit > 0
-                    and best_day / profit * 100.0 > float(consistency)):
-                return {"ok": False, "reason": "consistency",
-                        "days": days, "equity": equity}
-            return {"ok": True, "reason": "target",
-                    "days": days, "equity": equity}
-        if max_days is not None and days >= int(max_days):
-            return {"ok": False, "reason": "timeout",
-                    "days": days, "equity": equity}
-    return {"ok": True, "reason": "end_of_data",
-            "days": days, "equity": equity}
-
-
-def _heatmap(monthly: pd.Series) -> dict[str, Any]:
-    years = sorted({int(p.year) for p in monthly.index})
-    grid: list[list[float | None]] = []
-    for year in years:
-        row: list[float | None] = []
-        for month in range(1, 13):
-            vals = [float(v) for p, v in monthly.items()
-                    if int(p.year) == year and int(p.month) == month]
-            row.append(round(vals[0] * 100.0, 2) if vals else None)
-        grid.append(row)
-    return {"years": years, "values": grid}
-
-
-def _simulate_challenge(returns: pd.Series, stages: dict[str, dict[str, Any]],
-                        base: float) -> dict[str, Any]:
-    """Estimate per-stage pass rates and funded monthly performance."""
-    daily = returns.to_numpy(dtype=float)
-    n = len(daily)
-    reasons: dict[str, dict[str, int]] = {"stage1": {}, "stage2": {}, "funded": {}}
-    monthly = _monthly(returns)
-    split = float(stages["funded"].get("profit_split_pct") or 80.0)
-    mean_monthly = float(monthly.mean()) * 100.0 if len(monthly) else 0.0
-    summary: dict[str, Any] = {
-        "attempts": 0, "overall_pass_rate": 0.0,
-        "stages": [], "config": stages,
-        "monthly": {
-            "mean": round(mean_monthly, 2),
-            "median": round(float(monthly.median()) * 100.0, 2) if len(monthly) else 0.0,
-            "positive_pct": round(float((monthly > 0).mean()) * 100.0, 1) if len(monthly) else 0.0,
-            "best": round(float(monthly.max()) * 100.0, 2) if len(monthly) else 0.0,
-            "worst": round(float(monthly.min()) * 100.0, 2) if len(monthly) else 0.0,
-            "payout": round(base * mean_monthly / 100.0 * split / 100.0, 2),
-            "profit_split_pct": round(split, 1),
-            "months": int(len(monthly)),
-        },
-        "heatmap": _heatmap(monthly),
+def _trade_shuffle(trades_by_id: dict[str, Any] | None,
+                   ids: list[str], weights: dict[str, float],
+                   exposure: float, base: float,
+                   strategy_bases: dict[str, float] | None,
+                   rounds: int, seed: int) -> dict[str, Any]:
+    """Shuffle the portfolio's combined trades to estimate tail drawdown."""
+    result = {"valid": False, "rounds": int(rounds), "trades": 0,
+              "mean": 0.0, "median": 0.0, "p05": 0.0, "p95": 0.0,
+              "p99": 0.0, "max": 0.0}
+    if not trades_by_id:
+        return result
+    parts: list[np.ndarray] = []
+    for sid in ids:
+        values = trades_by_id.get(sid)
+        if values is None:
+            continue
+        arr = np.asarray(values, dtype=np.float64)
+        arr = arr[np.isfinite(arr)]
+        if len(arr) == 0:
+            continue
+        scale = float(weights.get(sid, 0.0)) * float(exposure)
+        sid_base = float((strategy_bases or {}).get(sid, base) or base)
+        if base > 0 and sid_base > 0:
+            scale *= base / sid_base
+        parts.append(arr * scale)
+    if not parts:
+        return result
+    pnls = np.concatenate(parts)
+    result["trades"] = int(len(pnls))
+    if len(pnls) < 2:
+        return result
+    from .stress.prices import shuffled_max_drawdowns
+    n_rounds = max(50, min(20000, int(rounds or 2000)))
+    rng = np.random.default_rng(int(seed or 2026))
+    dds = shuffled_max_drawdowns(pnls, float(base), n_rounds, rng)
+    return {
+        "valid": True, "rounds": n_rounds, "trades": int(len(pnls)),
+        "mean": round(float(dds.mean()), 4),
+        "median": round(float(np.percentile(dds, 50)), 4),
+        "p05": round(float(np.percentile(dds, 5)), 4),
+        "p95": round(float(np.percentile(dds, 95)), 4),
+        "p99": round(float(np.percentile(dds, 99)), 4),
+        "max": round(float(dds.max()), 4),
     }
-    if n <= 20:
-        summary["stages"] = [
-            {"id": "stage1", "label": stages["stage1"]["label"], "pass_rate": 0.0,
-             "attempts": 0, "avg_days": 0, "breaches": {}},
-            {"id": "stage2", "label": stages["stage2"]["label"], "pass_rate": 0.0,
-             "attempts": 0, "avg_days": 0, "breaches": {}},
-            {"id": "funded", "label": stages["funded"]["label"], "pass_rate": 0.0,
-             "attempts": 0, "avg_days": 0, "breaches": {}},
-        ]
-        return summary
 
-    stride = max(1, (n - 20) // 250)
-    starts = list(range(0, n - 20, stride))
-    s1 = s2 = funded_ok = 0
-    days1: list[int] = []
-    days2: list[int] = []
-    for start in starts:
-        r1 = _run_stage(daily, start, stages["stage1"], base,
-                        float(stages["stage1"].get("profit_target_pct") or 0.0))
-        if not r1["ok"]:
-            key = r1["reason"]
-            reasons["stage1"][key] = reasons["stage1"].get(key, 0) + 1
-            continue
-        s1 += 1
-        days1.append(int(r1["days"]))
-        start2 = start + int(r1["days"])
-        r2 = _run_stage(daily, start2, stages["stage2"], float(r1["equity"]),
-                        float(stages["stage2"].get("profit_target_pct") or 0.0))
-        if not r2["ok"]:
-            key = r2["reason"]
-            reasons["stage2"][key] = reasons["stage2"].get(key, 0) + 1
-            continue
-        s2 += 1
-        days2.append(int(r2["days"]))
-        r3 = _run_stage(daily, start2 + int(r2["days"]),
-                        stages["funded"], float(r2["equity"]), None)
-        funded_ok += 1 if r3["ok"] else 0
-        if not r3["ok"]:
-            key = r3["reason"]
-            reasons["funded"][key] = reasons["funded"].get(key, 0) + 1
 
-    attempts = len(starts)
-    summary["attempts"] = attempts
-    summary["stages"] = [
-        {"id": "stage1", "label": stages["stage1"]["label"],
-         "pass_rate": round(s1 / attempts * 100.0, 1),
-         "attempts": attempts,
-         "avg_days": round(float(np.mean(days1)), 1) if days1 else 0,
-         "breaches": reasons["stage1"]},
-        {"id": "stage2", "label": stages["stage2"]["label"],
-         "pass_rate": round(s2 / s1 * 100.0, 1) if s1 else 0.0,
-         "attempts": s1,
-         "avg_days": round(float(np.mean(days2)), 1) if days2 else 0,
-         "breaches": reasons["stage2"]},
-        {"id": "funded", "label": stages["funded"]["label"],
-         "pass_rate": round(funded_ok / s2 * 100.0, 1) if s2 else 0.0,
-         "attempts": s2,
-         "avg_days": 0,
-         "breaches": reasons["funded"]},
-    ]
-    summary["overall_pass_rate"] = round(s2 / attempts * 100.0, 1)
-    return summary
+def simulate_prop(returns: pd.Series, balance: float,
+                  rules: dict[str, Any] | None, seed: int = 2026) -> dict[str, Any]:
+    """Bootstrap historical daily returns and test a prop-firm rule set."""
+    cfg = normalize_prop_rules(rules)
+    empty = {
+        "valid": False, "rounds": int(cfg["rounds"]), "pass_rate": 0.0,
+        "passed": 0, "failed_daily_loss": 0, "failed_total_loss": 0,
+        "timeout": 0, "median_days_to_pass": None,
+        **{k: cfg[k] for k in ("profit_target_pct", "max_daily_loss_pct",
+                               "max_total_loss_pct", "min_trading_days",
+                               "max_days")},
+    }
+    if returns is None or len(returns) < 2 or balance <= 0:
+        return empty
+    hist = pd.to_numeric(returns, errors="coerce").replace(
+        [np.inf, -np.inf], np.nan).dropna().to_numpy(dtype=np.float64)
+    if len(hist) < 2:
+        return empty
+    rounds = int(cfg["rounds"])
+    max_days = int(cfg["max_days"])
+    target_eq = float(balance) * (1.0 + float(cfg["profit_target_pct"]) / 100.0)
+    total_floor = float(balance) * (1.0 - float(cfg["max_total_loss_pct"]) / 100.0)
+    daily_lim = float(cfg["max_daily_loss_pct"]) / 100.0
+    min_days = int(cfg["min_trading_days"])
+    rng = np.random.default_rng(int(seed or 2026))
+    path = rng.choice(hist, size=(rounds, max_days), replace=True)
+    passed = 0
+    failed_daily = 0
+    failed_total = 0
+    timeout = 0
+    pass_days: list[int] = []
+    for r in range(rounds):
+        equity = float(balance)
+        outcome = "timeout"
+        for d in range(max_days):
+            prev = equity
+            equity = prev * (1.0 + float(path[r, d]))
+            if prev > 0 and (equity - prev) / prev <= -daily_lim:
+                outcome = "daily"
+                break
+            if equity <= total_floor:
+                outcome = "total"
+                break
+            if equity >= target_eq and (d + 1) >= min_days:
+                outcome = "passed"
+                pass_days.append(d + 1)
+                break
+        if outcome == "passed":
+            passed += 1
+        elif outcome == "daily":
+            failed_daily += 1
+        elif outcome == "total":
+            failed_total += 1
+        else:
+            timeout += 1
+    return {
+        "valid": True, "rounds": rounds,
+        "pass_rate": round(100.0 * passed / rounds, 1),
+        "passed": passed,
+        "failed_daily_loss": failed_daily,
+        "failed_total_loss": failed_total,
+        "timeout": timeout,
+        "median_days_to_pass": (round(float(np.median(pass_days)), 1)
+                                if pass_days else None),
+        **{k: cfg[k] for k in ("profit_target_pct", "max_daily_loss_pct",
+                               "max_total_loss_pct", "min_trading_days",
+                               "max_days")},
+    }
 
 
 # ------------------------------------------------------------------- compose
@@ -368,10 +434,15 @@ def _build_portfolios(daily: dict[str, pd.Series],
                       info: dict[str, dict[str, Any]], base: float, *,
                       max_corr: float, vol_target: float, min_months: int,
                       min_strategies: int, max_strategies: int,
-                      profile: str,
-                      profile_overrides: dict[str, Any] | None,
-                      resolved_stages: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """Select low-correlation strategies and build the three portfolio variants."""
+                      profile_rules: dict[str, Any] | None = None,
+                      trades_by_id: dict[str, Any] | None = None,
+                      strategy_bases: dict[str, float] | None = None,
+                      shuffle_rounds: int = 2000,
+                      seed: int = 2026,
+                      prop_rules: dict[str, Any] | None = None,
+                      manual_weights: dict[str, float] | None = None,
+                      manual_exposure: float = 1.0) -> dict[str, Any]:
+    """Select low-correlation strategies and build the portfolio variants."""
     if not daily:
         raise ValueError(
             "None of the selected strategies has enough monthly history to compose")
@@ -390,24 +461,79 @@ def _build_portfolios(daily: dict[str, pd.Series],
     def _strength(sid: str) -> float:
         return float(info[sid]["sharpe"] or 0.0)
 
+    def _conflict(sid: str, chosen: list[str]) -> tuple[str, float] | None:
+        for other in chosen:
+            c = _corr(sid, other)
+            if np.isfinite(c) and abs(c) > max_corr:
+                return other, c
+        return None
+
+    daily_frame = pd.concat(daily, axis=1).fillna(0.0)
+
+    # Correlation clusters: one leader per cluster first, then fill remaining
+    # slots by marginal portfolio benefit (Sharpe + diversification ratio).
+    cluster_threshold = max(0.0, min(0.8, float(max_corr)))
+    clusters = _correlation_clusters(ids_all, corr, cluster_threshold)
+    cluster_of = {sid: idx for idx, members in enumerate(clusters)
+                  for sid in members}
+    ordered = sorted(ids_all, key=_strength, reverse=True)
     selected: list[str] = []
-    for sid in sorted(ids_all, key=_strength, reverse=True):
+    used_clusters: set[int] = set()
+    for sid in ordered:
+        if max_strategies and len(selected) >= max_strategies:
+            break
+        cid = cluster_of.get(sid)
+        if cid in used_clusters:
+            continue
+        conflict = _conflict(sid, selected)
+        if conflict:
+            continue
+        selected.append(sid)
+        if cid is not None:
+            used_clusters.add(cid)
+        info[sid]["included"] = True
+        info[sid]["reason"] = "cluster leader"
+
+    remaining = [sid for sid in ordered if sid not in selected]
+
+    def _marginal_gain(sid: str) -> float:
+        trial = selected + [sid]
+        weights, _ = _weights("inverse_vol", trial, daily_frame,
+                              vol_target)
+        div = _diversification_ratio(weights, daily_frame)
+        rets = (daily_frame[trial] * pd.Series(weights)).sum(axis=1)
+        std = float(rets.std(ddof=1))
+        sharpe = (float(rets.mean()) / std * np.sqrt(TRADING_DAYS)
+                  if std > 1e-12 else -1e9)
+        return sharpe + div
+
+    while remaining and (not max_strategies or len(selected) < max_strategies):
+        best, best_gain = None, None
+        for sid in remaining[:80]:
+            if _conflict(sid, selected) is not None:
+                continue
+            gain = _marginal_gain(sid)
+            if best_gain is None or gain > best_gain:
+                best, best_gain = sid, gain
+        if best is None:
+            break
+        selected.append(best)
+        remaining.remove(best)
+        info[best]["included"] = True
+        info[best]["reason"] = "marginal risk contribution"
+
+    for sid in ordered:
+        if sid in selected:
+            continue
         if max_strategies and len(selected) >= max_strategies:
             info[sid]["reason"] = "max strategies reached"
             continue
-        conflict = None
-        for other in selected:
-            c = _corr(sid, other)
-            if np.isfinite(c) and abs(c) > max_corr:
-                conflict = (other, c)
-                break
+        conflict = _conflict(sid, selected)
         if conflict:
             info[sid]["reason"] = (f"monthly correlation {conflict[1]:.2f} "
                                    f"with {conflict[0]}")
-            continue
-        selected.append(sid)
-        info[sid]["included"] = True
-        info[sid]["reason"] = "selected"
+        else:
+            info[sid]["reason"] = "not selected"
 
     if not selected:
         raise ValueError("No strategy survived the correlation limit")
@@ -419,37 +545,59 @@ def _build_portfolios(daily: dict[str, pd.Series],
     selected_corr = mdf[selected].corr(min_periods=min_months)
     avg_corr = _avg_pair_corr(selected_corr, selected)
 
-    portfolios: list[dict[str, Any]] = []
-    for mode, label in (
-        ("equal", "Equal weight"),
-        ("inverse_vol", "Inverse volatility"),
-        ("vol_target", f"Volatility target {vol_target * 100:.0f}%"),
-    ):
-        weights, exposure = _weights(mode, selected, ddf, vol_target)
+    def _entry(mode: str, label: str, weights: dict[str, float],
+               exposure: float) -> dict[str, Any]:
         rets = (ddf[selected] * pd.Series(weights)).sum(axis=1) * exposure
         metrics = _metrics(rets)
         metrics["exposure"] = round(float(exposure), 3)
         metrics["trades"] = int(sum(
             (info[sid]["trades"] or 0) for sid in selected))
         metrics["avg_corr"] = round(avg_corr, 3)
-        challenge = None
-        if profile == "propfirm":
-            challenge = _simulate_challenge(rets, resolved_stages, base)
-            for stage in challenge["stages"]:
-                metrics[f"{stage['id']}_pass_rate"] = stage["pass_rate"]
-        profiled = evaluate_profile(profile, metrics, profile_overrides)
-        entry = {
+        metrics["diversification_ratio"] = round(
+            _diversification_ratio(weights, ddf), 3)
+        profiled = evaluate_profile(DEFAULT_PROFILE, metrics, profile_rules)
+        return {
             "id": mode,
             "label": label,
             "weights": {sid: round(float(w), 4) for sid, w in weights.items()},
+            "risk_contribution": _risk_contributions(weights, ddf),
             "metrics": metrics,
             "score": profiled["score"],
             "profile": profiled,
             "equity": _equity_points(rets),
+            "trade_shuffle": _trade_shuffle(
+                trades_by_id, selected, weights, exposure, base,
+                strategy_bases, shuffle_rounds, seed),
+            "prop": simulate_prop(rets, base, prop_rules, seed),
         }
-        if challenge is not None:
-            entry["challenge"] = challenge
-        portfolios.append(entry)
+
+    portfolios: list[dict[str, Any]] = []
+    for mode, label in (
+        ("equal", "Equal weight"),
+        ("inverse_vol", "Inverse volatility"),
+        ("risk_parity", "Equal risk contribution"),
+        ("vol_target", f"Volatility target {vol_target * 100:.0f}%"),
+    ):
+        weights, exposure = _weights(mode, selected, ddf, vol_target)
+        portfolios.append(_entry(mode, label, weights, exposure))
+
+    if manual_weights:
+        manual: dict[str, float] = {}
+        for sid in selected:
+            try:
+                manual[sid] = max(0.0, float(manual_weights.get(sid, 0.0)))
+            except (TypeError, ValueError):
+                manual[sid] = 0.0
+        total = sum(manual.values())
+        if total > 0:
+            weights = {sid: value / total for sid, value in manual.items()}
+            try:
+                exposure = max(0.01, min(MAX_LEVERAGE,
+                                       float(manual_exposure or 1.0)))
+            except (TypeError, ValueError):
+                exposure = 1.0
+            portfolios.append(_entry("custom", "Custom weights",
+                                     weights, exposure))
 
     best = max(portfolios, key=lambda p: p["score"])
     months_index = mdf.index
@@ -464,6 +612,8 @@ def _build_portfolios(daily: dict[str, pd.Series],
         "vol_target": vol_target,
         "strategies": list(info.values()),
         "selected": selected,
+        "clusters": [[sid for sid in members if sid in daily]
+                     for members in clusters],
         "avg_corr": round(avg_corr, 3),
         "correlation": {
             "ids": selected,
@@ -474,8 +624,9 @@ def _build_portfolios(daily: dict[str, pd.Series],
         },
         "portfolios": portfolios,
         "best": best["id"],
-        "profile": get_profile(profile),
-        "stages": resolved_stages if profile == "propfirm" else None,
+        "profile": get_profile(),
+        "prop_rules": normalize_prop_rules(prop_rules),
+        "shuffle_rounds": max(50, min(20000, int(shuffle_rounds or 2000))),
     }
 
 
@@ -483,9 +634,7 @@ def compose(bank_id: str, strategy_ids: list[str] | None = None,
             max_corr: float = 0.5, vol_target: float = 0.12,
             min_months: int = 6,
             min_strategies: int = 1, max_strategies: int = 999,
-            profile: str = DEFAULT_PROFILE,
-            profile_overrides: dict[str, Any] | None = None,
-            stages: dict[str, Any] | None = None) -> dict[str, Any]:
+            profile_rules: dict[str, Any] | None = None) -> dict[str, Any]:
     bank = store.get_bank(bank_id)
     if not bank:
         raise ValueError("Strategy bank not found")
@@ -499,7 +648,6 @@ def compose(bank_id: str, strategy_ids: list[str] | None = None,
 
     config = bank.get("config") or {}
     base = float(((config.get("risk") or {}).get("balance") or DEFAULT_BASE))
-    resolved_stages = _stage_config(stages)
 
     daily: dict[str, pd.Series] = {}
     monthly: dict[str, pd.Series] = {}
@@ -540,8 +688,7 @@ def compose(bank_id: str, strategy_ids: list[str] | None = None,
         daily, monthly, info, base,
         max_corr=max_corr, vol_target=vol_target, min_months=min_months,
         min_strategies=min_strategies, max_strategies=max_strategies,
-        profile=profile, profile_overrides=profile_overrides,
-        resolved_stages=resolved_stages,
+        profile_rules=profile_rules,
     )
     out["bank_id"] = bank_id
     out["bank_name"] = bank.get("name")

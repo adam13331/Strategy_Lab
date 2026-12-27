@@ -25,7 +25,7 @@ double ind_buffer[];
 int period, mode;
 int stdDevHandle, smaHandle;
 
-void OnInit()
+int OnInit()
   {
    if(BandsPeriod <= 0){
       printf("Incorrect value for input variable BandsPeriod=%d. Indicator will use value=%d for calculations.", BandsPeriod, 14);
@@ -59,6 +59,7 @@ void OnInit()
    string short_name="BBWidthRatio("+string(period)+","+string(BandsDeviations)+")";
    IndicatorSetString(INDICATOR_SHORTNAME,short_name);
 //---- end of initialization function
+   return(INIT_SUCCEEDED);
 }
   
 int OnCalculate(const int rates_total,
@@ -80,10 +81,10 @@ int OnCalculate(const int rates_total,
    if(prev_calculated > 0) limit = rates_total - prev_calculated + 1;
    else {
       for(int a=0; a<rates_total; a++){
-         ind_buffer[a] = 0.0;
+         ind_buffer[a] = EMPTY_VALUE;
       }
       
-      limit = rates_total - period;
+      limit = rates_total - period + 1;
    }
    
    for(int i=limit-1; i>=0; i--) {

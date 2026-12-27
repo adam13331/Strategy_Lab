@@ -1,0 +1,153 @@
+{
+  "schema": 1,
+  "symbol": "NAS100.TICK",
+  "timeframe": "M30",
+  "direction": "both",
+  "entry": {
+    "long": [
+      {
+        "indicator": "SqReflex",
+        "output": "value",
+        "operator": "cross_below",
+        "params": {
+          "period": 3
+        },
+        "operand": {
+          "kind": "level",
+          "value": 0
+        },
+        "shift": 1
+      },
+      {
+        "indicator": "SqFractal",
+        "output": "up",
+        "operator": "cross_below",
+        "params": {
+          "bars": 5
+        },
+        "operand": {
+          "kind": "price",
+          "value": null
+        },
+        "shift": 1
+      }
+    ],
+    "short": [
+      {
+        "indicator": "SqLowest",
+        "output": "value",
+        "operator": "gt",
+        "params": {
+          "period": 2,
+          "price": 6
+        },
+        "operand": {
+          "kind": "price",
+          "value": null
+        },
+        "shift": 0
+      },
+      {
+        "schema": 2,
+        "lhs": {
+          "block": "SqQQE",
+          "output": "rsi",
+          "params": {
+            "rsi_period": 13,
+            "sf": 2,
+            "wf": 7.0
+          },
+          "shift": 0
+        },
+        "op": "le",
+        "rhs": {
+          "kind": "ref",
+          "block": "SqROC",
+          "output": "roc",
+          "params": {
+            "period": 42
+          },
+          "shift": 0
+        }
+      },
+      {
+        "schema": 2,
+        "lhs": {
+          "block": "SqROC",
+          "output": "roc",
+          "params": {
+            "period": 2
+          },
+          "shift": 0
+        },
+        "op": "le",
+        "rhs": {
+          "kind": "ref",
+          "block": "SqTrueRange",
+          "output": "tr",
+          "params": {},
+          "shift": 0
+        }
+      }
+    ]
+  },
+  "execution": {
+    "orders": [
+      {
+        "type": "market"
+      }
+    ],
+    "expiry_bars": 0,
+    "oco": true
+  },
+  "exit": {
+    "conditions_long": [],
+    "conditions_short": [],
+    "opposite_signal": "ignore",
+    "stop_loss": {
+      "mode": "stop_loss",
+      "type": "atr",
+      "atr_period": 14,
+      "atr_mult": 3.0
+    },
+    "take_profit": {
+      "mode": "none",
+      "type": null
+    },
+    "trailing": {
+      "mode": "none"
+    },
+    "max_bars_in_trade": 480,
+    "cooldown_bars": 480,
+    "close_at_session_end": false
+  },
+  "session": {
+    "start_hour": 0,
+    "end_hour": 21,
+    "close_at_end": false,
+    "days": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  "risk": {
+    "sizing": "fixed_lot",
+    "fixed_lot": 0.1,
+    "risk_percent": 1.0,
+    "lot_per_10k": 0.1,
+    "fixed_risk_money": 100.0,
+    "leverage": 100.0,
+    "balance": 100000.0,
+    "spread_pips": 0.0,
+    "commission_per_lot": 7.0,
+    "slippage_pips": 0.0
+  },
+  "meta": {
+    "seed_source": "run",
+    "generator": "1.0.0",
+    "precision": "m1_ohlc"
+  }
+}

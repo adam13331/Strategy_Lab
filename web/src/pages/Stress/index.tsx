@@ -1,5 +1,5 @@
 import React from "react";
-import { api } from "../../api";
+import { api, fmt, pct } from "../../api";
 import { Badge, ErrorBox, Num, ReplaceBanks, Section, Tabs } from "../../components";
 import type { RunInfo, StressConfig, StressRun } from "../../types";
 import { StressResults } from "./Results";
@@ -12,9 +12,9 @@ type StressTab = "pipeline" | "runs" | "verdicts";
 /* The stress page container: the tabbed views (pipeline form, run history,
    verdicts), live run state and the request that starts a pipeline. The stage
    form, run list and verdicts live in their own modules. */
-export function StressPanel({ runs, goBanks, initialStrategyId, onSendToMt5 }: {
+export function StressPanel({ runs, goBanks, initialStrategyId, initialStrategyIds, onSendToMt5 }: {
   runs: RunInfo[]; goBanks?: (bankId?: string) => void;
-  initialStrategyId?: string;
+  initialStrategyId?: string; initialStrategyIds?: string[];
   onSendToMt5?: (ids: string[]) => void;
 }) {
   const withAccepted = runs.filter((r) => (r.stats?.accepted ?? 0) > 0);
@@ -34,9 +34,12 @@ export function StressPanel({ runs, goBanks, initialStrategyId, onSendToMt5 }: {
   // explicit hand-picked selection, which the backend accepts across runs and
   // banks.
   const [picked, setPicked] = React.useState<string[] | null>(
-    initialStrategyId ? [initialStrategyId] : null);
+    initialStrategyIds?.length ? initialStrategyIds
+      : initialStrategyId ? [initialStrategyId] : null);
+  const [query, setQuery] = React.useState("");
   const [runStrategies, setRunStrategies] = React.useState<
-    { strategy_id: string; symbol: string; timeframe: string }[]>([]);
+    { strategy_id: string; symbol: string; timeframe: string;
+      score?: number; metrics_is?: any; metrics_oos?: any }[]>([]);
   const es = React.useRef<EventSource | null>(null);
 
   const refreshList = React.useCallback(async () => {
@@ -87,7 +90,8 @@ export function StressPanel({ runs, goBanks, initialStrategyId, onSendToMt5 }: {
   React.useEffect(() => {
     if (!sourceRunId) { setRunStrategies([]); return; }
     let alive = true;
-    api.get<{ items: { strategy_id: string; symbol: string; timeframe: string }[] }>(
+    api.get<{ items: { strategy_id: string; symbol: string; timeframe: string;
+      score?: number; metrics_is?: any; metrics_oos?: any }[] }>(
       `/api/strategies?run_id=${encodeURIComponent(sourceRunId)}&limit=500`)
       .then((r) => { if (alive) setRunStrategies(r.items || []); })
       .catch(() => {});
@@ -106,7 +110,24 @@ export function StressPanel({ runs, goBanks, initialStrategyId, onSendToMt5 }: {
     return () => { alive = false; };
   }, [initialStrategyId]);
 
+  const initialIdsKey = (initialStrategyIds || []).join("|");
+  React.useEffect(() => {
+    if (!initialStrategyIds?.length) return;
+    let alive = true;
+    setPicked(initialStrategyIds);
+    setTab("pipeline");
+    api.get<{ run_id?: string }>(`/api/strategies/${initialStrategyIds[0]}`)
+      .then((rec) => { if (alive && rec?.run_id) setSourceRunId(rec.run_id); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [initialIdsKey]);
+
   const sourceRun = runs.find((r) => r.run_id === sourceRunId);
+  const infoById = React.useMemo(() => {
+    const m = new Map<string, typeof runStrategies[number]>();
+    for (const s of runStrategies) m.set(s.strategy_id, s);
+    return m;
+  }, [runStrategies]);
   const options = React.useMemo(() => {
     const rows = new Map<string, string>();
     for (const s of runStrategies)
@@ -118,6 +139,10 @@ export function StressPanel({ runs, goBanks, initialStrategyId, onSendToMt5 }: {
   const strategies = picked === null
     ? (runStrategies.length || sourceRun?.stats?.accepted || sourceRun?.accepted || 0)
     : picked.length;
+  const q = query.trim().toLowerCase();
+  const shownOptions = q
+    ? options.filter(([, label]) => label.toLowerCase().includes(q))
+    : options;
 
   function togglePick(id: string) {
     setPicked((cur) => {
@@ -210,6 +235,17 @@ export function StressPanel({ runs, goBanks, initialStrategyId, onSendToMt5 }: {
         { id: "verdicts", label: "Strategy verdicts" },
       ]} />
 
+      {tab !== "runs" && (
+        <div className="toolbar">
+          <input className="search" placeholder="Search strategy id, symbol or timeframe"
+            value={query} onChange={(e) => setQuery(e.target.value)} />
+          {query && (
+            <button className="btn tiny" onClick={() => setQuery("")}>Clear</button>
+          )}
+          <span className="muted small">{shownOptions.length} of {options.length}</span>
+        </div>
+      )}
+
       {tab === "pipeline" && (!config ? (
         <div className="empty">Import data and accept some strategies first.</div>
       ) : (
@@ -246,15 +282,28 @@ export function StressPanel({ runs, goBanks, initialStrategyId, onSendToMt5 }: {
               </div>
               {options.length ? (
                 <div style={{ display: "grid", gap: 4, maxHeight: 220, overflow: "auto" }}>
-                  {options.map(([id, label]) => (
-                    <label key={id} style={{ display: "flex", gap: 8,
-                      alignItems: "center", cursor: "pointer" }}>
-                      <input type="checkbox"
-                        checked={picked === null || picked.includes(id)}
-                        onChange={() => togglePick(id)} />
-                      <span className="mono">{label}</span>
-                    </label>
-                  ))}
+                  {shownOptions.map(([id, label]) => {
+                    const info = infoById.get(id);
+                    const isM = info?.metrics_is || {};
+                    const oosM = info?.metrics_oos || {};
+                    return (
+                      <label key={id} style={{ display: "flex", gap: 8,
+                        alignItems: "center", cursor: "pointer" }}>
+                        <input type="checkbox"
+                          checked={picked === null || picked.includes(id)}
+                          onChange={() => togglePick(id)} />
+                        <span className="mono">{label}</span>
+                        {info && (
+                          <span className="muted" style={{ fontSize: 11 }}>
+                            score {fmt(info.score ?? 0, 1)} ·
+                            IS Sharpe {fmt(isM.sharpe ?? 0, 2)} · PF {fmt(isM.profit_factor ?? 0, 2)} ·
+                            OOS Sharpe {fmt(oosM.sharpe ?? 0, 2)} · PF {fmt(oosM.profit_factor ?? 0, 2)} ·
+                            {pct((isM.win_rate ?? 0), 0)} win
+                          </span>
+                        )}
+                      </label>
+                    );
+                  })}
                 </div>
               ) : (
                 <span className="hint">This run has no accepted strategies; open one
@@ -288,7 +337,7 @@ export function StressPanel({ runs, goBanks, initialStrategyId, onSendToMt5 }: {
       )}
 
       {tab === "verdicts" && (current ? (
-        <StressResults current={current} goBanks={goBanks} onSendToMt5={onSendToMt5} />
+        <StressResults current={current} goBanks={goBanks} onSendToMt5={onSendToMt5} query={query} />
       ) : (
         <div className="empty">Pick a stress run above to see which strategies
           cleared each stage.</div>

@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from sqx import data
+from sqx.bars import ParquetBars
 
 
 class FakeStore:
@@ -23,13 +24,15 @@ def market(tmp_path, monkeypatch):
         "ts": ts, "open": close - 0.5, "high": close + 1.0,
         "low": close - 1.0, "close": close, "volume": np.ones(60),
     })
-    m1 = tmp_path / "m1.parquet"
+    root = tmp_path / "parquet"
+    sym = root / "TEST"
+    sym.mkdir(parents=True)
+    m1 = sym / "m1.parquet"
     df.to_parquet(m1, index=False)
     fake = FakeStore()
-    monkeypatch.setattr(data, "m1_path", lambda symbol: m1)
-    monkeypatch.setattr(data, "tf_path", lambda symbol, tf: tmp_path / f"{tf.lower()}.parquet")
+    monkeypatch.setattr(data, "BARS", ParquetBars(root=root))
     monkeypatch.setattr(data, "store", fake)
-    return tmp_path, df, fake
+    return sym, df, fake
 
 
 def test_resample_ohlcv(market):
@@ -58,6 +61,6 @@ def test_resample_drops_incomplete_trailing_bucket(market):
 
 
 def test_resample_requires_m1(tmp_path, monkeypatch):
-    monkeypatch.setattr(data, "m1_path", lambda symbol: tmp_path / "missing.parquet")
+    monkeypatch.setattr(data, "BARS", ParquetBars(root=tmp_path / "missing"))
     with pytest.raises(FileNotFoundError):
         data.resample("NOPE", ["M5"])

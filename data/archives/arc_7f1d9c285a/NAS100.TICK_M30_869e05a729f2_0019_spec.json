@@ -1,0 +1,201 @@
+{
+  "schema": 1,
+  "symbol": "NAS100.TICK",
+  "timeframe": "M30",
+  "direction": "both",
+  "entry": {
+    "long": [
+      {
+        "indicator": "SqKAMA",
+        "output": "value",
+        "operator": "le",
+        "params": {
+          "period": 27,
+          "fast": 8,
+          "slow": 35,
+          "price": 4
+        },
+        "operand": {
+          "kind": "series",
+          "series": "daily_high",
+          "value": null
+        },
+        "shift": 1
+      },
+      {
+        "indicator": "SqCCI",
+        "output": "cci",
+        "operator": "gt",
+        "params": {
+          "period": 53,
+          "price": 6
+        },
+        "operand": {
+          "kind": "level",
+          "value": 200
+        },
+        "shift": 0
+      }
+    ],
+    "short": [
+      {
+        "schema": 2,
+        "lhs": {
+          "block": "SqVolumeProfileMultiSession",
+          "output": "sydney_val",
+          "params": {
+            "enable_london": 0,
+            "london_start_hour": 14,
+            "london_start_min": 22,
+            "london_end_hour": 10,
+            "london_end_min": 59,
+            "enable_new_york": 1,
+            "new_york_start_hour": 10,
+            "new_york_start_min": 52,
+            "new_york_end_hour": 22,
+            "new_york_end_min": 42,
+            "enable_sydney": 1,
+            "sydney_start_hour": 10,
+            "sydney_start_min": 59,
+            "sydney_end_hour": 14,
+            "sydney_end_min": 59,
+            "enable_tokyo": 1,
+            "tokyo_start_hour": 6,
+            "tokyo_start_min": 32,
+            "tokyo_end_hour": 14,
+            "tokyo_end_min": 12,
+            "session_mode": 2,
+            "profile_rows": 74,
+            "bin_size_mode": 2,
+            "ticks_per_bin": 98,
+            "value_area_pct": 41.0,
+            "hvn_count": 6,
+            "hvn_threshold_pct": 24,
+            "lvn_threshold_pct": 66,
+            "enable_lvn": 0,
+            "enable_vcp": 1,
+            "cluster_spread": 9.5,
+            "max_cluster_centers": 10,
+            "ib_minutes": 162,
+            "tick_size_override": 833.33335,
+            "show_profile": 1,
+            "show_va_shading": 1,
+            "show_ib_box": 0,
+            "show_level_labels": 1,
+            "show_stats": 1,
+            "max_display_sess": 42
+          },
+          "shift": 0
+        },
+        "op": "cross_above",
+        "rhs": {
+          "kind": "ref",
+          "block": "SqWPR",
+          "output": "value",
+          "params": {
+            "period": 3
+          },
+          "shift": 0
+        }
+      },
+      {
+        "schema": 2,
+        "lhs": {
+          "block": "SqHighestIndex",
+          "output": "value",
+          "params": {
+            "period": 194,
+            "price": 4
+          },
+          "shift": 0
+        },
+        "op": "ge",
+        "rhs": {
+          "kind": "ref",
+          "block": "SqSuperTrend",
+          "output": "line",
+          "params": {
+            "st_mode": 1,
+            "atr_period": 82,
+            "atr_mult": 1.75
+          },
+          "shift": 0
+        }
+      }
+    ]
+  },
+  "execution": {
+    "orders": [
+      {
+        "type": "market"
+      }
+    ],
+    "expiry_bars": 0,
+    "oco": true
+  },
+  "exit": {
+    "conditions_long": [],
+    "conditions_short": [
+      {
+        "indicator": "SqBullsPower",
+        "output": "bulls",
+        "operator": "ge",
+        "params": {
+          "period": 27,
+          "price": 6
+        },
+        "operand": {
+          "kind": "level",
+          "value": 0
+        },
+        "shift": 1
+      }
+    ],
+    "opposite_signal": "ignore",
+    "stop_loss": {
+      "mode": "stop_loss",
+      "type": "atr",
+      "atr_period": 21,
+      "atr_mult": 2.5
+    },
+    "take_profit": {
+      "mode": "none",
+      "type": null
+    },
+    "trailing": {
+      "mode": "none"
+    },
+    "max_bars_in_trade": 480,
+    "cooldown_bars": 240,
+    "close_at_session_end": true
+  },
+  "session": {
+    "start_hour": 0,
+    "end_hour": 22,
+    "close_at_end": true,
+    "days": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  "risk": {
+    "sizing": "fixed_lot",
+    "fixed_lot": 0.1,
+    "risk_percent": 1.0,
+    "lot_per_10k": 0.1,
+    "fixed_risk_money": 100.0,
+    "leverage": 100.0,
+    "balance": 100000.0,
+    "spread_pips": 0.0,
+    "commission_per_lot": 7.0,
+    "slippage_pips": 0.0
+  },
+  "meta": {
+    "seed_source": "run",
+    "generator": "1.0.0",
+    "precision": "m1_ohlc"
+  }
+}

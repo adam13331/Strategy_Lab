@@ -1,0 +1,2 @@
+position_id;entry_epoch;exit_epoch;side;entry_price;exit_price;lots;commission;swap;profit;reason;symbol;magic
+2;1451977200;1452004200;short;4517.00;4516.20;0.10;-1.40;0.00;-0.60;4;NAS100.TICK;7574552

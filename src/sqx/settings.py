@@ -13,6 +13,14 @@ CACHE_DIR = DATA_DIR / "cache"
 INDICATOR_CACHE_DIR = CACHE_DIR / "indicators"
 RESULTS_DIR = DATA_DIR / "results"
 DB_PATH = DATA_DIR / "sqx.duckdb"
+
+# Bar storage backend: "parquet" (default, data/parquet/<SYM>/<tf>.parquet) or
+# "arctic" (ArcticDB LMDB under data/arctic). See sqx.bars.
+STORE_BACKEND = (os.environ.get("SQX_STORE") or "parquet").strip().lower()
+ARCTIC_DIR = DATA_DIR / "arctic"
+# LMDB reserves the whole map on disk (NTFS included), so keep this near the
+# real bar size; raise it with SQX_ARCTIC_MAP_SIZE before a big import.
+ARCTIC_MAP_SIZE = os.environ.get("SQX_ARCTIC_MAP_SIZE") or "8GB"
 WEB_DIST = ROOT / "web" / "dist"
 
 TIMEFRAMES = ["M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1", "MN1"]
@@ -63,6 +71,13 @@ def result_dir(run_id: str) -> Path:
 
 def bank_dir(bank_id: str) -> Path:
     p = RESULTS_DIR / "banks" / bank_id
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def stress_dir(stress_id: str) -> Path:
+    """Parquet artefacts of one stress run (representative equity curves)."""
+    p = RESULTS_DIR / "stress" / stress_id
     p.mkdir(parents=True, exist_ok=True)
     return p
 

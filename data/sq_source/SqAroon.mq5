@@ -62,7 +62,7 @@ double BearsAroonBuffer[];
 //+------------------------------------------------------------------+
 //| Custom indicator initialization function                         |
 //+------------------------------------------------------------------+  
-void OnInit()
+int OnInit()
   {
   
   ArraySetAsSeries(BullsAroonBuffer, false);
@@ -94,7 +94,8 @@ void OnInit()
 //--- determination of accuracy of displaying of the indicator values
    IndicatorSetInteger(INDICATOR_DIGITS,0);
 //----
-  }
+     return(INIT_SUCCEEDED);
+}
   
 //+------------------------------------------------------------------+
 //| Custom indicator iteration function                              |
@@ -117,7 +118,7 @@ int OnCalculate(
   ArraySetAsSeries(low, false);
   
 //---- checking the number of bars to be enough for the calculation
-   if(rates_total<AroonPeriod-1)
+   if(rates_total<AroonPeriod)
       return(0);
 
 //---- declaration of local variables 
@@ -128,7 +129,7 @@ int OnCalculate(
    if(prev_calculated>rates_total || prev_calculated<=0) // checking for the first start of calculation of an indicator
       first=AroonPeriod-1; // starting number for calculation of all bars
 
-   else first=prev_calculated-1; // starting number for calculation of new bars
+   else first=MathMax(prev_calculated-1, AroonPeriod-1); // recalc warm-up bars too
 
 //---- main cycle of calculation of the indicator
    for(bar=first; bar<rates_total; bar++)
@@ -150,7 +151,7 @@ int getHighestIndex(const double &high[], int startIndex){
    double highestValue = -1;
    int highestIndex = 0;
    
-   for(int a=startIndex-AroonPeriod+1; a<=startIndex; a++){
+   for(int a=MathMax(0,startIndex-AroonPeriod+1); a<=startIndex; a++){
       double value = high[a];
       
       if(value > highestValue){
@@ -166,7 +167,7 @@ int getLowestIndex(const double &low[], int startIndex){
    double lowestValue = 10000000;
    int lowestIndex = 0;
    
-   for(int a=startIndex-AroonPeriod+1; a<=startIndex; a++){
+   for(int a=MathMax(0,startIndex-AroonPeriod+1); a<=startIndex; a++){
       double value = low[a];
       
       if(value < lowestValue){

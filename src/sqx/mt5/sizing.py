@@ -1,6 +1,6 @@
 """Position sizing: one definition shared by the engine, the EA and the replay.
 
-Three modes:
+Four modes:
 
 ``fixed_lot``
     the generation default: the same volume on every trade.
@@ -12,6 +12,11 @@ Three modes:
 ``lot_per_10k``
     for strategies without a stop loss, where a risk percentage has no
     denominator: ``lots = lot_per_10k * balance / 10_000``.
+
+``fixed_risk``
+    a constant money amount risked at the stop:
+    ``lots = fixed_risk_money / (sl_pips * pip_value_per_lot)``.  It needs a
+    stop loss, and unlike ``risk_percent`` it does not grow with the balance.
 
 The EA implements the same arithmetic in MQL5 (``SQX_Lots``); the replay below
 re-prices an extracted MT5 trade list with any of the modes, so the two can be
@@ -25,7 +30,7 @@ from typing import Any, Iterable
 import numpy as np
 import pandas as pd
 
-SIZING_MODES = ("fixed_lot", "risk_percent", "lot_per_10k")
+SIZING_MODES = ("fixed_lot", "risk_percent", "lot_per_10k", "fixed_risk")
 
 _ALIASES = {
     "fixed": "fixed_lot",
@@ -42,6 +47,11 @@ _ALIASES = {
     "lotper10k": "lot_per_10k",
     "per_10k": "lot_per_10k",
     "lotper10k_usd": "lot_per_10k",
+    "fixed_risk_money": "fixed_risk",
+    "fixed_risk_usd": "fixed_risk",
+    "risk_money": "fixed_risk",
+    "fixed_money": "fixed_risk",
+    "money_risk": "fixed_risk",
 }
 
 __all__ = [
@@ -69,6 +79,7 @@ def mode_label(mode: str | None) -> str:
         "fixed_lot": "Fixed lot",
         "risk_percent": "Risk %",
         "lot_per_10k": "Lots per 10k",
+        "fixed_risk": "Fixed risk $",
     }.get(normalise_mode(mode), "Fixed lot")
 
 
@@ -96,7 +107,8 @@ def pip_value_per_lot(pip_size: float, contract_size: float) -> float:
 
 def lots_for(mode: str | None, *, balance: float,
              fixed_lot: float = 0.1, risk_percent: float = 1.0,
-             lot_per_10k: float = 0.1, sl_pips: float = 0.0,
+             lot_per_10k: float = 0.1, fixed_risk_money: float = 100.0,
+             sl_pips: float = 0.0,
              pip_value: float = 0.0, step: float = 0.01,
              min_lot: float = 0.01, max_lot: float = 100.0) -> float:
     """Volume for one entry.
@@ -119,6 +131,13 @@ def lots_for(mode: str | None, *, balance: float,
     elif mode == "lot_per_10k":
         lots = (float(lot_per_10k or 0.0) * balance / 10_000.0
                 if balance > 0 else float(fixed_lot or 0.0))
+    elif mode == "fixed_risk":
+        if sl_pips > 0 and pip_value > 0 and fixed_risk_money > 0:
+            lots = float(fixed_risk_money) / (float(sl_pips) * float(pip_value))
+        elif balance > 0 and lot_per_10k > 0:
+            lots = float(lot_per_10k) * balance / 10_000.0
+        else:
+            lots = float(fixed_lot or 0.0)
     else:
         lots = float(fixed_lot or 0.0)
     return round_lots(lots, step, min_lot, max_lot)
@@ -133,20 +152,22 @@ def sizing_from_spec(spec: dict[str, Any] | None) -> dict[str, Any]:
         "fixed_lot": float(risk.get("fixed_lot", 0.1) or 0.1),
         "risk_percent": float(risk.get("risk_percent", 1.0) or 1.0),
         "lot_per_10k": float(risk.get("lot_per_10k", 0.1) or 0.1),
+        "fixed_risk_money": float(risk.get("fixed_risk_money", 100.0) or 100.0),
     }
 
 
 def modes_for_spec(spec: dict[str, Any] | None) -> list[str]:
     """The modes that make sense for a strategy.
 
-    ``risk_percent`` only appears when the strategy has a stop loss; without one
-    there is no distance to divide the risk by, so the UI hides it and the API
-    falls back to ``lot_per_10k``.
+    ``risk_percent`` and ``fixed_risk`` only appear when the strategy has a stop
+    loss; without one there is no distance to divide the risk by, so the UI
+    hides them and the API falls back to ``lot_per_10k``.
     """
     ex = (spec or {}).get("exit") or {}
     sl = ex.get("stop_loss") or {}
     has_sl = (sl.get("mode") or "none") != "none"
-    return ["fixed_lot", "lot_per_10k"] + (["risk_percent"] if has_sl else [])
+    return ["fixed_lot", "lot_per_10k"] + (
+        ["risk_percent", "fixed_risk"] if has_sl else [])
 
 
 def _sl_pips(spec: dict[str, Any] | None, pip_value: float) -> float:
@@ -216,8 +237,8 @@ def trade_metrics(trades: pd.DataFrame, deposit: float) -> dict[str, Any]:
 
 
 def replay(trades: pd.DataFrame, *, deposit: float = 10_000.0,
-           mode: str = "fixed_lot", fixed_lot: float = 0.1,
-           risk_percent: float = 1.0, lot_per_10k: float = 0.1,
+           mode: str = "fixed_lot",            fixed_lot: float = 0.1, risk_percent: float = 1.0, lot_per_10k: float = 0.1,
+           fixed_risk_money: float = 100.0,
            instrument: dict[str, Any] | None = None,
            sl_pips: float = 0.0) -> dict[str, Any]:
     """Re-price an extracted MT5 trade list under another sizing method.
@@ -257,6 +278,7 @@ def replay(trades: pd.DataFrame, *, deposit: float = 10_000.0,
         unit = net / traded
         lots = lots_for(mode, balance=balance, fixed_lot=fixed_lot,
                         risk_percent=risk_percent, lot_per_10k=lot_per_10k,
+                        fixed_risk_money=fixed_risk_money,
                         sl_pips=sl_pips, pip_value=pip_value,
                         step=inst["step"], min_lot=inst["min_lot"],
                         max_lot=inst["max_lot"])

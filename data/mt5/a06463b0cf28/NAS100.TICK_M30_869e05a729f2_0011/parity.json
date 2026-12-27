@@ -1,0 +1,51 @@
+{
+  "passed": false,
+  "counts": {
+    "python": 513,
+    "mt5": 0,
+    "matched": 0
+  },
+  "message": "The tester produced no trades and no journal.",
+  "tolerances": {
+    "entry_time_sec": 60.0,
+    "price_pips": 2.0,
+    "match_window_sec": 300.0,
+    "threshold": 0.95
+  },
+  "sizing": {
+    "use_strategy_sizing": true,
+    "mode": "fixed_lot",
+    "fixed_lot": 0.1,
+    "risk_percent": 1.0,
+    "lot_per_10k": 0.1,
+    "fixed_risk_money": 100.0
+  },
+  "launch": {
+    "ok": true,
+    "finished": true,
+    "stopped": false,
+    "timed_out": false,
+    "exit_code": 0,
+    "elapsed": 237.3,
+    "error": null
+  },
+  "report": {
+    "report": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\D0E8209F77C8CF37AD8BF550E51FF075\\SQX_reports\\a06463b0cf28_NAS100.TICK_M30_869e05a729f2_0011.htm",
+    "trades": null,
+    "sharpe": 0.0,
+    "net_profit": null,
+    "initial_deposit": null,
+    "net_return": null,
+    "max_dd": null,
+    "return_dd": null,
+    "profit_factor": null
+  },
+  "server_offset_hours": 0,
+  "artifacts": {
+    "set": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\D0E8209F77C8CF37AD8BF550E51FF075\\MQL5\\Profiles\\Tester\\NAS100.TICK_M30_869e05a729f2_0011.set",
+    "ini": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\D0E8209F77C8CF37AD8BF550E51FF075\\SQX_runs\\a06463b0cf28_NAS100.TICK_M30_869e05a729f2_0011.ini",
+    "source": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\D0E8209F77C8CF37AD8BF550E51FF075\\MQL5\\Experts\\SQX\\NAS100.TICK_M30_869e05a729f2_0011.mq5",
+    "journal": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\Common\\Files\\sqx_NAS100.TICK_M30_869e05a729f2_0011_trades.csv",
+    "report": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\D0E8209F77C8CF37AD8BF550E51FF075\\SQX_reports\\a06463b0cf28_NAS100.TICK_M30_869e05a729f2_0011.htm"
+  }
+}

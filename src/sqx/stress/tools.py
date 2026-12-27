@@ -21,6 +21,7 @@ __all__ = [
     "_check",
     "OPTIMIZE_SCENARIOS",
     "share_unreachable",
+    "adaptive_reject",
     "_run_batch",
     "_stage_record",
     "METRIC_KEYS",
@@ -106,16 +107,46 @@ def share_unreachable(results: list[dict[str, Any]], total: int,
     return 100.0 * (ok + remaining) / int(total) < float(min_pct)
 
 
+def adaptive_reject(results: list[dict[str, Any]], total: int,
+                    min_pct: float, key: str = "net_return",
+                    min_batch: int = 10, z: float = 1.96) -> bool:
+    """True when the first results are clearly below the pass threshold.
+
+    This is a statistical early reject, not a mathematical proof.  It uses the
+    upper bound of a Wilson score interval: if even the optimistic upper bound
+    of the profitable share is below ``min_pct``, the stage is very unlikely to
+    recover.  The first batch is always allowed to finish.
+    """
+    if not OPTIMIZE_SCENARIOS or total <= 0 or not results:
+        return False
+    n = len(results)
+    if n < min(min_batch, total):
+        return False
+    ok = sum(1 for r in results if float(r.get(key, 0.0)) > 0)
+    p = ok / n
+    threshold = float(min_pct) / 100.0
+    if p >= threshold:
+        return False
+    denom = 1.0 + z * z / n
+    centre = p + z * z / (2.0 * n)
+    margin = z * math.sqrt((p * (1.0 - p) + z * z / (4.0 * n)) / n)
+    upper = (centre + margin) / denom
+    return upper < threshold
+
+
 def _run_batch(fn: Callable[[int], dict[str, Any]], indices: list[int],
                pool, batch: int, stage_key: str,
                progress: Callable[[str, int], None] | None,
                stop_event,
                abort: Callable[[list[dict[str, Any]]], bool] | None = None,
+               adaptive: Callable[[list[dict[str, Any]]], bool] | None = None,
                ) -> list[dict[str, Any]]:
     """Evaluate independent scenarios, keeping peak memory bounded.
 
     ``abort`` is polled after every chunk; returning True stops the stage with
-    the scenarios computed so far (fail-fast inside a stage).
+    the scenarios computed so far (fail-fast inside a stage).  ``adaptive`` is
+    the softer early-reject rule: it can stop a stage when the first results
+    are clearly bad, even if a perfect remainder could still pass.
     """
     out: list[dict[str, Any]] = []
     for start in range(0, len(indices), batch):
@@ -131,6 +162,8 @@ def _run_batch(fn: Callable[[int], dict[str, Any]], indices: list[int],
         if progress:
             progress(stage_key, len(results))
         if abort is not None and abort(out):
+            break
+        if adaptive is not None and adaptive(out):
             break
     return out
 

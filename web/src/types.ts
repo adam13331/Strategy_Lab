@@ -1,5 +1,10 @@
-export type ParamRange = { min: number; max: number; step: number };
-export type IndicatorSetting = { enabled: boolean; params: Record<string, ParamRange> };
+export type ParamRange = {
+  min: number; max: number; step: number;
+  mode?: "random" | "fixed"; value?: number | null;
+};
+export type IndicatorSetting = {
+  enabled: boolean; weight?: number; params: Record<string, ParamRange>;
+};
 export type Policy = {
   mode: "always" | "never" | "may";
   type: "fixed" | "atr";
@@ -37,7 +42,14 @@ export type Diversification = {
   near_duplicate: boolean; family_cap: number; family_cap_pct: number;
 };
 export type SplitPlan = {
-  purge_days: number; oos_report_only: boolean; quick_checks: QuickChecks;
+  purge_days: number; quick_checks: QuickChecks;
+};
+export type RuleComplexity = { min: number; max: number };
+export type Rules = {
+  entry: RuleComplexity; exit: RuleComplexity;
+  entry_long?: RuleComplexity | null; entry_short?: RuleComplexity | null;
+  exit_long?: RuleComplexity | null; exit_short?: RuleComplexity | null;
+  max_shift: number;
 };
 export type Config = {
   symbols: string[];
@@ -48,8 +60,7 @@ export type Config = {
   take_profit: Policy;
   orders: EntryOrders;
   trailing: Trailing;
-  max_entry_indicators: number;
-  max_exit_indicators: number;
+  rules: Rules;
   indicators: Record<string, IndicatorSetting>;
   session: { start_hour: number; end_hour: number; close_at_end: boolean; days: number[] };
   risk: {
@@ -61,6 +72,7 @@ export type Config = {
     is_gates: Gates; oos_gates: Gates;
     min_oos_is_net_return: number; min_oos_is_sharpe: number;
     min_oos_is_return_dd: number; min_oos_is_profit_factor: number;
+    two_oos_windows?: boolean; min_oos_half_return?: number;
     complexity_penalty?: number;
     diversification?: Diversification;
   };
@@ -81,7 +93,7 @@ export type Config = {
 
 export type IndicatorDef = {
   id: string; label: string; category: string; description: string;
-  params: { name: string; label: string; default: number | string; min: number; max: number; step: number; integer: boolean; choices: string[] }[];
+  params: { name: string; label: string; default: number | string; min: number; max: number; step: number; integer: boolean; choices: string[]; text?: boolean }[];
   outputs: { key: string; label: string; kind: string; levels: number[] }[];
   warmup: number; needs_volume: boolean;
 };
@@ -103,6 +115,8 @@ export type InstrumentInfo = {
   contract_size: number; pip_size: number; tick_size: number; digits: number;
   min_lot: number; lot_step: number;
   commission_per_lot: number; spread_pips: number; slippage_pips: number;
+  swap_long_per_lot?: number; swap_short_per_lot?: number; swap_triple_day?: number;
+  market_hours?: Record<string, string> | null;
   quote_currency: string; account_currency: string;
   conversion: "quote" | "inverse_price" | "static";
   conversion_rate: number; tick_value: number; source: string;
@@ -110,8 +124,11 @@ export type InstrumentInfo = {
 
 export type SymbolInfo = {
   symbol: string; source_file: string; rows: number; start_ts: string; end_ts: string;
+  has_data?: boolean;
+  has_source_data?: boolean;
   tz_assumed: string; imported_at: string;
   instrument?: InstrumentInfo;
+  avg_spread?: number | null; avg_slippage?: number | null;
   quality: {
     rows: number; start: string; end: string; duplicate_rows: number; invalid_rows: number;
     gaps_over_1min: number; gaps_over_1day: number; inferred_tz: string;
@@ -130,13 +147,14 @@ export type StrategyRow = {
   strategy_id: string; run_id: string; spec_hash: string; symbol: string;
   timeframe: string; direction: string; score: number; correlation_max: number | null;
   nearest_id: string | null; trades: number; created_at: string;
-  metrics_is: Metrics; metrics_oos: Metrics;
+  metrics_is: Metrics; metrics_oos: Metrics; robustness?: any;
 };
 
 export type RunInfo = {
   run_id: string; name?: string; status: string; attempts?: number; accepted?: number;
   target?: number; elapsed?: number; throughput?: number;
-  funnel?: Record<string, number>;
+  funnel?: Record<string, number>; reasons?: Record<string, number>;
+  config_hash?: string; data_fingerprint?: string;
   recent?: any[]; config?: Config; stats?: any; error?: string | null;
   created_at?: string; started_at?: string; finished_at?: string;
 };
@@ -201,6 +219,8 @@ export type StressResult = {
   stages: Record<string, StressStageResult>;
   tests_requested: number; tests_run: number; pass_rate: number;
   metrics: any; created_at?: string;
+  metrics_is?: Metrics; metrics_oos?: Metrics; score?: number;
+  symbol?: string; timeframe?: string; robustness?: any;
 };
 export type StressRun = {
   stress_id: string; name?: string; source_run_id?: string; status: string;
@@ -220,7 +240,7 @@ export type StressRun = {
 
 export type BankInfo = {
   bank_id: string; name: string; source_run_id?: string; rob_id?: string;
-  group?: string;
+  group?: string; needs_revalidation?: number; stale_symbols?: string[];
   count: number; created_at?: string; config?: any;
 };
 
@@ -241,7 +261,7 @@ export type GenerationTemplate = {
 
 /* ------------------------------------------------------- mt5 parity runs */
 export type Mt5ResultRow = {
-  mt5_run_id?: string; strategy_id: string; symbol?: string; timeframe?: string;
+  mt5_run_id?: string; strategy_id: string; symbol?: string; data_symbol?: string; timeframe?: string;
   status: string; verdict?: string | null; similarity?: number | null;
   summary?: any; parity?: any; error?: string | null;
 };
@@ -255,4 +275,45 @@ export type Mt5Run = {
   stats?: any; created_at?: string;
 };
 
-export type Mt5Detail = Mt5ResultRow & { parity?: any };
+export type Mt5Detail = Mt5ResultRow & { parity?: any; rules?: StrategyDetail["rules"] };
+
+export type IndicatorParityOutput = {
+  buffer: number; warmup_skipped?: number; compared: number; mismatches: number;
+  max_abs_diff: number | null; mean_abs_diff: number | null;
+  examples: { epoch?: number; time: string; python: number | null; mt5: number | null; diff: number | null }[];
+  error: string | null; passed: boolean;
+};
+
+export type IndicatorParityResult = {
+  passed: boolean; indicator: string; outputs: Record<string, IndicatorParityOutput>;
+  output_buffers?: Record<string, number>; extra_buffers?: number[];
+  python_bars: number; mt5_bars: number; common_bars: number;
+  missing_in_mt5: number; missing_in_python: number;
+  missing_in_mt5_examples?: string[]; missing_in_python_examples?: string[];
+  warnings?: string[];
+  abs_tol: number; rel_tol: number;
+  symbol?: string; data_symbol?: string; timeframe?: string; from?: string; to?: string;
+  params?: Record<string, unknown>; mt5_csv?: string; comparison_csv?: string | null;
+};
+
+export type IndicatorParityJob = {
+  job_id: string; status: "queued" | "running" | "done" | "failed";
+  created_at: number; started_at?: number | null; finished_at?: number | null;
+  elapsed?: number | null; indicator: string; symbol: string; data_symbol?: string;
+  timeframe: string; from_date: string; to_date: string; params: Record<string, unknown>;
+  passed?: boolean | null; error?: string | null; log?: string;
+  result?: IndicatorParityResult | null; comparison_csv?: string | null;
+};
+
+export type CoverageIndicator = { id: string; label: string; count: number };
+export type CoverageShape = { shape: string; count: number };
+export type CoverageRun = {
+  run_id: string; name?: string | null; status: string; created_at?: string | null;
+  accepted: number; tested: number; indicators: CoverageIndicator[];
+  rule_shapes: CoverageShape[]; shape_count: number;
+};
+export type CoverageSummary = {
+  limit: number; run_count: number; total_accepted: number;
+  indicator_totals: CoverageIndicator[]; shape_totals: CoverageShape[];
+  runs: CoverageRun[];
+};

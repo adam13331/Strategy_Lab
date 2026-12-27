@@ -53,6 +53,7 @@ __all__ = [
     "BASE_STAGES",
     "OPTIONAL_STAGES",
     "STAGES",
+    "EXECUTION_ORDER",
     "STAGE_LABELS",
     "ParameterStage",
     "PriceCostStage",

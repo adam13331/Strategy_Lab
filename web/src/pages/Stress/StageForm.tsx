@@ -110,7 +110,7 @@ export function StageForm({ config, patchStage }: {
           </div>
           <div className="form-grid">
             <label className="field"><span className="field-label">Rounds</span>
-              <Num value={config.monte_carlo.rounds} min={500} max={1000} step={50}
+              <Num value={config.monte_carlo.rounds} min={10} max={1000} step={10}
                 onChange={(v) => patchStage("monte_carlo", "rounds", v)} /></label>
             <label className="field"><span className="field-label">Method</span>
               <Seg value={config.monte_carlo.method}

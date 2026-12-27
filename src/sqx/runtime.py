@@ -12,10 +12,10 @@ SETTINGS_PATH = DATA_DIR / "runtime.json"
 @dataclass
 class RuntimeSettings:
     max_ram_mb: int = 0          # 0 = unlimited / auto
-    performance: str = "balanced"  # low_memory | balanced | high_throughput
+    performance: str = "high_throughput"  # low_memory | balanced | high_throughput
     workers: int = 0             # 0 = auto from performance profile
     clear_cache_after_run: bool = True
-    rust_only: bool = False      # refuse the Python engine instead of falling back
+    rust_only: bool = True       # refuse the Python engine instead of falling back
     terminal_path: str = ""      # last MetaTrader 5 folder the user checked
 
     def effective_workers(self) -> int:

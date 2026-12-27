@@ -32,7 +32,7 @@ input double  Const = 1.5;
 
 int maPeriod;
 
-void OnInit()
+int OnInit()
   {
 //--- check for input parameters
    if(MAPeriod <= 0){
@@ -55,6 +55,7 @@ void OnInit()
    string short_name="SqKeltnerChannel("+string(maPeriod)+","+string(Const)+")";
    IndicatorSetString(INDICATOR_SHORTNAME,short_name);
 //---- end of initialization function
+   return(INIT_SUCCEEDED);
 }
   
 //+------------------------------------------------------------------+

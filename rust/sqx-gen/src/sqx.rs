@@ -543,7 +543,9 @@ fn ulcer(close: &[f64], period: usize, ui_mode: i64) -> Vec<f64> {
     if period == 0 || n == 0 {
         return out;
     }
-    let ma = sma_full(close, period);
+    // SqUlcerIndex compares close against its highest (or lowest) close
+    // over the window, not against a moving average of the close.
+    let ma = close;
     let mut pct = vec![0.0; n];
     let tiny = f64::MIN_POSITIVE;
     for i in (period - 1)..n {
@@ -1471,9 +1473,13 @@ fn session_ohlc_kernel(o: &[f64], h: &[f64], l: &[f64], c: &[f64], sid: &[i64],
     let mut cur_id = -2i64;
     let (mut cur_o, mut cur_h, mut cur_l, mut cur_c) = (0.0, 0.0, 0.0, 0.0);
     let back = days_ago;
+    let mut last = F;
     for i in 0..n {
         let s = sid[i];
         if s < 0 {
+            // MQL5 writes the last session value on every bar, including
+            // bars outside the session window.
+            out[i] = last;
             continue;
         }
         if cur_id == -2 || s != cur_id {
@@ -1512,6 +1518,7 @@ fn session_ohlc_kernel(o: &[f64], h: &[f64], l: &[f64], c: &[f64], sid: &[i64],
             4 => rc,
             _ => ro,
         };
+        last = out[i];
     }
     out
 }
@@ -1670,6 +1677,10 @@ pub fn supports(id: &str) -> bool {
             | "SqAnchoredVWAP"
             | "SqHighestInRange"
             | "SqLowestInRange"
+            | "SqVolumeProfile"
+            | "SqVolumeProfileCustomHours"
+            | "SqVolumeProfileMultiSession"
+            | "SqTPOProfile"
     )
 }
 
@@ -1719,6 +1730,10 @@ pub fn supported_ids() -> Vec<&'static str> {
         "SqAnchoredVWAP",
         "SqHighestInRange",
         "SqLowestInRange",
+        "SqVolumeProfile",
+        "SqVolumeProfileCustomHours",
+        "SqVolumeProfileMultiSession",
+        "SqTPOProfile",
     ]
 }
 
@@ -1737,6 +1752,9 @@ fn ip(args: &[f64], i: usize, dflt: usize) -> usize {
 
 /// Compute one ported `Sq*` indicator, or `None` when it is not covered.
 pub fn compute(id: &str, args: &[f64], s: &Series, ts: &[i64]) -> Option<Vec<Vec<f64>>> {
+    if let Some(v) = crate::profiles::compute(id, args, s, ts) {
+        return Some(v);
+    }
     let h = s.high;
     let l = s.low;
     let c = s.close;

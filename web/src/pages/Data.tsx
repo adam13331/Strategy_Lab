@@ -1,9 +1,18 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { api, fmt } from "../api";
-import { Badge, ErrorBox, Field, Num, Section, Loading } from "../components";
+import { Badge, ErrorBox, Field, Num, Section, Loading, SymbolStatCards, SymbolTimeframeCards } from "../components";
 import type { CsvFile, InstrumentInfo, SymbolInfo } from "../types";
+const DAYS: [string, string][] = [
+  ["0", "Monday"], ["1", "Tuesday"], ["2", "Wednesday"],
+  ["3", "Thursday"], ["4", "Friday"], ["5", "Saturday"], ["6", "Sunday"],
+];
 
-const TFS = ["M5", "M15", "M30", "H1", "H4", "D1"];
+function hoursFromInstrument(inst: InstrumentInfo | null): Record<string, string> {
+  const mh = inst?.market_hours;
+  const out: Record<string, string> = {};
+  for (const [day] of DAYS) out[day] = mh ? (mh[day] ?? "") : "00:00-24:00";
+  return out;
+}
 
 function fmtBytes(n: number) {
   if (n >= 1 << 30) return `${(n / (1 << 30)).toFixed(1)} GB`;
@@ -24,13 +33,19 @@ export function DataPage({ symbols, refresh }: {
   const [files, setFiles] = useState<CsvFile[]>([]);
   const [folder, setFolder] = useState("");
   const [scanning, setScanning] = useState(false);
+  const [filesLoaded, setFilesLoaded] = useState(false);
   const [importing, setImporting] = useState<string | null>(null);
   const [instrument, setInstrument] = useState<InstrumentInfo | null>(null);
+  const [hours, setHours] = useState<Record<string, string>>({});
   const [savingInstrument, setSavingInstrument] = useState(false);
-  const info = symbols.find((s) => s.symbol === selected) || symbols[0];
+  const recognized = new Set(files.map((f) => f.symbol).filter((s): s is string => !!s));
+  const visibleSymbols = symbols.filter((s) => recognized.has(s.symbol));
+  const info = visibleSymbols.find((s) => s.symbol === selected) || visibleSymbols[0] || null;
 
   useEffect(() => {
-    setInstrument(info?.instrument ?? null);
+    const inst = info?.instrument ?? null;
+    setInstrument(inst);
+    setHours(hoursFromInstrument(inst));
     // reset only when the selected symbol changes, not on every refresh
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [info?.symbol]);
@@ -43,6 +58,7 @@ export function DataPage({ symbols, refresh }: {
       setFiles(r.files);
     } catch (e) { setError(String(e)); }
     setScanning(false);
+    setFilesLoaded(true);
   }, []);
 
   useEffect(() => { loadFiles(); }, [loadFiles]);
@@ -115,13 +131,43 @@ export function DataPage({ symbols, refresh }: {
         commission_per_lot: instrument.commission_per_lot,
         spread_pips: instrument.spread_pips,
         slippage_pips: instrument.slippage_pips,
+        swap_long_per_lot: instrument.swap_long_per_lot ?? 0,
+        swap_short_per_lot: instrument.swap_short_per_lot ?? 0,
+        swap_triple_day: instrument.swap_triple_day ?? 2,
         quote_currency: instrument.quote_currency,
         account_currency: instrument.account_currency,
         conversion: instrument.conversion,
         conversion_rate: instrument.conversion_rate,
+        market_hours: hours,
       });
       setInstrument(r);
+      setHours(hoursFromInstrument(r));
       setMessage(`Saved ${info.symbol} instrument economics`);
+      await refresh();
+    } catch (e) { setError(String(e)); }
+    setSavingInstrument(false);
+  }
+
+  async function importMt5Spec(file: File) {
+    if (!info) return;
+    setSavingInstrument(true); setError(null); setMessage(null);
+    try {
+      const buf = await file.arrayBuffer();
+      let text = new TextDecoder("utf-16le").decode(buf);
+      if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+      let spec: any;
+      try {
+        spec = JSON.parse(text);
+      } catch {
+        const utf8 = new TextDecoder("utf-8").decode(buf).replace(/^﻿/, "");
+        spec = JSON.parse(utf8);
+      }
+      const r = await api.post<InstrumentInfo>("/api/instruments/import-spec", {
+        symbol: info.symbol, spec,
+      });
+      setInstrument(r);
+      setHours(hoursFromInstrument(r));
+      setMessage(`Imported MT5 specification for ${info.symbol}`);
       await refresh();
     } catch (e) { setError(String(e)); }
     setSavingInstrument(false);
@@ -196,8 +242,10 @@ export function DataPage({ symbols, refresh }: {
         {message && <div className="ok-box">{message}</div>}
       </Section>
 
-      {symbols.length === 0 ? (
-        <div className="empty">No instruments yet. Import a CSV from the folder to begin.</div>
+      {!filesLoaded ? (
+        <Loading what="Reading CSV folder" />
+      ) : visibleSymbols.length === 0 ? (
+        <div className="empty">No imported symbols match the CSV files recognized above. Import a recognized CSV to see symbol details.</div>
       ) : (
         <>
           <div className="checklist">
@@ -215,7 +263,7 @@ export function DataPage({ symbols, refresh }: {
             </div>
           </div>
           <div className="chips">
-            {symbols.map((s) => (
+            {visibleSymbols.map((s) => (
               <button key={s.symbol} className={`chip ${info?.symbol === s.symbol ? "active" : ""}`}
                 onClick={() => setSelected(s.symbol)}>{s.symbol}</button>
             ))}
@@ -223,35 +271,26 @@ export function DataPage({ symbols, refresh }: {
 
           {info && (
             <>
-              <div className="stat-grid">
-                <div className="stat"><span className="stat-label">Bars</span><span className="stat-value">{info.rows.toLocaleString()}</span><span className="stat-sub">M1</span></div>
-                <div className="stat"><span className="stat-label">Start</span><span className="stat-value small">{info.start_ts}</span></div>
-                <div className="stat"><span className="stat-label">End</span><span className="stat-value small">{info.end_ts}</span></div>
-                <div className="stat"><span className="stat-label">Timezone</span><span className="stat-value small">{info.tz_assumed}</span><span className="stat-sub">{info.quality?.inferred_tz}</span></div>
-              </div>
+              <SymbolStatCards info={info} />
 
               <Section title="Timeframes" subtitle="Signals use the chosen timeframe; fills always use the M1 series.">
-                <div className="tf-grid">
-                  <div className="tf-card built">
-                    <div className="tf-name">M1</div>
-                    <div className="tf-meta">{info.rows.toLocaleString()} bars</div>
-                    <Badge tone="good">base</Badge>
-                  </div>
-                  {TFS.map((tf) => {
-                    const cache = (info.bar_caches || []).find((b) => b.timeframe === tf);
-                    return (
-                      <div key={tf} className={`tf-card ${cache ? "built" : ""}`}>
-                        <div className="tf-name">{tf}</div>
-                        <div className="tf-meta">{cache ? `${cache.rows.toLocaleString()} bars` : "not built"}</div>
-                        <button className="btn tiny" onClick={() => doResample(tf)} disabled={busy}>
-                          {cache ? "Rebuild" : "Build"}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
+                <SymbolTimeframeCards info={info} onBuild={doResample} buildingTf={busy} />
               </Section>
 
+              {instrument && (
+                <div className="section-actions" style={{ marginBottom: 8 }}>
+                  <label className="btn tiny" style={{ cursor: "pointer" }}>
+                    {savingInstrument ? "Importing..." : "Import MT5 spec (JSON)"}
+                    <input type="file" accept=".json,application/json" style={{ display: "none" }}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) importMt5Spec(f);
+                        e.target.value = "";
+                      }}
+                      disabled={savingInstrument || !info} />
+                  </label>
+                </div>
+              )}
               {instrument && (
                 <Section title="Instrument economics"
                   subtitle="Contract size, pip size and quote conversion drive the engine's money maths and exported EAs; cost fields are broker defaults for reference."
@@ -302,6 +341,18 @@ export function DataPage({ symbols, refresh }: {
                       <Num value={instrument.spread_pips} step={0.1} min={0}
                         onChange={(v) => setInstrument({ ...instrument, spread_pips: v })} />
                     </Field>
+                    <Field label="Swap long / lot / night" hint="Account currency per night; negative means a cost">
+                      <Num value={instrument.swap_long_per_lot ?? 0} step={0.1}
+                        onChange={(v) => setInstrument({ ...instrument, swap_long_per_lot: v })} />
+                    </Field>
+                    <Field label="Swap short / lot / night" hint="Account currency per night; positive means a credit">
+                      <Num value={instrument.swap_short_per_lot ?? 0} step={0.1}
+                        onChange={(v) => setInstrument({ ...instrument, swap_short_per_lot: v })} />
+                    </Field>
+                    <Field label="Triple swap day" hint="0 = Monday ... 6 = Sunday; charged at the next 00:00">
+                      <Num value={instrument.swap_triple_day ?? 2} step={1} min={0}
+                        onChange={(v) => setInstrument({ ...instrument, swap_triple_day: Math.round(v) })} />
+                    </Field>
                     <Field label="Pip value / lot" hint="Account currency; 0 when it varies with price">
                       <span className="muted">{instrument.tick_value ? fmt(instrument.tick_value, 2) : "varies"}</span>
                     </Field>
@@ -313,6 +364,23 @@ export function DataPage({ symbols, refresh }: {
                   </div>
                 </Section>
               )}
+
+              <Section title="Market hours"
+                subtitle="Broker trading sessions in the data's clock. Entries outside these hours are blocked, as the MT5 tester does. Use HH:MM-HH:MM; separate sessions with a comma; leave a day blank when the market is closed.">
+                <div className="form-grid">
+                  {DAYS.map(([day, label]) => (
+                    <Field key={day} label={label}>
+                      <input value={hours[day] ?? ""} placeholder="01:01-23:59"
+                        onChange={(e) => setHours({ ...hours, [day]: e.target.value })} />
+                    </Field>
+                  ))}
+                </div>
+                <div className="section-actions">
+                  <button className="btn primary tiny" onClick={saveInstrument} disabled={savingInstrument || !instrument}>
+                    {savingInstrument ? "Saving…" : "Save market hours"}
+                  </button>
+                </div>
+              </Section>
 
               <Section title="Quality report" subtitle={info.source_file}>
                 <div className="quality-grid">

@@ -1,30 +1,54 @@
 import React from "react";
 import { api, dur, pct } from "../../api";
-import { Badge, Empty, ErrorBox, Field, Num, Section, Tabs } from "../../components";
+import { Badge, Empty, ErrorBox, Field, Loading, Num, PageHeader, Section, Tabs, Toggle } from "../../components";
 import type { BankInfo, Mt5ResultRow, Mt5Run } from "../../types";
 import { Mt5Detail } from "./Results";
 
 /* The parity backtester: pick strategies, run exported EAs in the real MT5
-   tester at one fixed lot, then compare the resulting trade list with ours.
-   Sizing is deliberately not part of this page — the only question here is
-   whether the two engines produce the same trades. */
+   tester, then compare the resulting trade list with ours.  By default both
+   sides use the money management saved with each strategy, so a Retester
+   risk % setup is checked with the same rule in MT5. */
 
 type Settings = {
-  model: number; symbol: string; from_date: string; to_date: string;
-  deposit: number; leverage: string; lots: number; server_offset_hours: number;
-  spread_pips: number;
+  model: number; symbol: string; data_symbol: string; from_date: string; to_date: string;
+  deposit: number; leverage: string; lots: number; use_strategy_sizing: boolean;
+  server_offset_hours: number;
+  spread_pips: number; commission_per_lot: number;
   entry_time_sec: number; price_pips: number; match_window_sec: number;
   threshold: number; timeout_sec: number;
 };
 
 const DEFAULTS: Settings = {
-  model: 1, symbol: "", from_date: "", to_date: "", deposit: 10000,
-  leverage: "1:30", lots: 0.1, server_offset_hours: 0, spread_pips: 0,
+  model: 1, symbol: "", data_symbol: "", from_date: "", to_date: "", deposit: 10000,
+  leverage: "1:30", lots: 0.1, use_strategy_sizing: true, server_offset_hours: 0,
+  spread_pips: 0,
+  commission_per_lot: 0,
   entry_time_sec: 60, price_pips: 2, match_window_sec: 300,
   threshold: 0.95, timeout_sec: 1800,
 };
 
 type Pick = { strategy_id: string; symbol: string; timeframe: string; label?: string };
+
+const sizingText = (s: any) => {
+  if (!s) return "—";
+  if (s.mode === "risk_percent") return `Risk ${s.risk_percent}%`;
+  if (s.mode === "lot_per_10k") return `${s.lot_per_10k} lots / 10k`;
+  if (s.mode === "fixed_risk") return `$${s.fixed_risk_money} risk`;
+  return `${s.fixed_lot} lots`;
+};
+
+export function Mt5BacktestPage(props: {
+  goBanks?: (bankId?: string) => void; initialStrategyId?: string;
+  initialStrategyIds?: string[];
+}) {
+  return (
+    <div className="page">
+      <PageHeader title="MT5 Backtester"
+        description="Pick strategies from a stress bank or any generated strategy, compile their Expert Advisors and run them in the real MetaTrader 5 strategy tester. Each run is compared trade by trade with the Strategy Lab engine." />
+      <Mt5BacktestPanel {...props} />
+    </div>
+  );
+}
 
 export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyIds }: {
   goBanks?: (bankId?: string) => void; initialStrategyId?: string;
@@ -32,6 +56,7 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
 }) {
   const [tab, setTab] = React.useState<"run" | "history">("run");
   const [banks, setBanks] = React.useState<BankInfo[]>([]);
+  const [labSymbols, setLabSymbols] = React.useState<string[]>([]);
   const [bankId, setBankId] = React.useState("");
   const [pickFromAll, setPickFromAll] = React.useState(false);
   const [options, setOptions] = React.useState<Pick[]>([]);
@@ -48,6 +73,7 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
   const [detailId, setDetailId] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [starting, setStarting] = React.useState(false);
+  const [streamKey, setStreamKey] = React.useState(0);
   const es = React.useRef<EventSource | null>(null);
 
   const set = (patch: Partial<Settings>) => setSettings((s) => ({ ...s, ...patch }));
@@ -62,11 +88,18 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
   // The terminal folder is remembered on the server, so the page opens ready
   // to run instead of asking for the MT5 path on every visit.
   React.useEffect(() => {
-    api.get<{ path?: string; spread_pips?: number }>("/api/mt5/config")
+    api.get<{ path?: string; spread_pips?: number; commission_per_lot?: number }>("/api/mt5/config")
       .then((c) => {
         if (c?.path) setPath((cur) => cur || c.path || "");
-        if (c?.spread_pips) set({ spread_pips: c.spread_pips });
+        if (c?.spread_pips != null) set({ spread_pips: c.spread_pips });
+        if (c?.commission_per_lot != null) set({ commission_per_lot: c.commission_per_lot });
       })
+      .catch(() => {});
+  }, []);
+
+  React.useEffect(() => {
+    api.get<{ symbol: string }[]>("/api/symbols")
+      .then((list) => setLabSymbols((list || []).map((s) => s.symbol).filter(Boolean)))
       .catch(() => {});
   }, []);
 
@@ -164,7 +197,7 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
     };
     source.onerror = () => source.close();
     return () => { alive = false; source.close(); };
-  }, [runId, refreshRuns]);
+  }, [runId, refreshRuns, streamKey]);
 
   async function checkFolder() {
     setError(null);
@@ -181,14 +214,17 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
         bank_id: pickFromAll ? "" : bankId,
         strategy_ids: picked,
         symbol: settings.symbol,
+        data_symbol: settings.data_symbol,
         model: settings.model,
         from_date: settings.from_date,
         to_date: settings.to_date,
         deposit: settings.deposit,
         leverage: settings.leverage,
         lots: settings.lots,
+        use_strategy_sizing: settings.use_strategy_sizing,
         server_offset_hours: settings.server_offset_hours,
         spread_pips: settings.spread_pips,
+        commission_per_lot: settings.commission_per_lot,
         timeout_sec: settings.timeout_sec,
         tolerances: {
           entry_time_sec: settings.entry_time_sec,
@@ -211,6 +247,24 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
     catch (e) { setError(String(e)); }
   }
 
+  async function endNow() {
+    if (!runId) return;
+    try { await api.post(`/api/mt5/backtest/${runId}/end`, {}); }
+    catch (e) { setError(String(e)); }
+  }
+
+  async function resumeRun() {
+    if (!runId) return;
+    setError(null);
+    try {
+      const snap = await api.post<Mt5Run>(`/api/mt5/backtest/${runId}/resume`, {});
+      setCurrent(snap);
+      setDetailId(null);
+      setStreamKey((k) => k + 1);
+      refreshRuns();
+    } catch (e) { setError(String(e)); }
+  }
+
   const rows = React.useMemo<Mt5ResultRow[]>(() => {
     if (!current) return [];
     const byId = new Map<string, Mt5ResultRow>();
@@ -222,10 +276,15 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
       (b.similarity ?? -1) - (a.similarity ?? -1));
   }, [current]);
 
-  const live = current && ["queued", "running", "stopping"].includes(current.status);
-  const total = current?.strategies_total ?? 0;
-  const done = current?.strategies_done ?? rows.filter((r) => r.status !== "queued").length;
+  const live = !!current && ["queued", "running", "stopping"].includes(current.status);
+  const total = current?.strategies_total
+    ?? (current?.settings?.strategy_ids?.length ?? 0);
+  const done = current?.strategies_done
+    ?? rows.filter((r) => r.status !== "queued").length;
   const progress = total ? Math.min(100, (done / total) * 100) : 0;
+  const canResume = !!current && !live
+    && ["stopped", "failed", "interrupted"].includes(current.status)
+    && total > done;
 
   return (
     <div className="page-body">
@@ -275,6 +334,7 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
 
       {tab === "run" && (
         <>
+          {!live && (
           <Section title="1 · Strategies"
             subtitle="Survivors of a validation bank, or any generated strategy when a bank has none.">
             {sentIds.length > 0 && (
@@ -346,19 +406,32 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
               {picked.length} selected
             </div>
           </Section>
+          )}
 
+          {!live && (
           <Section title="2 · Tester"
             subtitle="One terminal, one strategy at a time. Signals use the strategy timeframe; fills always walk M1.">
             <div className="form-grid">
               <Field label="MT5 folder" hint="The folder that holds terminal64.exe. Checked once, remembered after.">
                 <div className="row-actions">
-                  <input value={path} placeholder="e.g. /home/andris/.mt5/drive_c/Program Files/MetaTrader 5"
+                  <input value={path} placeholder="C:\\Program Files\\MetaTrader 5"
                     onChange={(e) => { setPath(e.target.value); setCheck(null); }} />
                   <button className="btn small" onClick={checkFolder}>Check</button>
                 </div>
               </Field>
-              <Field label="Symbol" hint="Empty = the strategy's own symbol.">
-                <input value={settings.symbol} onChange={(e) => set({ symbol: e.target.value })} />
+              <Field label="MT5 tester symbol" hint="Broker symbol in the MT5 tester. Empty = the strategy's own symbol.">
+                <input value={settings.symbol} onChange={(e) => set({ symbol: e.target.value })}
+                  placeholder="e.g. NAS100.TICK" />
+              </Field>
+              <Field label="Lab data symbol" hint="Dataset symbol for our engine. Empty = the strategy's own symbol, so a different tester name can still be compared.">
+                <select value={settings.data_symbol}
+                  onChange={(e) => set({ data_symbol: e.target.value })}>
+                  <option value="">Auto (strategy symbol)</option>
+                  {labSymbols.map((s) => <option key={s} value={s}>{s}</option>)}
+                  {settings.data_symbol && !labSymbols.includes(settings.data_symbol) && (
+                    <option value={settings.data_symbol}>{settings.data_symbol}</option>
+                  )}
+                </select>
               </Field>
               <Field label="Model">
                 <select value={settings.model} onChange={(e) => set({ model: Number(e.target.value) })}>
@@ -376,9 +449,17 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
                 onChange={(v) => set({ deposit: v })} suffix="USD" /></Field>
               <Field label="Leverage"><input value={settings.leverage}
                 onChange={(e) => set({ leverage: e.target.value })} /></Field>
-              <Field label="Fixed lot" hint="Parity is measured at one lot size on both sides.">
-                <Num value={settings.lots} step={0.01} min={0.01} onChange={(v) => set({ lots: v })} />
+              <Field label="Money management" className="span-2"
+                hint="On: both engines use the sizing saved in each strategy (fixed lot, risk %, lots per 10k or fixed $ risk). Off: force the fixed lot on both sides.">
+                <Toggle value={settings.use_strategy_sizing}
+                  onChange={(v) => set({ use_strategy_sizing: v })}
+                  label="Use the strategy's saved sizing" />
               </Field>
+              {!settings.use_strategy_sizing && (
+                <Field label="Fixed lot" hint="Force this lot size on both sides.">
+                  <Num value={settings.lots} step={0.01} min={0.01} onChange={(v) => set({ lots: v })} />
+                </Field>
+              )}
               <Field label="Server offset" hint="Broker time minus data time, in hours (often 2 or 3).">
                 <Num value={settings.server_offset_hours} step={1} min={-12} max={12}
                   onChange={(v) => set({ server_offset_hours: v })} suffix="h" />
@@ -386,6 +467,10 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
               <Field label="Spread" hint="The tester symbol's spread; the reference run pays the same.">
                 <Num value={settings.spread_pips} step={0.5} min={0}
                   onChange={(v) => set({ spread_pips: v })} suffix="pips" />
+              </Field>
+              <Field label="Commission / lot" hint="Per side, account currency; the reference run pays the same.">
+                <Num value={settings.commission_per_lot} step={1} min={0}
+                  onChange={(v) => set({ commission_per_lot: v })} suffix="USD" />
               </Field>
             </div>
             {check && (
@@ -409,12 +494,17 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
                   onChange={(v) => set({ threshold: v })} /></Field>
             </div>
             <div className="row-actions" style={{ marginTop: 14 }}>
-              <button className="btn primary" disabled={starting || !!live || !picked.length}
+              <button className="btn primary" disabled={starting || live || !picked.length}
                 onClick={start}>{starting ? "Starting…" : `Run ${picked.length} in MT5`}</button>
-              {live && <button className="btn" onClick={stop}>Stop after this strategy</button>}
+              {canResume && <button className="btn primary" onClick={resumeRun}>Resume</button>}
             </div>
             <ErrorBox error={error} />
           </Section>
+          )}
+
+          {live && !current?.results?.length && !current?.recent?.length && (
+            <Loading what="MT5 tester is running" />
+          )}
 
           {current && (
             <Section title="3 · Similarity"
@@ -439,10 +529,20 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
                 </div>
               </div>
 
-              <div className="table-wrap">
+              {(live || canResume) && (
+                <div className="row-actions" style={{ marginBottom: 12 }}>
+                  {live && <button className="btn" onClick={stop}>Stop after this strategy</button>}
+                  {live && <button className="btn danger" onClick={endNow}>End now</button>}
+                  {canResume && <button className="btn primary" onClick={resumeRun}>Resume</button>}
+                </div>
+              )}
+
+              <ErrorBox error={error} />
+
+              <div className="table-wrap scroll-pane">
                 <table className="table">
                   <thead><tr>
-                    <th>Strategy</th><th>Verdict</th><th className="num">Similarity</th>
+                    <th>Strategy</th><th>Sizing</th><th>Verdict</th><th className="num">Similarity</th>
                     <th className="num">Trades SQX</th><th className="num">Trades MT5</th>
                     <th className="num">Matched</th><th className="num">Equity corr.</th><th />
                   </tr></thead>
@@ -453,6 +553,7 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
                       return (
                         <tr key={r.strategy_id}>
                           <td className="mono">{r.strategy_id}</td>
+                          <td>{sizingText(r.parity?.sizing)}</td>
                           <td>
                             {r.verdict
                               ? <Badge tone={r.verdict === "pass" ? "good" : "bad"}>{r.verdict}</Badge>
@@ -472,7 +573,7 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
                       );
                     })}
                     {!rows.length && (
-                      <tr><td colSpan={8} className="muted">Waiting for the first strategy…</td></tr>
+                      <tr><td colSpan={9} className="muted">Waiting for the first strategy…</td></tr>
                     )}
                   </tbody>
                 </table>

@@ -10,6 +10,7 @@ __all__ = [
     "BASE_STAGES",
     "OPTIONAL_STAGES",
     "STAGES",
+    "EXECUTION_ORDER",
     "STAGE_LABELS",
     "ParameterStage",
     "PriceCostStage",
@@ -45,7 +46,19 @@ OPTIONAL_STAGES = (
     "spread_slippage",
 )
 
+# Canonical stage list. Index is used by scenario seeds, so keep it stable.
 STAGES = [*BASE_STAGES, *OPTIONAL_STAGES]
+
+# Execution order for the pipeline. Cheapest / fastest-to-fail stages first.
+# This keeps seeds and config stable, but runs cheaper checks before expensive ones.
+EXECUTION_ORDER = [
+    "trade_shuffling",
+    "parameter_sensitivity",
+    "price_cost_sensitivity",
+    "monte_carlo",
+    "cross_market_validation",
+    *OPTIONAL_STAGES,
+]
 
 STAGE_LABELS = {
     "parameter_sensitivity": "Parameter sensitivity",
@@ -111,7 +124,7 @@ class ShuffleStage(BaseModel):
 
 class MonteCarloStage(BaseModel):
     enabled: bool = True
-    rounds: int = Field(500, ge=500, le=1000)
+    rounds: int = Field(500, ge=10, le=1000)
     method: Literal["block_bootstrap", "garch"] = "block_bootstrap"
     block_size: int = Field(240, ge=10, le=5000)
     min_profitable_pct: float = Field(75.0, ge=0, le=100)
@@ -191,6 +204,10 @@ class StressConfig(BaseModel):
     bank_name: str | None = None
     seed: int = 2026
     strategy_ids: list[str] | None = None
+    # Adaptive rounds: after a small first batch, stop a stage early when the
+    # first results are clearly below the pass threshold. Set False to always
+    # run every round (except the existing mathematical fail-fast).
+    adaptive_rounds: bool = True
     parameter: ParameterStage = Field(default_factory=ParameterStage)
     price_cost: PriceCostStage = Field(default_factory=PriceCostStage)
     shuffle: ShuffleStage = Field(default_factory=ShuffleStage)

@@ -63,16 +63,36 @@ export function Mt5Detail({ runId, strategyId, onClose }: {
   runId: string; strategyId: string; onClose: () => void;
 }) {
   const [detail, setDetail] = React.useState<Mt5DetailType | null>(null);
+  const [lifecycle, setLifecycle] = React.useState<any | null>(null);
+  const [archive, setArchive] = React.useState<any | null>(null);
+  const [archiving, setArchiving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     let alive = true;
     setDetail(null);
+    setLifecycle(null);
+    setArchive(null);
     api.get<Mt5DetailType>(`/api/mt5/backtest/${runId}/strategy/${strategyId}`)
       .then((d) => { if (alive) setDetail(d); })
       .catch((e) => { if (alive) setError(String(e)); });
+    api.get<any>(`/api/strategies/${encodeURIComponent(strategyId)}/lifecycle`)
+      .then((d) => { if (alive) setLifecycle(d); })
+      .catch(() => {});
     return () => { alive = false; };
   }, [runId, strategyId]);
+
+  async function saveRecord() {
+    setArchiving(true); setError(null);
+    try {
+      const r = await api.post<any>(
+        `/api/strategies/${encodeURIComponent(strategyId)}/archive`, {});
+      setArchive(r);
+      api.get<any>(`/api/strategies/${encodeURIComponent(strategyId)}/lifecycle`)
+        .then((d) => setLifecycle(d)).catch(() => {});
+    } catch (e) { setError(String(e)); }
+    finally { setArchiving(false); }
+  }
 
   if (error) return <ErrorBox error={error} />;
   if (!detail) return <Loading what="Loading parity detail" />;
@@ -83,6 +103,7 @@ export function Mt5Detail({ runId, strategyId, onClose }: {
   const metrics: any[] = Object.values(summary.metrics || {});
   const equity: { ts: string; py: number; mt5: number }[] = summary.equity || [];
   const mismatches: any[] = parity.mismatches || [];
+  const rules = detail.rules;
 
   return (
     <div style={{ marginTop: 22 }}>
@@ -96,12 +117,62 @@ export function Mt5Detail({ runId, strategyId, onClose }: {
             <Badge tone={detail.verdict === "pass" ? "good" : "bad"}>{detail.verdict}</Badge>
           )}
           <Badge tone="accent">similarity {pct(detail.similarity ?? null, 1)}</Badge>
+          <button className="btn small" onClick={saveRecord} disabled={archiving}>
+            {archiving ? "Saving…" : "Save permanent record"}
+          </button>
           <button className="btn small" onClick={onClose}>Close</button>
         </div>
       </div>
 
+      {archive && (
+        <div className="callout">
+          Saved <span className="mono">{archive.archive_id}</span> permanently
+          {" "}and added to the Hall of Fame bank
+          {" "}<span className="mono">{archive.bank_id}</span>.
+        </div>
+      )}
       {detail.error && <ErrorBox error={detail.error} />}
       {parity.message && <div className="callout">{parity.message}</div>}
+
+      <Section title="Strategy rules"
+        subtitle="Entry, exit and order rules from the stored strategy spec. The SQX engine and the exported MT5 EA both use this same rule set.">
+        {rules ? (
+          <>
+            <div className="rules">
+              {rules.long?.length > 0 && (
+                <div><span className="rule-side long">LONG</span>
+                  <ul>{rules.long.map((x, i) => <li key={i}>{x}</li>)}</ul></div>
+              )}
+              {rules.short?.length > 0 && (
+                <div><span className="rule-side short">SHORT</span>
+                  <ul>{rules.short.map((x, i) => <li key={i}>{x}</li>)}</ul></div>
+              )}
+              {rules.exits?.length > 0 && (
+                <div><span className="rule-side exit">EXIT</span>
+                  <ul>{rules.exits.map((x, i) => <li key={i}>{x}</li>)}</ul></div>
+              )}
+              {rules.exits_long?.length > 0 && (
+                <div><span className="rule-side long">LONG EXIT</span>
+                  <ul>{rules.exits_long.map((x, i) => <li key={i}>{x}</li>)}</ul></div>
+              )}
+              {rules.exits_short?.length > 0 && (
+                <div><span className="rule-side short">SHORT EXIT</span>
+                  <ul>{rules.exits_short.map((x, i) => <li key={i}>{x}</li>)}</ul></div>
+              )}
+            </div>
+            <div className="exit-summary">
+              <div><span>{rules.stop_loss}</span></div>
+              <div><span>{rules.take_profit}</span></div>
+              <div><span>{rules.trailing}</span></div>
+              <div><span>Opposite signal: {rules.opposite_signal}</span></div>
+              <div><span>Entry orders: {rules.orders}</span></div>
+              <div><span>Max bars: {rules.max_bars}</span></div>
+            </div>
+          </>
+        ) : (
+          <div className="muted">No stored strategy spec was found for these rules.</div>
+        )}
+      </Section>
 
       <div className="stats4">
         <div className="stat"><span className="stat-label">Matched trades</span>
@@ -114,6 +185,42 @@ export function Mt5Detail({ runId, strategyId, onClose }: {
         <div className="stat"><span className="stat-label">Equity correlation</span>
           <span className="stat-value">{pct(summary.equity_correlation ?? null, 1)}</span></div>
       </div>
+
+      {lifecycle && (
+        <Section title="Strategy lifetime"
+          subtitle="Generation metrics, stress verdicts and MT5 parity kept together. Save the permanent record to reuse it in retest or MT5 runs.">
+          <div className="stats4">
+            <div className="stat"><span className="stat-label">Generation score</span>
+              <span className="stat-value">{fmtNum(lifecycle.generation?.score, 1)}</span></div>
+            <div className="stat"><span className="stat-label">IS / OOS Sharpe</span>
+              <span className="stat-value">
+                {fmtNum(lifecycle.generation?.metrics_is?.sharpe, 2)} /
+                {" "}{fmtNum(lifecycle.generation?.metrics_oos?.sharpe, 2)}
+              </span></div>
+            <div className="stat"><span className="stat-label">Stress runs</span>
+              <span className="stat-value">{lifecycle.stress?.length ?? 0}</span></div>
+            <div className="stat"><span className="stat-label">MT5 checks</span>
+              <span className="stat-value">{lifecycle.mt5?.length ?? 0}</span></div>
+          </div>
+          {!!(lifecycle.stress || []).length && (
+            <div className="table-wrap" style={{ marginTop: 12 }}>
+              <table className="table">
+                <thead><tr><th>Stress run</th><th>Status</th><th className="num">Survived</th><th className="num">Pass rate</th></tr></thead>
+                <tbody>
+                  {lifecycle.stress.map((s: any) => (
+                    <tr key={s.stress_id + s.strategy_id}>
+                      <td className="mono">{s.stress_name || s.stress_id}</td>
+                      <td>{s.stress_status || "—"}</td>
+                      <td className="num">{s.survival ? "yes" : "no"}</td>
+                      <td className="num">{pct((s.pass_rate ?? 0) * 100, 1)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Section>
+      )}
 
       <Section title="Equity" subtitle="Daily balance rebuilt from each trade list.">
         <EquityCompare rows={equity} />

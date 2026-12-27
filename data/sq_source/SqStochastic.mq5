@@ -34,7 +34,7 @@ double _k[];
 //+------------------------------------------------------------------+
 //| Custom indicator initialization function                         |
 //+------------------------------------------------------------------+
-void OnInit()
+int OnInit()
   {
 //--- indicator buffers mapping
    ArraySetAsSeries(ExtMainBuffer, false);
@@ -83,7 +83,8 @@ void OnInit()
 	}
    
 //--- initialization done
-  }
+     return(INIT_SUCCEEDED);
+}
 //+------------------------------------------------------------------+
 //| Stochastic Oscillator                                            |
 //+------------------------------------------------------------------+

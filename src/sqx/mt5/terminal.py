@@ -65,7 +65,26 @@ def _mql5_candidates(root: Path) -> list[Path]:
     if appdata:
         base = Path(appdata) / "MetaQuotes" / "Terminal"
         if base.is_dir():
-            out.extend(sorted(base.glob("*/MQL5")))
+            # A machine can run several terminals.  When a data folder records
+            # its installation in origin.txt, prefer the one that points at
+            # this terminal so the EA is installed where the tester looks.
+            matched: list[Path] = []
+            wanted = str(root).replace("/", "\\").rstrip("\\").lower()
+            for data in sorted(base.iterdir()):
+                if not (data / "MQL5").is_dir():
+                    continue
+                try:
+                    raw = (data / "origin.txt").read_bytes()
+                except OSError:
+                    continue
+                try:
+                    origin = raw.decode("utf-16").strip()
+                except UnicodeError:
+                    origin = raw.decode("utf-8", errors="ignore").strip()
+                origin = origin.replace("/", "\\").rstrip("\\").lower()
+                if origin and origin == wanted:
+                    matched.append(data / "MQL5")
+            out.extend(matched or sorted(base.glob("*/MQL5")))
 
     prefixes: list[Path] = []
     for parent in root.parents:
@@ -197,7 +216,13 @@ def check_terminal(raw_path: str) -> dict[str, Any]:
     text = str(raw_path or "").strip()
     if not text:
         text = _remembered_terminal_path()
-    else:
+    if not text:
+        # The folder remembered on the parity page, then the platform default.
+        from .prefs import terminal_path as _prefs_terminal_path
+        text = _prefs_terminal_path()
+    if raw_path and text:
+        _remember_terminal_path(str(raw_path).strip())
+    elif text:
         _remember_terminal_path(text)
     folder = _resolve(text)
     exists = folder.is_dir()

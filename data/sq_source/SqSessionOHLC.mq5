@@ -46,7 +46,7 @@ bool waitingForSession = true;
 //+------------------------------------------------------------------+
 //+------------------------------------------------------------------+
 
-void OnInit(){
+int OnInit(){
    ArraySetAsSeries(values, true);
    SetIndexBuffer(0,values,INDICATOR_DATA);
 
@@ -94,6 +94,7 @@ void OnInit(){
    
    IndicatorSetString(INDICATOR_SHORTNAME,short_name);
    PlotIndexSetString(0,PLOT_LABEL,short_name);
+   return(INIT_SUCCEEDED);
 }
 
 //+------------------------------------------------------------------+

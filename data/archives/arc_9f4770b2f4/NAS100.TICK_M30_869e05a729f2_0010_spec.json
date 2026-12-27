@@ -1,0 +1,138 @@
+{
+  "schema": 1,
+  "symbol": "NAS100.TICK",
+  "timeframe": "M30",
+  "direction": "both",
+  "entry": {
+    "long": [
+      {
+        "indicator": "SqLowest",
+        "output": "value",
+        "operator": "cross_above",
+        "params": {
+          "period": 162,
+          "price": 4
+        },
+        "operand": {
+          "kind": "price",
+          "value": null
+        },
+        "shift": 1
+      },
+      {
+        "indicator": "SqVWAP",
+        "output": "value",
+        "operator": "cross_below",
+        "params": {
+          "period": 66
+        },
+        "operand": {
+          "kind": "price",
+          "value": null
+        },
+        "shift": 0
+      }
+    ],
+    "short": [
+      {
+        "indicator": "SqVWAP",
+        "output": "value",
+        "operator": "cross_above",
+        "params": {
+          "period": 194
+        },
+        "operand": {
+          "kind": "price",
+          "value": null
+        },
+        "shift": 0
+      }
+    ]
+  },
+  "execution": {
+    "orders": [
+      {
+        "type": "market"
+      }
+    ],
+    "expiry_bars": 0,
+    "oco": true
+  },
+  "exit": {
+    "conditions_long": [
+      {
+        "indicator": "SqHighestIndex",
+        "output": "value",
+        "operator": "le",
+        "params": {
+          "period": 130,
+          "price": 2
+        },
+        "operand": {
+          "kind": "level",
+          "value": 14
+        },
+        "shift": 0
+      },
+      {
+        "indicator": "SqHighestIndex",
+        "output": "value",
+        "operator": "cross_above",
+        "params": {
+          "period": 34,
+          "price": 4
+        },
+        "operand": {
+          "kind": "level",
+          "value": 3
+        },
+        "shift": 0
+      }
+    ],
+    "conditions_short": [],
+    "opposite_signal": "ignore",
+    "stop_loss": {
+      "mode": "none",
+      "type": null
+    },
+    "take_profit": {
+      "mode": "none",
+      "type": null
+    },
+    "trailing": {
+      "mode": "none"
+    },
+    "max_bars_in_trade": 120,
+    "cooldown_bars": 240,
+    "close_at_session_end": true
+  },
+  "session": {
+    "start_hour": 0,
+    "end_hour": 22,
+    "close_at_end": true,
+    "days": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  "risk": {
+    "sizing": "fixed_lot",
+    "fixed_lot": 0.1,
+    "risk_percent": 1.0,
+    "lot_per_10k": 0.1,
+    "fixed_risk_money": 100.0,
+    "leverage": 100.0,
+    "balance": 100000.0,
+    "spread_pips": 0.0,
+    "commission_per_lot": 7.0,
+    "slippage_pips": 0.0
+  },
+  "meta": {
+    "seed_source": "run",
+    "generator": "1.0.0",
+    "precision": "m1_ohlc"
+  }
+}

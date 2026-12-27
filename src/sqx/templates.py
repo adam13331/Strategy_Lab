@@ -68,3 +68,10 @@ def delete_template(name: str) -> bool:
         return False
     _write(kept)
     return True
+
+
+def clear_templates() -> int:
+    """Delete every saved generation template."""
+    count = len(_read())
+    _write([])
+    return count

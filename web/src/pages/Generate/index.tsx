@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { api, fmt } from "../../api";
+import { api, fmt, perMin } from "../../api";
 import {
   BankList, ErrorBox, Icon, Loading, PageHeader, ReplaceBanks, Section, Tabs,
 } from "../../components";
 import { AcceptancePanel } from "../Acceptance";
 import { IndicatorsPanel } from "../Indicators";
+import { RunOutcome } from "../../Rejections";
 import type { RunRequest } from "../../api-types";
 import type { Config, GenerationTemplate, IndicatorDef, RunInfo, SymbolInfo } from "../../types";
 import { ExecutionTab } from "./ExecutionTab";
@@ -124,7 +125,6 @@ export function GeneratePage({ config, setConfig, catalogue, symbols, refresh, o
     const acc = active.stats?.accepted ?? active.accepted ?? 0;
     const target = active.stats?.target ?? active.target ?? config.target_accepted;
     const pct = target ? Math.min(100, (acc / target) * 100) : 0;
-    const funnel = active.funnel ?? active.stats?.funnel ?? {};
     const live = ["running", "queued", "stopping"].includes(active.status);
     return (
       <div className="page">
@@ -142,11 +142,18 @@ export function GeneratePage({ config, setConfig, catalogue, symbols, refresh, o
             <span>{fmt(acc, 0)} / {fmt(target, 0)} accepted</span>
             <span>{fmt(active.attempts ?? 0, 0)} tested</span>
             <span>{fmt(active.throughput ?? 0, 2)}/s</span>
+            <span>{perMin(acc, active.elapsed)} accepted/min</span>
           </div>
-          <div className="split-rail-legend" style={{ marginTop: 14 }}>
-            <span>Failed in-sample <b>{fmt(funnel.is_fail ?? 0, 0)}</b></span>
-            <span>Ratios <b>{fmt(funnel.ratio_fail ?? 0, 0)}</b></span>
-            <span>Cross-checks <b>{fmt(funnel.quick_fail ?? 0, 0)}</b></span>
+          <div style={{ marginTop: 16 }}>
+            <div className="reason-head">
+              <strong>Why strategies were rejected</strong>
+              <span className="muted small">
+                {fmt(Math.max(0, (active.attempts ?? 0) - acc), 0)} rejected · sorted by count
+              </span>
+            </div>
+            <RunOutcome reasons={active.reasons ?? active.stats?.reasons}
+              funnel={active.funnel ?? active.stats?.funnel}
+              config={active.config ?? config} accepted={acc} />
           </div>
         </Section>
         <BankList title="Databanks"
@@ -222,7 +229,9 @@ export function GeneratePage({ config, setConfig, catalogue, symbols, refresh, o
       {tab === "setup" && (
         <SetupTab config={config} upd={upd} symbols={symbols} refresh={refresh} go={go} />
       )}
-      {tab === "execution" && <ExecutionTab config={config} upd={upd} />}
+      {tab === "execution" && (
+        <ExecutionTab config={config} upd={upd} symbols={symbols} go={go} />
+      )}
       {tab === "rules" && <RulesTab config={config} upd={upd} />}
       {tab === "acceptance" && <AcceptancePanel config={config} setConfig={setConfig} />}
       {tab === "indicators" && <IndicatorsPanel config={config} setConfig={setConfig} catalogue={catalogue} />}

@@ -55,18 +55,63 @@ def _bucket(value: Any) -> int:
 
 
 def _condition_key(cond: dict[str, Any], quantised: bool) -> tuple:
+    """Dedupe key for one condition, in any condition schema."""
+    if "lhs" in cond or cond.get("time_block") or cond.get("kind") == "time":
+        return _normalized_key(cond, quantised)
     operand = cond.get("operand") or {}
     value = operand.get("value")
     key = (
         cond.get("indicator"), cond.get("output"), cond.get("operator"),
         operand.get("kind"),
+        int(cond.get("shift", 0) or 0),
         _bucket(value) if quantised and value is not None else None,
+        # Two rules with the same (absent) level but a different series are
+        # different ideas.
+        str(operand.get("series") or "") or None,
     )
     if not quantised:
         return key
     params = tuple(sorted(
         (name, _bucket(val)) for name, val in (cond.get("params") or {}).items()))
     return key + (params,)
+
+
+def _normalized_key(cond: dict[str, Any], quantised: bool) -> tuple:
+    """v2 / time-block conditions: key both sides by block, output and shift."""
+    from . import conditions
+
+    norm = conditions.normalize(cond)
+    if norm.time_block:
+        return ("time", norm.time_block, norm.time_value, norm.shift)
+
+    def ref_key(ref: conditions.Ref | None) -> tuple | None:
+        if ref is None:
+            return None
+        if not quantised:
+            return (ref.block, ref.output, ref.shift)
+        return (ref.block, ref.output, ref.shift, tuple(sorted(
+            (name, _bucket(val)) for name, val in (ref.params or {}).items())))
+
+    if norm.kind == "ref":
+        rhs: tuple = ("ref", ref_key(norm.rhs))
+    elif norm.kind == "series":
+        rhs = ("series", norm.series)
+    elif norm.kind == "level":
+        rhs = ("level", _bucket(norm.level) if quantised and norm.level is not None
+               else norm.level)
+    else:
+        rhs = ("none",)
+    return ("v2", ref_key(norm.lhs), norm.op, rhs)
+
+
+def _condition_blocks(cond: dict[str, Any]) -> list[str]:
+    """Indicator blocks a condition reads, whatever schema it uses."""
+    from . import conditions
+
+    try:
+        return [ref.block for ref in conditions.condition_refs(cond)]
+    except ValueError:
+        return [str(cond.get("indicator") or "")]
 
 
 def _policy(policy: dict[str, Any] | None) -> str:
@@ -112,12 +157,13 @@ def family_key(spec: dict[str, Any] | None) -> str:
         return ""
     entry = spec.get("entry") or {}
     ex = spec.get("exit") or {}
-    ids = sorted({str(c.get("indicator")) for side in ("long", "short")
-                  for c in (entry.get(side) or [])})
-    exit_ids = sorted({str(c.get("indicator"))
+    ids = sorted({b for side in ("long", "short")
+                  for c in (entry.get(side) or []) for b in _condition_blocks(c)})
+    exit_ids = sorted({b
                        for c in (ex.get("conditions") or [])
                        + (ex.get("conditions_long") or [])
-                       + (ex.get("conditions_short") or [])})
+                       + (ex.get("conditions_short") or [])
+                       for b in _condition_blocks(c)})
     orders = (spec.get("execution") or {}).get("orders") or [{"type": "market"}]
     order_type = ",".join(sorted(str(o.get("type", "market")) for o in orders))
     rule_shape = _rule_shape(spec, False)
@@ -314,6 +360,20 @@ def _clusters(corr: Any, ids: list[str], threshold: float) -> list[dict[str, Any
             for v in sorted(groups.values(), key=lambda g: -len(g))]
 
 
+def _equity_timestamps(raw: Any) -> Any:
+    """Parse stored ts values: dates, epoch seconds or epoch milliseconds."""
+    import pandas as pd
+
+    if pd.api.types.is_datetime64_any_dtype(raw):
+        return raw
+    values = pd.Series(raw)
+    numeric = pd.to_numeric(values, errors="coerce")
+    if len(values) and numeric.notna().all():
+        unit = "ms" if float(numeric.abs().max()) > 1e11 else "s"
+        return pd.to_datetime(numeric, unit=unit)
+    return pd.to_datetime(values, errors="coerce")
+
+
 def bank_report(bank_id: str, threshold: float = 0.8,
                 limit: int = 200) -> dict[str, Any]:
     """How diverse one bank is: correlations, clusters and family counts."""
@@ -340,8 +400,9 @@ def bank_report(bank_id: str, threshold: float = 0.8,
                 if len(df) >= 10:
                     eq = pd.Series(
                         df["equity"].astype(float).to_numpy(),
-                        index=pd.to_datetime(df["ts"]))
-                    series[sid] = eq.pct_change().dropna()
+                        index=_equity_timestamps(df["ts"])).dropna()
+                    if len(eq) >= 10:
+                        series[sid] = eq.pct_change().dropna()
         rec = store.get_bank_strategy(bank_id, sid)
         if rec is not None:
             families[family_key(rec.get("spec") or {})] += 1

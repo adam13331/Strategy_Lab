@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from sqx import engine
+from sqx.bars import ParquetBars
 from sqx.strategy import Acceptance, QuickChecks, SplitPlan, default_config
 from sqx.validation import (
     decay_ratios, evaluate, gate_selection, quick_checks, ratio,
@@ -67,11 +68,9 @@ def test_evaluate_enforces_decay_ratio():
     assert verdict["ratios"]["oos_is_sharpe"] == 0.6
 
 
-def test_evaluate_treats_oos_as_holdout_by_default():
+def test_evaluate_enforces_oos_gates_by_default():
     weak_oos = result(oos=metrics(trades=0, sharpe=-1.0, net_return=-5.0))
-    assert evaluate(weak_oos, Acceptance(), SplitPlan())["accepted"]
-    assert evaluate(weak_oos, Acceptance(), SplitPlan())["accepted"]
-    gated = evaluate(weak_oos, Acceptance(), SplitPlan(oos_report_only=False))
+    gated = evaluate(weak_oos, Acceptance(), SplitPlan())
     assert not gated["accepted"]
     assert gated["reason"] == "oos:min_trades"
 
@@ -128,11 +127,11 @@ def test_load_context_applies_purge_before_oos(tmp_path, monkeypatch):
     from test_engine import _synthetic_market
 
     m1, h4 = _synthetic_market(60)
-    m1.to_parquet(tmp_path / "m1.parquet", index=False)
-    h4.to_parquet(tmp_path / "h4.parquet", index=False)
-    monkeypatch.setattr(engine, "m1_path", lambda symbol: tmp_path / "m1.parquet")
-    monkeypatch.setattr(engine, "tf_path",
-                        lambda symbol, tf: tmp_path / "h4.parquet")
+    sym = tmp_path / "parquet" / "TEST"
+    sym.mkdir(parents=True)
+    m1.to_parquet(sym / "m1.parquet", index=False)
+    h4.to_parquet(sym / "h4.parquet", index=False)
+    monkeypatch.setattr(engine, "BARS", ParquetBars(root=tmp_path / "parquet"))
     cfg = default_config(["TEST"])
     base = engine.load_context("TEST", "H4", 40, cfg.session.model_dump())
     ctx = engine.load_context("TEST", "H4", 40, cfg.session.model_dump(),
@@ -149,11 +148,11 @@ def test_run_backtest_reports_is_and_oos(tmp_path, monkeypatch):
     from test_engine import _synthetic_market, _spec
 
     m1, h4 = _synthetic_market(120)
-    m1.to_parquet(tmp_path / "m1.parquet", index=False)
-    h4.to_parquet(tmp_path / "h4.parquet", index=False)
-    monkeypatch.setattr(engine, "m1_path", lambda symbol: tmp_path / "m1.parquet")
-    monkeypatch.setattr(engine, "tf_path",
-                        lambda symbol, tf: tmp_path / "h4.parquet")
+    sym = tmp_path / "parquet" / "TEST"
+    sym.mkdir(parents=True)
+    m1.to_parquet(sym / "m1.parquet", index=False)
+    h4.to_parquet(sym / "h4.parquet", index=False)
+    monkeypatch.setattr(engine, "BARS", ParquetBars(root=tmp_path / "parquet"))
     cfg = default_config(["TEST"])
     ctx = engine.load_context("TEST", "H4", 40, cfg.session.model_dump(),
                               purge_days=1)

@@ -1,0 +1,167 @@
+{
+  "passed": false,
+  "pip_size": 0.1,
+  "tolerance": {
+    "entry_time_sec": 60,
+    "match_window_sec": 300,
+    "entry_exit_price_pips": 2.0
+  },
+  "counts": {
+    "python": 645,
+    "mt5": 646,
+    "matched": 645,
+    "missing_in_mt5": 0,
+    "extra_in_mt5": 1,
+    "side_flips": 0,
+    "outside_tolerance": 3
+  },
+  "match_rate": 0.9985,
+  "deltas": {
+    "entry_time_sec": {
+      "max_abs": 30,
+      "mean": 0.096
+    },
+    "exit_time_sec": {
+      "max_abs": 40,
+      "mean": 4.93
+    },
+    "entry_price_pips": {
+      "max_abs": 0.0,
+      "mean": 0.0
+    },
+    "exit_price_pips": {
+      "max_abs": 565.6,
+      "mean": 0.248
+    }
+  },
+  "summary": {
+    "python": {
+      "trades": 645,
+      "long": 557,
+      "short": 88,
+      "wins": 343,
+      "win_rate": 53.18,
+      "pips": 34037.19,
+      "avg_pips": 52.77
+    },
+    "mt5": {
+      "trades": 646,
+      "long": 557,
+      "short": 89,
+      "wins": 344,
+      "win_rate": 53.25,
+      "pips": 33257.0,
+      "avg_pips": 51.48
+    }
+  },
+  "missing_in_mt5": [],
+  "extra_in_mt5": [
+    {
+      "position_id": "2",
+      "entry_ts": 1452243600,
+      "exit_ts": 1452258000,
+      "side": "short",
+      "entry": 4360.0,
+      "exit": 4340.9,
+      "lots": 0.1,
+      "commission": -1.4,
+      "swap": 0.0,
+      "profit": 17.7,
+      "reason": 7
+    }
+  ],
+  "side_flips": [],
+  "mismatches": [
+    {
+      "entry_ts": 1513357200,
+      "side": "long",
+      "entry_dt_sec": 0,
+      "exit_dt_sec": 0,
+      "entry_delta_pips": 0.0,
+      "exit_delta_pips": -181.5,
+      "py": {
+        "entry": 6446.5,
+        "exit": 6501.8
+      },
+      "mt5": {
+        "entry": 6446.5,
+        "exit": 6483.65
+      }
+    },
+    {
+      "entry_ts": 1646334000,
+      "side": "short",
+      "entry_dt_sec": 0,
+      "exit_dt_sec": 0,
+      "entry_delta_pips": 0.0,
+      "exit_delta_pips": 565.6,
+      "py": {
+        "entry": 14130.8,
+        "exit": 13810.2
+      },
+      "mt5": {
+        "entry": 14130.8,
+        "exit": 13866.76
+      }
+    },
+    {
+      "entry_ts": 1705690800,
+      "side": "long",
+      "entry_dt_sec": 0,
+      "exit_dt_sec": 0,
+      "entry_delta_pips": 0.0,
+      "exit_delta_pips": -224.2,
+      "py": {
+        "entry": 17267.3,
+        "exit": 17429.2
+      },
+      "mt5": {
+        "entry": 17267.3,
+        "exit": 17406.78
+      }
+    }
+  ],
+  "message": null,
+  "tolerances": {
+    "entry_time_sec": 60.0,
+    "price_pips": 2.0,
+    "match_window_sec": 300.0,
+    "threshold": 0.95
+  },
+  "sizing": {
+    "use_strategy_sizing": true,
+    "mode": "fixed_lot",
+    "fixed_lot": 0.1,
+    "risk_percent": 1.0,
+    "lot_per_10k": 0.1,
+    "fixed_risk_money": 100.0
+  },
+  "launch": {
+    "ok": true,
+    "finished": true,
+    "stopped": false,
+    "timed_out": false,
+    "exit_code": 0,
+    "elapsed": 154.6,
+    "error": null
+  },
+  "report": {
+    "report": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\D0E8209F77C8CF37AD8BF550E51FF075\\SQX_reports\\a06463b0cf28_NAS100.TICK_M30_869e05a729f2_0015.htm",
+    "trades": null,
+    "sharpe": 1.76,
+    "net_profit": null,
+    "initial_deposit": null,
+    "net_return": null,
+    "max_dd": null,
+    "return_dd": null,
+    "profit_factor": null
+  },
+  "server_offset_hours": 0,
+  "artifacts": {
+    "set": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\D0E8209F77C8CF37AD8BF550E51FF075\\MQL5\\Profiles\\Tester\\NAS100.TICK_M30_869e05a729f2_0015.set",
+    "ini": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\D0E8209F77C8CF37AD8BF550E51FF075\\SQX_runs\\a06463b0cf28_NAS100.TICK_M30_869e05a729f2_0015.ini",
+    "source": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\D0E8209F77C8CF37AD8BF550E51FF075\\MQL5\\Experts\\SQX\\NAS100.TICK_M30_869e05a729f2_0015.mq5",
+    "journal": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\Common\\Files\\sqx_NAS100.TICK_M30_869e05a729f2_0015_trades.csv",
+    "report": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\D0E8209F77C8CF37AD8BF550E51FF075\\SQX_reports\\a06463b0cf28_NAS100.TICK_M30_869e05a729f2_0015.htm"
+  }
+}

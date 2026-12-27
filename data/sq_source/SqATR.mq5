@@ -23,7 +23,7 @@ int       ExtPeriodATR;
 //+------------------------------------------------------------------+
 //| Custom indicator initialization function                         |
 //+------------------------------------------------------------------+
-void OnInit()
+int OnInit()
   {
 //--- check for input value
    if(InpAtrPeriod<=0)
@@ -44,7 +44,8 @@ void OnInit()
    IndicatorSetString(INDICATOR_SHORTNAME,short_name);
    PlotIndexSetString(0,PLOT_LABEL,short_name);
 //--- initialization done
-  }
+     return(INIT_SUCCEEDED);
+}
 //+------------------------------------------------------------------+
 //| Average True Range                                               |
 //+------------------------------------------------------------------+
@@ -61,7 +62,7 @@ int OnCalculate(const int rates_total,
   {
    int i,limit;
    
-   if(prev_calculated == 0){
+   if(prev_calculated == 0 || (prev_calculated > 1 && rates_total >= 2 && ExtATRBuffer[rates_total-2] == EMPTY_VALUE)){
       ExtATRBuffer[0] = high[0] - low[0];
       limit=1;
    }

@@ -104,6 +104,10 @@ def revalidate_strategy(strategy_id: str, bank_id: str | None = None,
                              previous=previous, **kwargs)
     result["strategy_id"] = strategy_id
     result["bank_id"] = bank_id
+    try:
+        store.clear_revalidation_marks(bank_id=bank_id, strategy_id=strategy_id)
+    except Exception:  # noqa: BLE001 - marking is advisory
+        pass
     return result
 
 
@@ -158,6 +162,11 @@ def revalidate_bank(bank_id: str, limit: int | None = None,
         out.append(res)
         if persist:
             store.insert_revalidation(res)
+    if persist:
+        try:
+            store.clear_revalidation_marks(bank_id=bank_id)
+        except Exception:  # noqa: BLE001 - marking is advisory
+            pass
     passed = sum(1 for r in out if r.get("accepted"))
     return {
         "bank_id": bank_id,

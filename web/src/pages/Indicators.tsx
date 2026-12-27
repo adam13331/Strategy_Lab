@@ -34,7 +34,14 @@ export function IndicatorsPanel({ config, setConfig, catalogue }: {
         for (const p of ind.params) {
           if (p.choices?.length) continue;
           if (!p.integer) continue;
-          if (st.params[p.name]) st.params[p.name] = { min, max, step };
+          if (!st.params[p.name]) continue;
+          // Never go past the range the indicator works with. A period,
+          // hour, mode or price code has its own min/max in the catalogue.
+          const lo = Math.max(min, p.min);
+          const hi = Math.min(max, p.max);
+          if (lo > hi) continue;
+          const s = Math.max(1, step || 1);
+          st.params[p.name] = { min: lo, max: hi, step: s };
         }
       }
     });
@@ -62,7 +69,7 @@ export function IndicatorsPanel({ config, setConfig, catalogue }: {
         <div className="section-head">
           <div>
             <h2>Integer periods</h2>
-            <p>One range and step for every indicator's integer parameters. Non-integer parameters keep their defaults.</p>
+            <p>One range and step for every indicator's integer parameters, kept inside each parameter's working min/max. Non-integer parameters keep their defaults.</p>
           </div>
         </div>
         <div className="form-grid">

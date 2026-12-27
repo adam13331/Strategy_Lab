@@ -2,47 +2,9 @@ import React from "react";
 import { fmt, pct } from "../../api";
 import { Badge, LineChart, Section } from "../../components";
 import {
-  METRICS, breachSummary, checkValue, scoreTone,
+  METRICS, checkValue, scoreTone,
   type Composed, type Portfolio,
 } from "./types";
-
-function MonthlyHeatmap({ years, values }:
-  { years: number[]; values: (number | null)[][] }) {
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
-    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  return (
-    <div style={{ overflowX: "auto" }}>
-      <table className="table">
-        <thead>
-          <tr><th>Year</th>{months.map((m) => <th key={m}>{m}</th>)}<th>Year</th></tr>
-        </thead>
-        <tbody>
-          {years.map((year, i) => {
-            const row = values[i] || [];
-            let comp = 1;
-            row.forEach((v) => { if (v !== null && v !== undefined) comp *= 1 + v / 100; });
-            return (
-              <tr key={year}>
-                <td className="mono">{year}</td>
-                {row.map((v, j) => (
-                  <td key={j} className="mono" style={{
-                    background: v === null || v === undefined ? undefined
-                      : v >= 0
-                        ? `rgba(34, 197, 94, ${Math.min(0.45, Math.abs(v) / 12 * 0.45)})`
-                        : `rgba(239, 68, 68, ${Math.min(0.45, Math.abs(v) / 12 * 0.45)})`,
-                  }}>
-                    {v === null || v === undefined ? "—" : pct(v, 1)}
-                  </td>
-                ))}
-                <td className="mono">{pct((comp - 1) * 100, 1)}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}
 
 function metricValue(p: Portfolio, key: string, isPct?: boolean, digits = 2) {
   const v = p.metrics[key];
@@ -51,8 +13,12 @@ function metricValue(p: Portfolio, key: string, isPct?: boolean, digits = 2) {
 }
 
 /* The composed result: selection and correlation tables and one card per
-   portfolio variant, including the prop-firm simulation. */
-export function PortfolioResults({ result }: { result: Composed }) {
+   portfolio variant, including trade shuffle and the prop-firm simulation. */
+export function PortfolioResults({ result, onExport, exporting }: {
+  result: Composed;
+  onExport?: (p: Portfolio) => void;
+  exporting?: string | null;
+}) {
   const excluded = result.strategies.filter((s) => !s.included);
 
   return (
@@ -133,6 +99,13 @@ export function PortfolioResults({ result }: { result: Composed }) {
                 {p.profile.rules_passed}/{p.profile.rules_total} rules
               </Badge>
               <Badge tone={scoreTone(p.score)}>score {fmt(p.score, 1)}/100</Badge>
+              {onExport && (
+                <button className="btn small" disabled={exporting === p.id}
+                  title="Download one chart-symbol multi-strategy MQ5 Expert Advisor with these weights"
+                  onClick={() => onExport(p)}>
+                  {exporting === p.id ? "Exporting…" : "Export MQ5"}
+                </button>
+              )}
             </div>
           }
           subtitle={`Exposure ${fmt(p.metrics.exposure ?? 1, 2)}× · ${p.metrics.trades ?? 0} trades across ${result.selected.length} strategies.`}>
@@ -152,6 +125,56 @@ export function PortfolioResults({ result }: { result: Composed }) {
                 {pct(p.metrics.worst_month)} worst · {pct(p.metrics.best_month)} best
               </span></div>
           </div>
+
+          <div className="stats4" style={{ marginTop: 10 }}>
+            <div className="stat">
+              <span className="stat-label">Trade-shuffle p95 drawdown</span>
+              <span className="stat-value">{p.trade_shuffle?.valid ? pct(p.trade_shuffle.p95) : "—"}</span>
+              <span className="stat-sub">
+                {p.trade_shuffle?.valid
+                  ? `p99 ${pct(p.trade_shuffle.p99)} · ${p.trade_shuffle.rounds} shuffles · ${p.trade_shuffle.trades} trades`
+                  : "No trade file for shuffle"}
+              </span>
+            </div>
+            <div className="stat">
+              <span className="stat-label">Prop-firm pass rate</span>
+              <span className="stat-value">{p.prop?.valid ? pct(p.prop.pass_rate, 1) : "—"}</span>
+              <span className="stat-sub">
+                {p.prop?.valid
+                  ? `${p.prop.passed} / ${p.prop.rounds} simulated paths passed`
+                  : "Not enough daily history"}
+              </span>
+            </div>
+            <div className="stat">
+              <span className="stat-label">Median days to pass</span>
+              <span className="stat-value">
+                {p.prop?.valid && p.prop.median_days_to_pass != null
+                  ? fmt(p.prop.median_days_to_pass, 1) : "—"}
+              </span>
+              <span className="stat-sub">
+                {p.prop ? `max ${p.prop.max_days} days · min ${p.prop.min_trading_days}` : "—"}
+              </span>
+            </div>
+            <div className="stat">
+              <span className="stat-label">Prop rule breaches</span>
+              <span className="stat-value" style={{ fontSize: 15 }}>
+                {p.prop?.valid
+                  ? `${p.prop.failed_daily_loss} daily / ${p.prop.failed_total_loss} total / ${p.prop.timeout} timeout`
+                  : "—"}
+              </span>
+              <span className="stat-sub">
+                {p.prop
+                  ? `target ${p.prop.profit_target_pct}% · daily ${p.prop.max_daily_loss_pct}% · total ${p.prop.max_total_loss_pct}%`
+                  : "—"}
+              </span>
+            </div>
+          </div>
+          {onExport && (
+            <p className="muted small" style={{ marginTop: 8 }}>
+              Export builds one chart-symbol multi-strategy EA with these weights.
+              Attach it to a single chart; every strategy trades that chart symbol.
+            </p>
+          )}
 
           <div className="two-col">
             <div>
@@ -182,7 +205,7 @@ export function PortfolioResults({ result }: { result: Composed }) {
           </div>
 
           <h3 className="eyebrow" style={{ marginTop: 14 }}>
-            {result.profile.label} checks
+            {result.profile.label} metrics
           </h3>
           <table className="table">
             <thead>
@@ -190,62 +213,27 @@ export function PortfolioResults({ result }: { result: Composed }) {
                 <th>Points</th><th /></tr>
             </thead>
             <tbody>
-              {p.profile.checks.map((c) => (
-                <tr key={c.key}>
-                  <td>{c.label}</td>
-                  <td className="mono">{checkValue(c)}</td>
-                  <td className="mono">{c.op} {fmt(c.threshold, 2)}{c.unit}
-                    {c.custom && <span className="muted small"> custom</span>}</td>
-                  <td className="mono">{fmt(c.points, 1)}/{c.weight}</td>
-                  <td>
-                    {c.ok
-                      ? <Badge tone="good">pass</Badge>
-                      : <Badge tone="bad">breach</Badge>}
-                  </td>
-                </tr>
-              ))}
+              {p.profile.checks.map((c) => {
+                const off = c.enabled === false || !(c.weight > 0);
+                return (
+                  <tr key={c.key} style={{ opacity: off ? 0.55 : 1 }}>
+                    <td>{c.label}</td>
+                    <td className="mono">{checkValue(c)}</td>
+                    <td className="mono">{c.op} {fmt(c.threshold, 2)}{c.unit}</td>
+                    <td className="mono">{off ? "—" : `${fmt(c.points, 1)}/${c.weight}`}</td>
+                    <td>
+                      {off
+                        ? <span className="muted small">off</span>
+                        : c.ok
+                          ? <Badge tone="good">pass</Badge>
+                          : <Badge tone="bad">breach</Badge>}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
 
-          {p.challenge && (
-            <>
-              <h3 className="eyebrow" style={{ marginTop: 16 }}>
-                Prop firm simulation
-              </h3>
-              <div className="stat-grid">
-                {p.challenge.stages.map((s) => (
-                  <div className="stat" key={s.id}>
-                    <span className="stat-label">{s.label}</span>
-                    <span className="stat-value">{pct(s.pass_rate, 1)}</span>
-                    <span className="stat-sub">
-                      {s.attempts} attempts{s.avg_days ? ` · ${fmt(s.avg_days, 1)} d avg` : ""}
-                    </span>
-                    <span className="stat-sub muted small">{breachSummary(s.breaches)}</span>
-                  </div>
-                ))}
-              </div>
-              <p className="muted small" style={{ marginTop: 8 }}>
-                Overall pass rate {pct(p.challenge.overall_pass_rate, 1)} across
-                {" "}{p.challenge.attempts} start dates · funded monthly mean
-                {" "}{pct(p.challenge.monthly.mean)} (median {pct(p.challenge.monthly.median)},
-                {" "}{pct(p.challenge.monthly.positive_pct, 1)} positive months) · best
-                {" "}{pct(p.challenge.monthly.best)} / worst {pct(p.challenge.monthly.worst)}
-                {" "}· est. payout {fmt(p.challenge.monthly.payout, 0)} per month at
-                {" "}{pct(p.challenge.monthly.profit_split_pct, 0)} split
-                on {fmt(result.base_balance, 0)}.
-              </p>
-              <h3 className="eyebrow" style={{ marginTop: 14 }}>
-                Funded monthly returns
-              </h3>
-              <MonthlyHeatmap years={p.challenge.heatmap.years}
-                values={p.challenge.heatmap.values} />
-              <p className="muted small">
-                The funded account trades the same curve, so these are the
-                portfolio's compounded monthly returns; the payout estimate is
-                the mean month × profit split.
-              </p>
-            </>
-          )}
         </Section>
       ))}
     </>

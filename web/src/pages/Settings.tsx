@@ -19,6 +19,7 @@ type Payload = {
   effective: { workers: number; cache_budget_mb: number; engine_slots?: number };
   engine?: { rust_available: boolean };
   cache: { entries: number; bytes: number; budget: number };
+  auth?: { protected: boolean; username: string | null };
 };
 
 const PROFILES: { value: Perf; label: string; blurb: string }[] = [
@@ -30,12 +31,12 @@ const PROFILES: { value: Perf; label: string; blurb: string }[] = [
   {
     value: "balanced",
     label: "Balanced",
-    blurb: "Recommended. Leaves some headroom for the desktop and stress runs.",
+    blurb: "Leaves some headroom for the desktop and stress runs.",
   },
   {
     value: "high_throughput",
     label: "High throughput",
-    blurb: "Uses every core and a larger cache. Fastest, but needs plenty of RAM.",
+    blurb: "Default. Uses every core and a larger cache. Fastest, but needs plenty of RAM.",
   },
 ];
 
@@ -49,6 +50,39 @@ export function SettingsPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [bankCount, setBankCount] = useState<number | null>(null);
   const [clearing, setClearing] = useState(false);
+  const [loginUser, setLoginUser] = useState("");
+  const [loginPass, setLoginPass] = useState("");
+  const [loginConfirm, setLoginConfirm] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [parts, setParts] = useState<string[]>([]);
+  const [deleting, setDeleting] = useState(false);
+
+  const DELETE_PARTS: { id: string; label: string; blurb: string }[] = [
+    { id: "runs", label: "Generated runs and strategies", blurb: "Every generation run, its accepted strategies, attempts and events." },
+    { id: "banks", label: "All databanks", blurb: "Every bank in every group, with its stored strategies." },
+    { id: "archives", label: "Permanent archive records", blurb: "Saved archive records and revalidation marks. Hall of Fame banks are removed with databanks." },
+    { id: "stress", label: "Stress runs", blurb: "Every validation run and its stored verdicts." },
+    { id: "mt5", label: "MT5 parity runs", blurb: "Every MT5 tester run, its results and saved artifacts." },
+    { id: "templates", label: "Saved generation templates", blurb: "Generation templates stored on the server." },
+    { id: "settings", label: "Runtime settings", blurb: "Memory, workers, performance profile, cache and engine options back to defaults." },
+  ];
+
+  function togglePart(id: string) {
+    setParts((cur) => cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]);
+  }
+
+  async function deleteParts() {
+    if (!parts.length) return;
+    if (!window.confirm("Delete the selected stored parts? This cannot be undone.")) return;
+    setDeleting(true); setError(null); setMessage(null);
+    try {
+      await api.post("/api/settings/delete", { parts });
+      setParts([]);
+      await load();
+      setMessage("The selected parts were deleted or reset.");
+    } catch (e) { setError(String(e)); }
+    finally { setDeleting(false); }
+  }
 
   async function load() {
     try {
@@ -59,6 +93,7 @@ export function SettingsPage() {
       setPayload(d);
       setSettings(d.settings);
       setBankCount(banks.length);
+      if (d.auth?.username) setLoginUser(d.auth.username);
     } catch (e) { setError(String(e)); }
   }
 
@@ -106,6 +141,33 @@ export function SettingsPage() {
         + "and all their strategies.");
     } catch (e) { setError(String(e)); }
     finally { setClearing(false); }
+  }
+
+  async function saveLogin() {
+    setError(null); setMessage(null);
+    if (!loginUser.trim()) { setError("Enter a username."); return; }
+    if (loginPass.length < 4) { setError("The password must be at least 4 characters."); return; }
+    if (loginPass !== loginConfirm) { setError("The two passwords do not match."); return; }
+    setAuthBusy(true);
+    try {
+      await api.post("/api/auth/credentials", { username: loginUser.trim(), password: loginPass });
+      setLoginPass(""); setLoginConfirm("");
+      await load();
+      setMessage("Login saved. Other devices must sign in with this username and password.");
+    } catch (e) { setError(String(e)); }
+    finally { setAuthBusy(false); }
+  }
+
+  async function removeLogin() {
+    if (!window.confirm("Turn off the login? Anyone who can reach this server will be able to use it.")) return;
+    setAuthBusy(true); setError(null); setMessage(null);
+    try {
+      await api.del("/api/auth/credentials");
+      setLoginUser(""); setLoginPass(""); setLoginConfirm("");
+      await load();
+      setMessage("Login turned off.");
+    } catch (e) { setError(String(e)); }
+    finally { setAuthBusy(false); }
   }
 
   if (!payload || !settings) return <Loading what="Loading settings" />;
@@ -204,7 +266,7 @@ export function SettingsPage() {
           <Toggle
             value={settings.rust_only}
             onChange={(v) => upd((s) => { s.rust_only = v; })}
-            label="Rust only — never fall back to Python"
+            label="Rust only — never fall back to Python (default on)"
           />
         </div>
         <p className="hint" style={{ marginTop: 8 }}>
@@ -244,6 +306,70 @@ export function SettingsPage() {
             onChange={(v) => upd((s) => { s.clear_cache_after_run = v; })}
             label="Clear the cache automatically when a run finishes"
           />
+        </div>
+      </Section>
+
+      <Section
+        title="Access"
+        subtitle="Set a username and password to require sign-in. Do this before other devices connect to this server over Tailscale."
+        right={payload.auth?.protected ? (
+          <button className="btn danger" onClick={removeLogin} disabled={authBusy}>
+            Turn off login
+          </button>
+        ) : undefined}
+      >
+        <div className="stat-grid" style={{ marginBottom: 14 }}>
+          <div className="stat">
+            <span className="stat-label">Login</span>
+            <span className="stat-value">{payload.auth?.protected ? "On" : "Off"}</span>
+          </div>
+          <div className="stat">
+            <span className="stat-label">Username</span>
+            <span className="stat-value">{payload.auth?.username ?? "—"}</span>
+          </div>
+        </div>
+        <div className="form-grid">
+          <Field label="Username" hint="Used on the login page.">
+            <input value={loginUser} autoComplete="username"
+              onChange={(e) => setLoginUser(e.target.value)} />
+          </Field>
+          <Field label="Password" hint="At least 4 characters. Saving signs out other devices.">
+            <input type="password" value={loginPass} autoComplete="new-password"
+              onChange={(e) => setLoginPass(e.target.value)} />
+          </Field>
+          <Field label="Repeat password">
+            <input type="password" value={loginConfirm} autoComplete="new-password"
+              onChange={(e) => setLoginConfirm(e.target.value)} />
+          </Field>
+        </div>
+        <div style={{ marginTop: 12 }}>
+          <button className="btn primary" onClick={saveLogin} disabled={authBusy}>
+            {authBusy ? "Saving…" : payload.auth?.protected ? "Change login" : "Save login"}
+          </button>
+        </div>
+      </Section>
+
+      <Section
+        title="Delete and reset"
+        subtitle="Choose which stored strategies or settings to delete or return to defaults. Select one or more parts."
+      >
+        <div className="checklist" style={{ gridTemplateColumns: "1fr" }}>
+          {DELETE_PARTS.map((p) => (
+            <label key={p.id} className="check" style={{ cursor: "pointer" }}>
+              <input type="checkbox" checked={parts.includes(p.id)}
+                onChange={() => togglePart(p.id)} />
+              <div>
+                <strong>{p.label}</strong>
+                <span className="muted">{p.blurb}</span>
+              </div>
+            </label>
+          ))}
+        </div>
+        <div style={{ marginTop: 12 }}>
+          <button className="btn danger" onClick={deleteParts}
+            disabled={!parts.length || deleting}>
+            {deleting ? "Working…" : `Delete selected (${parts.length})`}
+          </button>
         </div>
       </Section>
 

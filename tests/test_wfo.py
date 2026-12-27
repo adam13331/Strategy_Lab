@@ -28,6 +28,7 @@ def daily_ctx(n: int = 400, split: int = 300) -> Context:
         tf_ts=ts, tf_close_ts=ts + 86400, tf_to_m1=idx, m1_prev_tf=idx,
         m1_ts=ts, m1_open=open_, m1_high=high, m1_low=low, m1_close=close,
         m1_day_id=idx, day_ts=ts, entry_ok=entry_ok,
+        m1_spread=np.zeros(n, dtype=np.float64),
         force_close=np.zeros(n, dtype=np.uint8), split_idx=split,
         split_day=split, start_ts=int(ts[0]), end_ts=int(ts[-1]),
         m1_tf_idx=idx,

@@ -26,7 +26,7 @@ double    ExtBuffer[];
 
 int period, mode;
 
-void OnInit()
+int OnInit()
   {
 //--- check for input parameters
    if(InpPeriod<=0)
@@ -57,7 +57,8 @@ void OnInit()
    string short_name="LowestIndex("+string(period)+")";
    IndicatorSetString(INDICATOR_SHORTNAME,short_name);
 //---- end of initialization function
-  }
+     return(INIT_SUCCEEDED);
+}
 //+------------------------------------------------------------------+
 //| Custom indicator iteration function                              |
 //+------------------------------------------------------------------+

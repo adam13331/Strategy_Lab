@@ -28,7 +28,7 @@ int FractalUsed = 3;
 //+------------------------------------------------------------------+
 //| Custom indicator initialization function                         |
 //+------------------------------------------------------------------+
-void OnInit()
+int OnInit()
   {
 //--- check for input value
     if((Fractal - 1) / 2 <= 0){
@@ -53,7 +53,8 @@ void OnInit()
    PlotIndexSetString(0,PLOT_LABEL,short_name_up);
    PlotIndexSetString(1,PLOT_LABEL,short_name_down);
 //--- initialization done
-  }
+     return(INIT_SUCCEEDED);
+}
 //+------------------------------------------------------------------+
 //| Average True Range                                               |
 //+------------------------------------------------------------------+

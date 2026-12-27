@@ -1,0 +1,313 @@
+{
+  "passed": false,
+  "pip_size": 0.1,
+  "tolerance": {
+    "entry_time_sec": 60,
+    "match_window_sec": 300,
+    "entry_exit_price_pips": 2.0
+  },
+  "counts": {
+    "python": 818,
+    "mt5": 818,
+    "matched": 818,
+    "missing_in_mt5": 0,
+    "extra_in_mt5": 0,
+    "side_flips": 0,
+    "outside_tolerance": 13
+  },
+  "match_rate": 1.0,
+  "deltas": {
+    "entry_time_sec": {
+      "max_abs": 1,
+      "mean": 0.001
+    },
+    "exit_time_sec": {
+      "max_abs": 40,
+      "mean": 4.523
+    },
+    "entry_price_pips": {
+      "max_abs": 0.0,
+      "mean": 0.0
+    },
+    "exit_price_pips": {
+      "max_abs": 601.0,
+      "mean": -1.661
+    }
+  },
+  "summary": {
+    "python": {
+      "trades": 818,
+      "long": 818,
+      "short": 0,
+      "wins": 458,
+      "win_rate": 55.99,
+      "pips": 35503.34,
+      "avg_pips": 43.4
+    },
+    "mt5": {
+      "trades": 818,
+      "long": 818,
+      "short": 0,
+      "wins": 458,
+      "win_rate": 55.99,
+      "pips": 34145.0,
+      "avg_pips": 41.74
+    }
+  },
+  "missing_in_mt5": [],
+  "extra_in_mt5": [],
+  "side_flips": [],
+  "mismatches": [
+    {
+      "entry_ts": 1469822400,
+      "side": "long",
+      "entry_dt_sec": 0,
+      "exit_dt_sec": 0,
+      "entry_delta_pips": 0.0,
+      "exit_delta_pips": -28.8,
+      "py": {
+        "entry": 4730.4,
+        "exit": 4748.1
+      },
+      "mt5": {
+        "entry": 4730.4,
+        "exit": 4745.22
+      }
+    },
+    {
+      "entry_ts": 1490034600,
+      "side": "long",
+      "entry_dt_sec": 0,
+      "exit_dt_sec": 0,
+      "entry_delta_pips": 0.0,
+      "exit_delta_pips": -56.4,
+      "py": {
+        "entry": 5408.8,
+        "exit": 5425.4
+      },
+      "mt5": {
+        "entry": 5408.8,
+        "exit": 5419.76
+      }
+    },
+    {
+      "entry_ts": 1504031400,
+      "side": "long",
+      "entry_dt_sec": 0,
+      "exit_dt_sec": 0,
+      "entry_delta_pips": 0.0,
+      "exit_delta_pips": -10.6,
+      "py": {
+        "entry": 5855.6,
+        "exit": 5877.9
+      },
+      "mt5": {
+        "entry": 5855.6,
+        "exit": 5876.84
+      }
+    },
+    {
+      "entry_ts": 1513366200,
+      "side": "long",
+      "entry_dt_sec": 0,
+      "exit_dt_sec": 0,
+      "entry_delta_pips": 0.0,
+      "exit_delta_pips": -212.7,
+      "py": {
+        "entry": 6462.6,
+        "exit": 6501.8
+      },
+      "mt5": {
+        "entry": 6462.6,
+        "exit": 6480.53
+      }
+    },
+    {
+      "entry_ts": 1572030000,
+      "side": "long",
+      "entry_dt_sec": 0,
+      "exit_dt_sec": 0,
+      "entry_delta_pips": 0.0,
+      "exit_delta_pips": -34.9,
+      "py": {
+        "entry": 8017.3,
+        "exit": 8047.7
+      },
+      "mt5": {
+        "entry": 8017.3,
+        "exit": 8044.21
+      }
+    },
+    {
+      "entry_ts": 1576785600,
+      "side": "long",
+      "entry_dt_sec": 0,
+      "exit_dt_sec": 0,
+      "entry_delta_pips": 0.0,
+      "exit_delta_pips": -14.2,
+      "py": {
+        "entry": 8633.1,
+        "exit": 8649.2
+      },
+      "mt5": {
+        "entry": 8633.1,
+        "exit": 8647.78
+      }
+    },
+    {
+      "entry_ts": 1633440600,
+      "side": "long",
+      "entry_dt_sec": 0,
+      "exit_dt_sec": 0,
+      "entry_delta_pips": 0.0,
+      "exit_delta_pips": -9.6,
+      "py": {
+        "entry": 14517.7,
+        "exit": 14586.8
+      },
+      "mt5": {
+        "entry": 14517.7,
+        "exit": 14585.84
+      }
+    },
+    {
+      "entry_ts": 1636745400,
+      "side": "long",
+      "entry_dt_sec": 0,
+      "exit_dt_sec": 0,
+      "entry_delta_pips": 0.0,
+      "exit_delta_pips": -10.0,
+      "py": {
+        "entry": 16177.9,
+        "exit": 16237.1
+      },
+      "mt5": {
+        "entry": 16177.9,
+        "exit": 16236.1
+      }
+    },
+    {
+      "entry_ts": 1658257200,
+      "side": "long",
+      "entry_dt_sec": 0,
+      "exit_dt_sec": 0,
+      "entry_delta_pips": 0.0,
+      "exit_delta_pips": -11.7,
+      "py": {
+        "entry": 12222.7,
+        "exit": 12301.2
+      },
+      "mt5": {
+        "entry": 12222.7,
+        "exit": 12300.03
+      }
+    },
+    {
+      "entry_ts": 1685125800,
+      "side": "long",
+      "entry_dt_sec": 0,
+      "exit_dt_sec": 0,
+      "entry_delta_pips": 0.0,
+      "exit_delta_pips": -73.5,
+      "py": {
+        "entry": 14287.6,
+        "exit": 14365.9
+      },
+      "mt5": {
+        "entry": 14287.6,
+        "exit": 14358.55
+      }
+    },
+    {
+      "entry_ts": 1692817200,
+      "side": "long",
+      "entry_dt_sec": 0,
+      "exit_dt_sec": 0,
+      "entry_delta_pips": 0.0,
+      "exit_delta_pips": -601.0,
+      "py": {
+        "entry": 15152.6,
+        "exit": 15283.6
+      },
+      "mt5": {
+        "entry": 15152.6,
+        "exit": 15223.5
+      }
+    },
+    {
+      "entry_ts": 1742587200,
+      "side": "long",
+      "entry_dt_sec": 0,
+      "exit_dt_sec": 0,
+      "entry_delta_pips": 0.0,
+      "exit_delta_pips": -250.5,
+      "py": {
+        "entry": 19747.7,
+        "exit": 19920.3
+      },
+      "mt5": {
+        "entry": 19747.7,
+        "exit": 19895.25
+      }
+    },
+    {
+      "entry_ts": 1756233000,
+      "side": "long",
+      "entry_dt_sec": 0,
+      "exit_dt_sec": 0,
+      "entry_delta_pips": 0.0,
+      "exit_delta_pips": -44.5,
+      "py": {
+        "entry": 23474.4,
+        "exit": 23547.7
+      },
+      "mt5": {
+        "entry": 23474.4,
+        "exit": 23543.25
+      }
+    }
+  ],
+  "message": null,
+  "tolerances": {
+    "entry_time_sec": 60.0,
+    "price_pips": 2.0,
+    "match_window_sec": 300.0,
+    "threshold": 0.98
+  },
+  "sizing": {
+    "use_strategy_sizing": true,
+    "mode": "fixed_lot",
+    "fixed_lot": 0.1,
+    "risk_percent": 1.0,
+    "lot_per_10k": 0.1,
+    "fixed_risk_money": 100.0
+  },
+  "launch": {
+    "ok": true,
+    "finished": true,
+    "stopped": false,
+    "timed_out": false,
+    "exit_code": 0,
+    "elapsed": 54.3,
+    "error": null
+  },
+  "report": {
+    "report": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\D0E8209F77C8CF37AD8BF550E51FF075\\SQX_reports\\1e03cea27696_NAS100.TICK_M30_c81ddfc643f6_0004.htm",
+    "trades": null,
+    "sharpe": 2.24,
+    "net_profit": null,
+    "initial_deposit": null,
+    "net_return": null,
+    "max_dd": null,
+    "return_dd": null,
+    "profit_factor": null
+  },
+  "server_offset_hours": 0,
+  "artifacts": {
+    "set": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\D0E8209F77C8CF37AD8BF550E51FF075\\MQL5\\Profiles\\Tester\\NAS100.TICK_M30_c81ddfc643f6_0004.set",
+    "ini": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\D0E8209F77C8CF37AD8BF550E51FF075\\SQX_runs\\1e03cea27696_NAS100.TICK_M30_c81ddfc643f6_0004.ini",
+    "source": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\D0E8209F77C8CF37AD8BF550E51FF075\\MQL5\\Experts\\SQX\\NAS100.TICK_M30_c81ddfc643f6_0004.mq5",
+    "journal": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\Common\\Files\\sqx_NAS100.TICK_M30_c81ddfc643f6_0004_trades.csv",
+    "report": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\D0E8209F77C8CF37AD8BF550E51FF075\\SQX_reports\\1e03cea27696_NAS100.TICK_M30_c81ddfc643f6_0004.htm"
+  }
+}

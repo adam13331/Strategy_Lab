@@ -28,7 +28,12 @@ def _win_path(p: Path) -> str:
         rp = p.resolve()
     except OSError:
         rp = p
-    return "Z:" + str(rp).replace("/", "\\")
+    text = str(rp).replace("/", "\\")
+    # Wine maps the Linux filesystem on Z:; a native Windows path is already
+    # absolute and must not get a drive prefix (Z:\\C:\\...).
+    if os.name == "nt" or (len(text) > 1 and text[1] == ":"):
+        return text
+    return "Z:" + text
 
 
 def _needs_win_paths(terminal_path: str | None) -> bool:

@@ -24,9 +24,10 @@ from . import rustctx
 _LOG = logging.getLogger(__name__)
 
 _ROOT = Path(__file__).resolve().parents[2]
+_EXE = "sqx-gen.exe" if os.name == "nt" else "sqx-gen"
 _CANDIDATES = (
-    _ROOT / "rust" / "sqx-gen" / "target" / "release" / "sqx-gen",
-    _ROOT / "rust" / "sqx-gen" / "target" / "debug" / "sqx-gen",
+    _ROOT / "rust" / "sqx-gen" / "target" / "release" / _EXE,
+    _ROOT / "rust" / "sqx-gen" / "target" / "debug" / _EXE,
 )
 
 # Set SQX_RUST_ENGINE=0 to force the Python engine (used by the tests).
@@ -82,7 +83,24 @@ def supports(spec: dict[str, Any]) -> bool:
     conds = list(entry.get("long") or []) + list(entry.get("short") or [])
     for key in ("conditions", "conditions_long", "conditions_short"):
         conds += list(exits.get(key) or [])
-    return all(c.get("indicator") in ids for c in conds)
+    from . import blocks as _blocks
+    for c in conds:
+        if c.get("lhs") is not None:
+            lhs = c.get("lhs") or {}
+            if _blocks.is_time(lhs.get("block")):
+                continue
+            if lhs.get("block") not in ids:
+                return False
+            rhs = c.get("rhs") or {}
+            if str(rhs.get("kind") or "") in ("ref", "indicator", "block"):
+                if rhs.get("block") not in ids:
+                    return False
+            continue
+        if c.get("time_block") or str(c.get("kind")) == "time":
+            continue
+        if c.get("indicator") not in ids:
+            return False
+    return True
 
 
 def binary() -> Path | None:
@@ -134,13 +152,10 @@ def _snapshot_paths(ctx: Any) -> tuple[Path, Path]:
     copy dominated the first attempt after every context switch).  The tag
     carries the M1 file's size and mtime so a re-import invalidates it.
     """
-    from .settings import CACHE_DIR, m1_path
+    from .bars import BARS
+    from .settings import CACHE_DIR
 
-    try:
-        st = m1_path(ctx.symbol).stat()
-        version = f"{int(st.st_mtime)}_{st.st_size}"
-    except OSError:
-        version = "0_0"
+    version = BARS.stamp(ctx.symbol)
     directory = CACHE_DIR / "rustctx"
     directory.mkdir(parents=True, exist_ok=True)
     key = (f"{ctx.symbol}_{ctx.timeframe}_{int(ctx.split_idx)}_"

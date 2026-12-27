@@ -40,7 +40,7 @@ int       ExtADXPeriod;
 //+------------------------------------------------------------------+
 //| Custom indicator initialization function                         |
 //+------------------------------------------------------------------+
-void OnInit()
+int OnInit()
   {
 //--- check for input parameters
    if(InpPeriodADX<=0)
@@ -68,7 +68,8 @@ void OnInit()
 //--- change 1-st index label
    PlotIndexSetString(0,PLOT_LABEL,short_name);
 //---- end of initialization function
-  }
+     return(INIT_SUCCEEDED);
+}
 //+------------------------------------------------------------------+
 //| Custom indicator iteration function                              |
 //+------------------------------------------------------------------+
@@ -85,18 +86,26 @@ int OnCalculate(const int rates_total,
   {
 //--- detect start position
    int start;
-   if(prev_calculated>1) start=prev_calculated-1;
-   else
-     {
-      start=1;
-      
+   bool __sq_need_full = false;
+   if(prev_calculated > 1 && rates_total >= 2) {
+      if(ExtADXBuffer[rates_total-2] == EMPTY_VALUE || !MathIsValidNumber(ExtADXBuffer[rates_total-2])) __sq_need_full = true;
+      if(prev_calculated-2 >= 0 && prev_calculated-2 < rates_total) {
+         if(ExtSumTrBuffer[prev_calculated-2] == EMPTY_VALUE || !MathIsValidNumber(ExtSumTrBuffer[prev_calculated-2])) __sq_need_full = true;
+         if(ExtSumDmPlusBuffer[prev_calculated-2] == EMPTY_VALUE || !MathIsValidNumber(ExtSumDmPlusBuffer[prev_calculated-2])) __sq_need_full = true;
+      }
+   }
+   if(prev_calculated <= 1 || __sq_need_full) {
+      start = 1;
       ExtSumDmPlusBuffer[0] = 0.0;
       ExtSumDmMinusBuffer[0] = 0.0;
       ExtSumTrBuffer[0] = high[0] - low[0];
       ExtPDIBuffer[0] = 0.0;
       ExtNDIBuffer[0] = 0.0;
       ExtADXBuffer[0] = 0.0;
-     }
+   } else {
+      start = prev_calculated - 1;
+   }
+
 //--- main cycle
    for(int i=start;i<rates_total && !IsStopped();i++){
       double trueRange = high[i] - low[i];

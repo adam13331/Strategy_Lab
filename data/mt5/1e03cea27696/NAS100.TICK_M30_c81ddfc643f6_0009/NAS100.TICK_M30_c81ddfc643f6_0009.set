@@ -1,0 +1,13 @@
+InpSymbol=NAS100.TICK
+InpTimeframe=30
+InpLots=0.1
+InpSizing=0
+InpRiskPercent=1.0
+InpLotsPer10K=0.1
+InpFixedRiskMoney=100.0
+InpServerOffsetHours=0
+InpSpreadPips=0.0
+InpSlippagePips=0.0
+InpCommissionPerLot=0.0
+InpTradesFile=sqx_NAS100.TICK_M30_c81ddfc643f6_0009_trades.csv
+InpJournal=true

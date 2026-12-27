@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api, fmt } from "../api";
 import { Badge, Empty, PageHeader, Section, Stat } from "../components";
-import type { BankInfo, RunInfo, StressRun, SymbolInfo } from "../types";
+import type { BankInfo, CoverageSummary, RunInfo, StressRun, SymbolInfo } from "../types";
 
 const FUNNEL: { key: string; label: string; tone: string }[] = [
   { key: "generated", label: "Tested", tone: "neutral" },
@@ -10,6 +10,9 @@ const FUNNEL: { key: string; label: string; tone: string }[] = [
   { key: "is_fail", label: "Failed in-sample", tone: "bad" },
   { key: "ratio_fail", label: "Decay ratio", tone: "warn" },
   { key: "quick_fail", label: "Cross-checks", tone: "warn" },
+  { key: "robust_fail", label: "Robustness", tone: "warn" },
+  { key: "diversity", label: "Not diverse enough", tone: "accent" },
+  { key: "oos_fail", label: "Failed OOS (enforced)", tone: "warn" },
   { key: "accepted", label: "Accepted", tone: "good" },
 ];
 
@@ -37,11 +40,14 @@ export function Overview({ symbols, runs, go, openRun }: {
 }) {
   const [stressRuns, setStressRuns] = useState<StressRun[]>([]);
   const [banks, setBanks] = useState<BankInfo[]>([]);
+  const [coverage, setCoverage] = useState<CoverageSummary | null>(null);
 
   useEffect(() => {
     let alive = true;
     api.get<StressRun[]>("/api/stress").then((d) => { if (alive) setStressRuns(d); }).catch(() => {});
     api.get<BankInfo[]>("/api/banks").then((d) => { if (alive) setBanks(d); }).catch(() => {});
+    api.get<CoverageSummary>("/api/overview/coverage?limit=8")
+      .then((d) => { if (alive) setCoverage(d); }).catch(() => {});
     return () => { alive = false; };
   }, []);
 
@@ -133,6 +139,82 @@ export function Overview({ symbols, runs, go, openRun }: {
           )}
         </Section>
       </div>
+
+      <Section title="Strategy space coverage"
+        subtitle={`What accepted strategies in the last ${coverage?.run_count ?? 0} run${(coverage?.run_count ?? 0) === 1 ? "" : "s"} used. This is a sample of the search space, not a full map.`}>
+        {!coverage ? (
+          <div className="muted">Loading coverage…</div>
+        ) : coverage.runs.length === 0 ? (
+          <Empty title="No runs yet">Start a generation to see which indicators and rule shapes it covers.</Empty>
+        ) : (
+          <>
+            {coverage.indicator_totals.length > 0 && (
+              <div style={{ marginBottom: 14 }}>
+                <div className="subhead">Indicators used across these runs</div>
+                <div className="ind-outputs" style={{ marginTop: 0 }}>
+                  {coverage.indicator_totals.map((ind) => (
+                    <span key={ind.id} className="out-chip" title={ind.id}>
+                      {ind.label}<small>{ind.count}</small>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="table-wrap">
+              <table className="table">
+                <thead><tr>
+                  <th>Run</th><th>Status</th><th className="num">Accepted</th>
+                  <th className="num">Tested</th><th>Indicators used</th>
+                  <th>Rule shapes</th>
+                </tr></thead>
+                <tbody>
+                  {coverage.runs.map((r) => (
+                    <tr key={r.run_id} className="clickable" onClick={() => openRun(r.run_id)}>
+                      <td className="mono">{r.run_id}<span className="muted"> {r.name || ""}</span></td>
+                      <td>
+                        <Badge tone={r.status === "completed" ? "good" : r.status === "failed" ? "bad"
+                          : r.status === "stopped" ? "warn" : "accent"}>{r.status}</Badge>
+                      </td>
+                      <td className="num">{fmt(r.accepted, 0)}</td>
+                      <td className="num">{fmt(r.tested, 0)}</td>
+                      <td>
+                        {r.indicators.length === 0 ? (
+                          <span className="muted">None</span>
+                        ) : (
+                          <div className="ind-outputs" style={{ marginTop: 0 }}>
+                            {r.indicators.map((ind) => (
+                              <span key={ind.id} className="out-chip" title={ind.id}>
+                                {ind.label}<small>{ind.count}</small>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                      <td style={{ minWidth: 260 }}>
+                        {r.rule_shapes.length === 0 ? (
+                          <span className="muted">None</span>
+                        ) : (
+                          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                            {r.rule_shapes.slice(0, 3).map((s) => (
+                              <div key={s.shape} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                                <span>{s.shape}</span>
+                                <b className="mono">{s.count}</b>
+                              </div>
+                            ))}
+                            {r.rule_shapes.length > 3 && (
+                              <span className="muted">+{r.rule_shapes.length - 3} more shape{r.rule_shapes.length - 3 === 1 ? "" : "s"}</span>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </Section>
 
       <Section title="How a result is judged" subtitle="The rules the engine applies to every candidate.">
         <ul className="notes">

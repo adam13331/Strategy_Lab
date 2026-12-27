@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
-import type { BankInfo } from "./types";
+import type { BankInfo, SymbolInfo } from "./types";
 
 /* ------------------------------------------------------------------ icons */
 /* One set, 16px, 1.5 stroke, inherits the text role's color. */
@@ -472,6 +472,48 @@ export function BankList({ title = "Databanks", subtitle }: {
         </table>
       )}
     </Section>
+  );
+}
+
+/* ---------------------------------------------------------- symbol data cards */
+const DATA_TIMEFRAMES = ["M5", "M15", "M30", "H1", "H4", "D1"];
+
+export function SymbolStatCards({ info }: { info: SymbolInfo }) {
+  return (
+    <div className="stat-grid">
+      <div className="stat"><span className="stat-label">Bars</span><span className="stat-value">{info.rows.toLocaleString()}</span><span className="stat-sub">M1</span></div>
+      <div className="stat"><span className="stat-label">Start</span><span className="stat-value small">{info.start_ts}</span></div>
+      <div className="stat"><span className="stat-label">End</span><span className="stat-value small">{info.end_ts}</span></div>
+      <div className="stat"><span className="stat-label">Timezone</span><span className="stat-value small">{info.tz_assumed}</span><span className="stat-sub">{info.quality?.inferred_tz}</span></div>
+    </div>
+  );
+}
+
+export function SymbolTimeframeCards({ info, onBuild, buildingTf }: {
+  info: SymbolInfo; onBuild?: (tf: string) => void; buildingTf?: boolean;
+}) {
+  return (
+    <div className="tf-grid">
+      <div className="tf-card built">
+        <div className="tf-name">M1</div>
+        <div className="tf-meta">{info.rows.toLocaleString()} bars</div>
+        <Badge tone="good">base</Badge>
+      </div>
+      {DATA_TIMEFRAMES.map((tf) => {
+        const cache = (info.bar_caches || []).find((b) => b.timeframe === tf);
+        return (
+          <div key={tf} className={`tf-card ${cache ? "built" : ""}`}>
+            <div className="tf-name">{tf}</div>
+            <div className="tf-meta">{cache ? `${cache.rows.toLocaleString()} bars` : "not built"}</div>
+            {onBuild
+              ? <button className="btn tiny" onClick={() => onBuild(tf)} disabled={buildingTf}>
+                  {cache ? "Rebuild" : "Build"}
+                </button>
+              : <Badge tone={cache ? "good" : "neutral"}>{cache ? "built" : "not built"}</Badge>}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 

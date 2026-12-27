@@ -115,6 +115,64 @@ def test_ea_contains_trade_journal():
     assert "DEAL_ENTRY_IN" in code
 
 
+def test_ea_reads_shifted_conditions_further_back():
+    cond = {"indicator": "SqATR", "output": "atr", "operator": "gt",
+            "params": {"period": 14}, "shift": 2,
+            "operand": {"kind": "level", "value": 0.001}}
+    spec = {
+        "symbol": "TEST", "timeframe": "H1", "direction": "long",
+        "entry": {"long": [cond], "short": []},
+        "exit": {"conditions_long": [], "conditions_short": [],
+                 "opposite_signal": "ignore",
+                 "stop_loss": {"mode": "none"}, "take_profit": {"mode": "none"},
+                 "trailing": {"mode": "none"}, "max_bars_in_trade": 0,
+                 "cooldown_bars": 0, "close_at_session_end": False},
+        "session": {}, "risk": {}, "meta": {},
+    }
+    code = build_ea(spec, "sid")
+    # Read two bars further back, and copy enough history for it.  The copy
+    # starts at buffer shift 1 (last closed bar), so shift 3 sits at index 2.
+    assert "buf_0_0[2] > 0.001" in code
+    assert "CopyBuffer(h_0, 0, 1, 5, buf_0_0)" in code
+    assert "double buf_0_0[5];" in code
+
+
+def test_ea_exports_v2_series_and_time_rules():
+    ref_rule = {"schema": 2,
+                "lhs": {"block": "SqATR", "output": "atr",
+                        "params": {"period": 5}},
+                "op": "cross_above",
+                "rhs": {"kind": "ref", "block": "SqATR", "output": "atr",
+                        "params": {"period": 14}}}
+    series_rule = {"indicator": "SqATR", "output": "atr", "operator": "gt",
+                   "params": {"period": 14},
+                   "operand": {"kind": "series", "series": "high"}}
+    time_rule = {"lhs": {"block": "BarHourIs", "value": 9},
+                 "op": "is_true", "rhs": {"kind": "none"}}
+    spec = {
+        "symbol": "TEST", "timeframe": "H1", "direction": "both",
+        "entry": {"long": [ref_rule], "short": [series_rule]},
+        "exit": {"conditions_long": [time_rule], "conditions_short": [],
+                 "opposite_signal": "ignore",
+                 "stop_loss": {"mode": "none"}, "take_profit": {"mode": "none"},
+                 "trailing": {"mode": "none"}, "max_bars_in_trade": 0,
+                 "cooldown_bars": 0, "close_at_session_end": False},
+        "session": {}, "risk": {}, "meta": {},
+    }
+    code = build_ea(spec, "sid")
+    # Both refs of the v2 rule get their own handle and buffer.  With three
+    # copied bars starting at shift 1, the last closed bar is index 2 and the
+    # bar before it (for cross_above) is index 1.
+    assert "buf_0_0[2] > buf_1_0[2]" in code
+    assert "buf_0_0[1] <= buf_1_0[1]" in code
+    # A series operand reads the bar series instead of close.
+    assert "iHigh(SYM(), InpTimeframe, 1)" in code
+    # Time blocks get a calendar helper with a Monday-based weekday.
+    assert ("SQX_Hour((datetime)(iTime(SYM(), InpTimeframe, 1) "
+            "- InpServerOffsetHours * 3600)) == 9") in code
+    assert "(d.day_of_week + 6) % 7" in code
+
+
 def test_equity_metrics_window():
     import pandas as pd
     eq = pd.DataFrame({

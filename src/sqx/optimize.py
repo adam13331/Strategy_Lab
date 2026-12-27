@@ -23,6 +23,7 @@ from typing import Any, Iterable
 
 from pydantic import BaseModel, Field
 
+from . import conditions
 from .engine import (Context, IndicatorCache, execution_timeframe, load_context,
                      run_backtest)
 from .indicators import INDICATORS
@@ -85,19 +86,24 @@ def _conditions(spec: dict[str, Any]) -> Iterable[dict[str, Any]]:
 
 
 def _targets(spec: dict[str, Any]) -> dict[tuple[str, str], Any]:
-    """Integer indicator parameters this spec actually uses, with their value."""
+    """Integer indicator parameters this spec actually uses, with their value.
+
+    Every ref of every condition is visited, so a v2 rule tunes both of its
+    blocks (``param_refs`` returns the live dicts, not copies).
+    """
     out: dict[tuple[str, str], Any] = {}
     for c in _conditions(spec):
-        ind = INDICATORS.get(c.get("indicator"))
-        if ind is None:
-            continue
-        for p in ind.params:
-            if p.text or p.choices or not p.integer:
+        for ind_id, params in conditions.param_refs(c):
+            ind = INDICATORS.get(ind_id)
+            if ind is None:
                 continue
-            value = (c.get("params") or {}).get(p.name)
-            if value is None:
-                continue
-            out[(ind.id, p.name)] = value
+            for p in ind.params:
+                if p.text or p.choices or not p.integer:
+                    continue
+                value = params.get(p.name)
+                if value is None:
+                    continue
+                out[(ind.id, p.name)] = value
     return out
 
 
@@ -122,10 +128,12 @@ def _apply(spec: dict[str, Any], combo: dict[tuple[str, str], Any]) -> dict[str,
     for c in _conditions(out):
         if not isinstance(c, dict):
             continue
-        params = c.setdefault("params", {})
-        for (indicator_id, name), value in combo.items():
-            if c.get("indicator") == indicator_id and name in params:
-                params[name] = value
+        # ``param_refs`` walks both sides of a v2 rule and returns the live
+        # params dict, so the new value lands in the caller's copy.
+        for indicator_id, params in conditions.param_refs(c):
+            for (target, name), value in combo.items():
+                if indicator_id == target and name in params:
+                    params[name] = value
     return out
 
 
@@ -244,21 +252,22 @@ def _perturb(spec: dict[str, Any], rng: random.Random, pct: float) -> dict[str, 
     for c in _conditions(out):
         if not isinstance(c, dict):
             continue
-        ind = INDICATORS.get(c.get("indicator"))
-        if ind is None:
-            continue
-        params = c.setdefault("params", {})
-        for p in ind.params:
-            value = params.get(p.name)
-            if value is None or p.text or p.choices:
+        for ind_id, params in conditions.param_refs(c):
+            ind = INDICATORS.get(ind_id)
+            if ind is None:
                 continue
-            factor = 1.0 + rng.uniform(-pct, pct) / 100.0
-            if p.integer:
-                params[p.name] = max(int(round(p.min)),
-                                     min(int(round(p.max)),
-                                         int(round(float(value) * factor))))
-            else:
-                params[p.name] = round(max(p.min, min(p.max, float(value) * factor)), 6)
+            for p in ind.params:
+                value = params.get(p.name)
+                if value is None or p.text or p.choices:
+                    continue
+                factor = 1.0 + rng.uniform(-pct, pct) / 100.0
+                if p.integer:
+                    params[p.name] = max(int(round(p.min)),
+                                         min(int(round(p.max)),
+                                             int(round(float(value) * factor))))
+                else:
+                    params[p.name] = round(
+                        max(p.min, min(p.max, float(value) * factor)), 6)
     return out
 
 

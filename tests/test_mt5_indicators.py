@@ -126,7 +126,7 @@ def _ea_spec() -> dict:
 def test_ea_attaches_sqx_indicators_with_icustom():
     code = build_ea(_ea_spec(), "sid")
     assert '"SqStochastic", 5, 3, 3, 0, 0' in code
-    assert "CopyBuffer(h_0, 0, 0, 3" in code
+    assert "CopyBuffer(h_0, 0, 1, 3" in code
 
 
 def _intraday(days: int = 4, per_day: int = 4) -> tuple[pd.DataFrame, np.ndarray]:
@@ -139,14 +139,20 @@ def _intraday(days: int = 4, per_day: int = 4) -> tuple[pd.DataFrame, np.ndarray
 
 
 def test_sq_pivots_use_the_previous_session():
-    df, ts = _intraday()
+    # 30-minute bars over two days: the literal MQL5 scan finds the 23:30
+    # closing bar and the 00:00 opening bar of the previous session.
+    times = pd.date_range("2024-01-01", periods=96, freq="30min")
+    ts = times.to_numpy(dtype="datetime64[s]").astype("int64")
+    close = 100.0 + np.arange(96, dtype=float)
+    df = _frame(close + 1.0, close - 1.0, close, open_=close - 0.2,
+                volume=np.full(96, 10.0))
     out = indicators.compute("SqPivots", df, {"start_hour": 0, "start_minute": 0}, ts=ts)
-    day = df.iloc[0:4]
+    day = df.iloc[0:48]
     p = (day["high"].max() + day["low"].min() + day["close"].iloc[-1]) / 3.0
-    assert np.allclose(out["p"][4:8], p)
-    assert np.allclose(out["r1"][4:8], 2 * p - day["low"].min())
-    assert np.allclose(out["s1"][4:8], 2 * p - day["high"].max())
-    assert np.allclose(out["p"][:4], 0.0)
+    assert np.allclose(out["p"][48:96], p)
+    assert np.allclose(out["r1"][48:96], 2 * p - day["low"].min())
+    assert np.allclose(out["s1"][48:96], 2 * p - day["high"].max())
+    assert np.allclose(out["p"][:47], 0.0)
 
 
 def test_sq_fibo_retraces_the_previous_session():
@@ -175,10 +181,18 @@ def test_sq_anchored_vwap_matches_the_session_accumulation():
 
 def test_sq_highest_and_lowest_in_range_hold_the_completed_window():
     df, ts = _intraday()
-    high = indicators.compute("SqHighestInRange", df, {}, ts=ts)["value"]
-    low = indicators.compute("SqLowestInRange", df, {}, ts=ts)["value"]
-    assert np.allclose(high[4:8], df["high"].iloc[0:4].max())
-    assert np.allclose(low[4:8], df["low"].iloc[0:4].min())
+    # MT5's state machine skips the first bar and publishes a window on the
+    # first bar at/after its end; with time_from == time_to (the defaults) the
+    # window never accumulates and the buffer stays at 0.
+    flat = indicators.compute("SqHighestInRange", df, {}, ts=ts)["value"]
+    assert np.allclose(flat, 0.0)
+    params = {"time_from": "00:00", "time_to": "12:00"}
+    high = indicators.compute("SqHighestInRange", df, params, ts=ts)["value"]
+    low = indicators.compute("SqLowestInRange", df, params, ts=ts)["value"]
+    assert np.allclose(high[2:6], df["high"].iloc[1])
+    assert np.allclose(high[6:10], df["high"].iloc[4:6].max())
+    assert np.allclose(low[2:6], df["low"].iloc[1])
+    assert np.allclose(low[6:10], df["low"].iloc[4:6].min())
 
 
 def test_sq_volume_profile_levels_are_ordered_and_positive():

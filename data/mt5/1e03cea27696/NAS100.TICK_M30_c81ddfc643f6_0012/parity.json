@@ -1,0 +1,164 @@
+{
+  "passed": false,
+  "pip_size": 0.1,
+  "tolerance": {
+    "entry_time_sec": 60,
+    "match_window_sec": 300,
+    "entry_exit_price_pips": 2.0
+  },
+  "counts": {
+    "python": 1046,
+    "mt5": 1045,
+    "matched": 1045,
+    "missing_in_mt5": 1,
+    "extra_in_mt5": 0,
+    "side_flips": 0,
+    "outside_tolerance": 3
+  },
+  "match_rate": 0.999,
+  "deltas": {
+    "entry_time_sec": {
+      "max_abs": 30,
+      "mean": 0.029
+    },
+    "exit_time_sec": {
+      "max_abs": 40,
+      "mean": 12.077
+    },
+    "entry_price_pips": {
+      "max_abs": 0.0,
+      "mean": 0.0
+    },
+    "exit_price_pips": {
+      "max_abs": 719.4,
+      "mean": 0.855
+    }
+  },
+  "summary": {
+    "python": {
+      "trades": 1046,
+      "long": 1045,
+      "short": 1,
+      "wins": 520,
+      "win_rate": 49.71,
+      "pips": 106227.29,
+      "avg_pips": 101.56
+    },
+    "mt5": {
+      "trades": 1045,
+      "long": 1045,
+      "short": 0,
+      "wins": 519,
+      "win_rate": 49.67,
+      "pips": 106532.4,
+      "avg_pips": 101.94
+    }
+  },
+  "missing_in_mt5": [
+    {
+      "entry_ts": 1451896200,
+      "exit_ts": 1451925000,
+      "side": "short",
+      "entry": 4511.7,
+      "exit": 4452.9,
+      "lots": 0.1,
+      "profit": 58.8,
+      "reason": 7
+    }
+  ],
+  "extra_in_mt5": [],
+  "side_flips": [],
+  "mismatches": [
+    {
+      "entry_ts": 1534858200,
+      "side": "long",
+      "entry_dt_sec": 0,
+      "exit_dt_sec": 0,
+      "entry_delta_pips": 0.0,
+      "exit_delta_pips": 141.0,
+      "py": {
+        "entry": 7394.0,
+        "exit": 7361.1
+      },
+      "mt5": {
+        "entry": 7394.0,
+        "exit": 7375.2
+      }
+    },
+    {
+      "entry_ts": 1566324000,
+      "side": "long",
+      "entry_dt_sec": 0,
+      "exit_dt_sec": 0,
+      "entry_delta_pips": 0.0,
+      "exit_delta_pips": 32.4,
+      "py": {
+        "entry": 7698.2,
+        "exit": 7644.3
+      },
+      "mt5": {
+        "entry": 7698.2,
+        "exit": 7647.54
+      }
+    },
+    {
+      "entry_ts": 1737370800,
+      "side": "long",
+      "entry_dt_sec": 0,
+      "exit_dt_sec": 0,
+      "entry_delta_pips": 0.0,
+      "exit_delta_pips": 719.4,
+      "py": {
+        "entry": 21476.0,
+        "exit": 21320.1
+      },
+      "mt5": {
+        "entry": 21476.0,
+        "exit": 21392.04
+      }
+    }
+  ],
+  "message": null,
+  "tolerances": {
+    "entry_time_sec": 60.0,
+    "price_pips": 2.0,
+    "match_window_sec": 300.0,
+    "threshold": 0.98
+  },
+  "sizing": {
+    "use_strategy_sizing": true,
+    "mode": "fixed_lot",
+    "fixed_lot": 0.1,
+    "risk_percent": 1.0,
+    "lot_per_10k": 0.1,
+    "fixed_risk_money": 100.0
+  },
+  "launch": {
+    "ok": true,
+    "finished": true,
+    "stopped": false,
+    "timed_out": false,
+    "exit_code": 0,
+    "elapsed": 60.3,
+    "error": null
+  },
+  "report": {
+    "report": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\D0E8209F77C8CF37AD8BF550E51FF075\\SQX_reports\\1e03cea27696_NAS100.TICK_M30_c81ddfc643f6_0012.htm",
+    "trades": null,
+    "sharpe": 1.87,
+    "net_profit": null,
+    "initial_deposit": null,
+    "net_return": null,
+    "max_dd": null,
+    "return_dd": null,
+    "profit_factor": null
+  },
+  "server_offset_hours": 0,
+  "artifacts": {
+    "set": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\D0E8209F77C8CF37AD8BF550E51FF075\\MQL5\\Profiles\\Tester\\NAS100.TICK_M30_c81ddfc643f6_0012.set",
+    "ini": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\D0E8209F77C8CF37AD8BF550E51FF075\\SQX_runs\\1e03cea27696_NAS100.TICK_M30_c81ddfc643f6_0012.ini",
+    "source": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\D0E8209F77C8CF37AD8BF550E51FF075\\MQL5\\Experts\\SQX\\NAS100.TICK_M30_c81ddfc643f6_0012.mq5",
+    "journal": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\Common\\Files\\sqx_NAS100.TICK_M30_c81ddfc643f6_0012_trades.csv",
+    "report": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\D0E8209F77C8CF37AD8BF550E51FF075\\SQX_reports\\1e03cea27696_NAS100.TICK_M30_c81ddfc643f6_0012.htm"
+  }
+}

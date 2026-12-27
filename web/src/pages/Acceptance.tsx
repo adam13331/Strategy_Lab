@@ -13,7 +13,7 @@ const ROWS: { key: keyof Gates; label: string; hint: string; step: number }[] = 
 ];
 
 const DEFAULT_SPLIT: SplitPlan = {
-  purge_days: 2, oos_report_only: true,
+  purge_days: 2,
   quick_checks: {
     enabled: true, start_bar: true, start_bar_offsets: 2, start_bar_min_shift_pct: 10,
     max_sharpe_drop_pct: 40, cost_multiplier: 2, cost_max_sharpe_drop_pct: 50,
@@ -73,8 +73,8 @@ export function AcceptancePanel({ config, setConfig }: {
   return (
     <>
       <div className="note-box">
-        A strategy is selected on in-sample only. Out-of-sample is a holdout: it is reported on every result and
-        never used to accept or reject. Ratios compare OOS to IS, so decay is visible without leaking the holdout.
+        A strategy must clear the in-sample gates and the out-of-sample gates before it is stored in the bank.
+        Ratios compare OOS to IS, so decay is visible too.
       </div>
 
       <Section title="Split" subtitle="History is split once by time per instrument: in-sample first, then the untouched OOS tail.">
@@ -91,10 +91,6 @@ export function AcceptancePanel({ config, setConfig }: {
             <Num value={split.purge_days} min={0} max={30} step={1} suffix="d"
               onChange={(v) => setSplit({ purge_days: v })} />
           </Field>
-          <Field label="Out-of-sample gating" hint="Off keeps OOS report-only. On also enforces the OOS gates.">
-            <Toggle value={!split.oos_report_only} label={split.oos_report_only ? "Report only" : "Enforced"}
-              onChange={(v) => setSplit({ oos_report_only: !v })} />
-          </Field>
         </div>
       </Section>
 
@@ -102,7 +98,7 @@ export function AcceptancePanel({ config, setConfig }: {
         gates={config.acceptance.is_gates}
         onChange={(g) => upd((c) => { c.acceptance.is_gates = g; })} />
 
-      <GateEditor title="Out-of-sample gates (holdout)" subtitle="Only enforced when OOS gating is switched on."
+      <GateEditor title="Out-of-sample gates" subtitle="Every candidate must clear these too before it is kept."
         gates={config.acceptance.oos_gates}
         onChange={(g) => upd((c) => { c.acceptance.oos_gates = g; })} />
 
@@ -119,6 +115,16 @@ export function AcceptancePanel({ config, setConfig }: {
                 onChange={(v) => upd((c) => { c.acceptance[key] = v; })} />
             </Field>
           ))}
+          <Field label="Two OOS windows"
+            hint="Split the out-of-sample curve into two equal time halves. Both halves must keep the minimum return.">
+            <Toggle value={config.acceptance.two_oos_windows ?? true}
+              onChange={(v) => upd((c) => { c.acceptance.two_oos_windows = v; })}
+              label={(config.acceptance.two_oos_windows ?? true) ? "On" : "Off"} />
+          </Field>
+          <Field label="Min return per OOS half" hint="Percent return each OOS half must reach. 0 requires both halves to stay positive.">
+            <Num value={config.acceptance.min_oos_half_return ?? 0} min={-10} max={50} step={0.5} suffix="%"
+              onChange={(v) => upd((c) => { c.acceptance.min_oos_half_return = v; })} />
+          </Field>
         </div>
       </Section>
 

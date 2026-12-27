@@ -1,0 +1,4274 @@
+{
+  "archive_id": "arc_7f1d9c285a",
+  "name": "Archive of NAS100.TICK_M30_869e05a729f2_0019",
+  "archived_at": "2026-12-27T20:25:13+00:00",
+  "bank_id": "bank_hof",
+  "strategy_id": "NAS100.TICK_M30_869e05a729f2_0019",
+  "generation": {
+    "strategy_id": "NAS100.TICK_M30_869e05a729f2_0019",
+    "run_id": "869e05a729f2",
+    "bank_id": null,
+    "symbol": "NAS100.TICK",
+    "timeframe": "M30",
+    "direction": "both",
+    "score": 54.2602,
+    "metrics_is": {
+      "avg_trade": 2.84,
+      "max_dd": 1.2102,
+      "net_return": 1.1048,
+      "profit_factor": 1.1658,
+      "return_dd": 0.9128,
+      "sharpe": 0.4199,
+      "stagnation_days": 499,
+      "trades": 389,
+      "win_rate": 49.87,
+      "calmar": 0.1311,
+      "sortino": 0.3025,
+      "consistency": 56.7568,
+      "profit_concentration": 0.1106
+    },
+    "metrics_oos": {
+      "avg_trade": 12.3439,
+      "max_dd": 0.9405,
+      "net_return": 3.8458,
+      "profit_factor": 1.3651,
+      "return_dd": 4.089,
+      "sharpe": 0.9243,
+      "stagnation_days": 232,
+      "trades": 315,
+      "win_rate": 49.52,
+      "calmar": 0.8153,
+      "sortino": 1.0319,
+      "consistency": 61.2245,
+      "profit_concentration": 0.1165
+    },
+    "metrics_all": {},
+    "robustness": {
+      "passed": true,
+      "checks": [],
+      "skipped": true
+    },
+    "spec": {
+      "schema": 1,
+      "symbol": "NAS100.TICK",
+      "timeframe": "M30",
+      "direction": "both",
+      "entry": {
+        "long": [
+          {
+            "indicator": "SqKAMA",
+            "output": "value",
+            "operator": "le",
+            "params": {
+              "period": 27,
+              "fast": 8,
+              "slow": 35,
+              "price": 4
+            },
+            "operand": {
+              "kind": "series",
+              "series": "daily_high",
+              "value": null
+            },
+            "shift": 1
+          },
+          {
+            "indicator": "SqCCI",
+            "output": "cci",
+            "operator": "gt",
+            "params": {
+              "period": 53,
+              "price": 6
+            },
+            "operand": {
+              "kind": "level",
+              "value": 200
+            },
+            "shift": 0
+          }
+        ],
+        "short": [
+          {
+            "schema": 2,
+            "lhs": {
+              "block": "SqVolumeProfileMultiSession",
+              "output": "sydney_val",
+              "params": {
+                "enable_london": 0,
+                "london_start_hour": 14,
+                "london_start_min": 22,
+                "london_end_hour": 10,
+                "london_end_min": 59,
+                "enable_new_york": 1,
+                "new_york_start_hour": 10,
+                "new_york_start_min": 52,
+                "new_york_end_hour": 22,
+                "new_york_end_min": 42,
+                "enable_sydney": 1,
+                "sydney_start_hour": 10,
+                "sydney_start_min": 59,
+                "sydney_end_hour": 14,
+                "sydney_end_min": 59,
+                "enable_tokyo": 1,
+                "tokyo_start_hour": 6,
+                "tokyo_start_min": 32,
+                "tokyo_end_hour": 14,
+                "tokyo_end_min": 12,
+                "session_mode": 2,
+                "profile_rows": 74,
+                "bin_size_mode": 2,
+                "ticks_per_bin": 98,
+                "value_area_pct": 41.0,
+                "hvn_count": 6,
+                "hvn_threshold_pct": 24,
+                "lvn_threshold_pct": 66,
+                "enable_lvn": 0,
+                "enable_vcp": 1,
+                "cluster_spread": 9.5,
+                "max_cluster_centers": 10,
+                "ib_minutes": 162,
+                "tick_size_override": 833.33335,
+                "show_profile": 1,
+                "show_va_shading": 1,
+                "show_ib_box": 0,
+                "show_level_labels": 1,
+                "show_stats": 1,
+                "max_display_sess": 42
+              },
+              "shift": 0
+            },
+            "op": "cross_above",
+            "rhs": {
+              "kind": "ref",
+              "block": "SqWPR",
+              "output": "value",
+              "params": {
+                "period": 3
+              },
+              "shift": 0
+            }
+          },
+          {
+            "schema": 2,
+            "lhs": {
+              "block": "SqHighestIndex",
+              "output": "value",
+              "params": {
+                "period": 194,
+                "price": 4
+              },
+              "shift": 0
+            },
+            "op": "ge",
+            "rhs": {
+              "kind": "ref",
+              "block": "SqSuperTrend",
+              "output": "line",
+              "params": {
+                "st_mode": 1,
+                "atr_period": 82,
+                "atr_mult": 1.75
+              },
+              "shift": 0
+            }
+          }
+        ]
+      },
+      "execution": {
+        "orders": [
+          {
+            "type": "market"
+          }
+        ],
+        "expiry_bars": 0,
+        "oco": true
+      },
+      "exit": {
+        "conditions_long": [],
+        "conditions_short": [
+          {
+            "indicator": "SqBullsPower",
+            "output": "bulls",
+            "operator": "ge",
+            "params": {
+              "period": 27,
+              "price": 6
+            },
+            "operand": {
+              "kind": "level",
+              "value": 0
+            },
+            "shift": 1
+          }
+        ],
+        "opposite_signal": "ignore",
+        "stop_loss": {
+          "mode": "stop_loss",
+          "type": "atr",
+          "atr_period": 21,
+          "atr_mult": 2.5
+        },
+        "take_profit": {
+          "mode": "none",
+          "type": null
+        },
+        "trailing": {
+          "mode": "none"
+        },
+        "max_bars_in_trade": 480,
+        "cooldown_bars": 240,
+        "close_at_session_end": true
+      },
+      "session": {
+        "start_hour": 0,
+        "end_hour": 22,
+        "close_at_end": true,
+        "days": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      "risk": {
+        "sizing": "fixed_lot",
+        "fixed_lot": 0.1,
+        "risk_percent": 1.0,
+        "lot_per_10k": 0.1,
+        "fixed_risk_money": 100.0,
+        "leverage": 100.0,
+        "balance": 100000.0,
+        "spread_pips": 0.0,
+        "commission_per_lot": 7.0,
+        "slippage_pips": 0.0
+      },
+      "meta": {
+        "seed_source": "run",
+        "generator": "1.0.0",
+        "precision": "m1_ohlc"
+      }
+    },
+    "created_at": "2026-12-27 18:13:44.190667"
+  },
+  "stress": [
+    {
+      "stress_id": "7eee636a9e5b",
+      "strategy_id": "NAS100.TICK_M30_869e05a729f2_0019",
+      "survival": false,
+      "tests_requested": 5130,
+      "tests_run": 70,
+      "pass_rate": 0.8,
+      "created_at": "2026-12-27 19:01:15.749968",
+      "stress_name": "Stress pipeline 869e05a729f2",
+      "stress_status": "completed",
+      "stress_source_run_id": "869e05a729f2",
+      "stress_created_at": "2026-12-27 18:26:49.670999",
+      "stages": {
+        "parameter_sensitivity": {
+          "stage": "parameter_sensitivity",
+          "label": "Parameter sensitivity",
+          "status": "passed",
+          "passed": true,
+          "tests_requested": 30,
+          "tests_run": 30,
+          "checks": [
+            {
+              "name": "median_sharpe_drop_pct",
+              "value": 5.5289,
+              "threshold": 25.0,
+              "op": "<=",
+              "unit": "%",
+              "passed": true
+            },
+            {
+              "name": "median_profit_factor_drop_pct",
+              "value": 0.2648,
+              "threshold": 30.0,
+              "op": "<=",
+              "unit": "%",
+              "passed": true
+            },
+            {
+              "name": "profitable_variants_pct",
+              "value": 96.6667,
+              "threshold": 80.0,
+              "op": ">=",
+              "unit": "%",
+              "passed": true
+            }
+          ],
+          "checks_passed": 3,
+          "checks_total": 3,
+          "pass_rate": 1.0,
+          "metrics": {
+            "trades": {
+              "p05": 595.8,
+              "median": 678.5,
+              "p95": 847.25,
+              "min": 590.0,
+              "max": 872.0,
+              "mean": 693.2333
+            },
+            "net_return": {
+              "p05": 0.8057,
+              "median": 2.6383,
+              "p95": 3.9835,
+              "min": -0.6122,
+              "max": 4.4049,
+              "mean": 2.4569
+            },
+            "max_dd": {
+              "p05": 0.9472,
+              "median": 1.1428,
+              "p95": 2.0582,
+              "min": 0.939,
+              "max": 2.3087,
+              "mean": 1.2687
+            },
+            "return_dd": {
+              "p05": 0.4496,
+              "median": 2.282,
+              "p95": 3.9676,
+              "min": -0.2652,
+              "max": 4.4101,
+              "mean": 2.2409
+            },
+            "sharpe": {
+              "p05": 0.0992,
+              "median": 0.3546,
+              "p95": 0.5832,
+              "min": -0.0656,
+              "max": 0.6479,
+              "mean": 0.3542
+            },
+            "stagnation_days": {
+              "p05": 794.6,
+              "median": 1145.5,
+              "p95": 2989.45,
+              "min": 791.0,
+              "max": 3505.0,
+              "mean": 1608.0333
+            },
+            "profit_factor": {
+              "p05": 1.0368,
+              "median": 1.149,
+              "p95": 1.2625,
+              "min": 0.9764,
+              "max": 1.3109,
+              "mean": 1.1518
+            },
+            "win_rate": {
+              "p05": 44.6135,
+              "median": 46.96,
+              "p95": 48.6455,
+              "min": 44.03,
+              "max": 48.81,
+              "mean": 46.6183
+            },
+            "avg_trade": {
+              "p05": 1.0712,
+              "median": 3.8231,
+              "p95": 6.1722,
+              "min": -0.7021,
+              "max": 7.4156,
+              "mean": 3.7229
+            }
+          },
+          "extra": {
+            "baseline": {
+              "sharpe": 0.3753,
+              "profit_factor": 1.152
+            },
+            "median_sharpe": 0.35455000000000003,
+            "median_profit_factor": 1.1489500000000001,
+            "profitable_variants": 29,
+            "aborted_early": false
+          }
+        },
+        "price_cost_sensitivity": {
+          "stage": "price_cost_sensitivity",
+          "label": "Price & cost sensitivity",
+          "status": "failed",
+          "passed": false,
+          "tests_requested": 40,
+          "tests_run": 40,
+          "checks": [
+            {
+              "name": "price_noise_median_sharpe_drop_pct",
+              "value": 112.963,
+              "threshold": 25.0,
+              "op": "<=",
+              "unit": "%",
+              "passed": false
+            },
+            {
+              "name": "cost_stress_profitable_pct",
+              "value": 100.0,
+              "threshold": 100.0,
+              "op": ">=",
+              "unit": "%",
+              "passed": true
+            }
+          ],
+          "checks_passed": 1,
+          "checks_total": 2,
+          "pass_rate": 0.5,
+          "metrics": {
+            "trades": {
+              "p05": 705.0,
+              "median": 708.0,
+              "p95": 738.3,
+              "min": 705.0,
+              "max": 752.0,
+              "mean": 716.35
+            },
+            "net_return": {
+              "p05": -1.2292,
+              "median": 0.894,
+              "p95": 1.7069,
+              "min": -2.0616,
+              "max": 1.7524,
+              "mean": 0.4978
+            },
+            "max_dd": {
+              "p05": 1.6438,
+              "median": 1.8992,
+              "p95": 2.6672,
+              "min": 1.6298,
+              "max": 3.0068,
+              "mean": 1.9873
+            },
+            "return_dd": {
+              "p05": -0.5382,
+              "median": 0.4656,
+              "p95": 1.0362,
+              "min": -0.6856,
+              "max": 1.0752,
+              "mean": 0.3229
+            },
+            "sharpe": {
+              "p05": -0.1329,
+              "median": 0.1229,
+              "p95": 0.2325,
+              "min": -0.2521,
+              "max": 0.2386,
+              "mean": 0.0724
+            },
+            "stagnation_days": {
+              "p05": 2355.0,
+              "median": 2899.0,
+              "p95": 3370.65,
+              "min": 2214.0,
+              "max": 3592.0,
+              "mean": 2898.275
+            },
+            "profit_factor": {
+              "p05": 0.9461,
+              "median": 1.0466,
+              "p95": 1.091,
+              "min": 0.9111,
+              "max": 1.0936,
+              "mean": 1.0281
+            },
+            "win_rate": {
+              "p05": 43.55,
+              "median": 44.94,
+              "p95": 49.3905,
+              "min": 43.55,
+              "max": 50.34,
+              "mean": 46.0145
+            },
+            "avg_trade": {
+              "p05": -1.7017,
+              "median": 1.268,
+              "p95": 2.4212,
+              "min": -2.8049,
+              "max": 2.4857,
+              "mean": 0.7162
+            }
+          },
+          "extra": {
+            "price_noise": {
+              "rounds": 20,
+              "median_sharpe": -0.04865,
+              "median_net_return": -0.4438,
+              "profitable_pct": 30.0
+            },
+            "cost_stress": {
+              "rounds": 20,
+              "median_net_return": 1.3498999999999999,
+              "profitable_pct": 100.0,
+              "baseline_slippage_pips": 0.0,
+              "baseline_commission_per_lot": 7.0,
+              "baseline_fallback": false
+            },
+            "aborted_early": false
+          }
+        },
+        "trade_shuffling": {
+          "stage": "trade_shuffling",
+          "label": "Trade shuffling",
+          "status": "not_run",
+          "passed": false,
+          "tests_requested": 0,
+          "tests_run": 0,
+          "checks": [],
+          "checks_passed": 0,
+          "checks_total": 0,
+          "pass_rate": 0.0,
+          "metrics": {},
+          "extra": {}
+        },
+        "monte_carlo": {
+          "stage": "monte_carlo",
+          "label": "Monte Carlo price permutation",
+          "status": "not_run",
+          "passed": false,
+          "tests_requested": 0,
+          "tests_run": 0,
+          "checks": [],
+          "checks_passed": 0,
+          "checks_total": 0,
+          "pass_rate": 0.0,
+          "metrics": {},
+          "extra": {}
+        },
+        "cross_market_validation": {
+          "stage": "cross_market_validation",
+          "label": "Cross-market validation",
+          "status": "not_run",
+          "passed": false,
+          "tests_requested": 0,
+          "tests_run": 0,
+          "checks": [],
+          "checks_passed": 0,
+          "checks_total": 0,
+          "pass_rate": 0.0,
+          "metrics": {},
+          "extra": {}
+        },
+        "trade_skipping": {
+          "stage": "trade_skipping",
+          "label": "Randomly skip trades",
+          "status": "not_run",
+          "passed": false,
+          "tests_requested": 0,
+          "tests_run": 0,
+          "checks": [],
+          "checks_passed": 0,
+          "checks_total": 0,
+          "pass_rate": 0.0,
+          "metrics": {},
+          "extra": {}
+        },
+        "block_randomization": {
+          "stage": "block_randomization",
+          "label": "Block trade randomization",
+          "status": "not_run",
+          "passed": false,
+          "tests_requested": 0,
+          "tests_run": 0,
+          "checks": [],
+          "checks_passed": 0,
+          "checks_total": 0,
+          "pass_rate": 0.0,
+          "metrics": {},
+          "extra": {}
+        },
+        "execution_degradation": {
+          "stage": "execution_degradation",
+          "label": "Randomly degrade execution",
+          "status": "not_run",
+          "passed": false,
+          "tests_requested": 0,
+          "tests_run": 0,
+          "checks": [],
+          "checks_passed": 0,
+          "checks_total": 0,
+          "pass_rate": 0.0,
+          "metrics": {},
+          "extra": {}
+        },
+        "starting_bar": {
+          "stage": "starting_bar",
+          "label": "Randomize starting bar",
+          "status": "not_run",
+          "passed": false,
+          "tests_requested": 0,
+          "tests_run": 0,
+          "checks": [],
+          "checks_passed": 0,
+          "checks_total": 0,
+          "pass_rate": 0.0,
+          "metrics": {},
+          "extra": {}
+        },
+        "spread_slippage": {
+          "stage": "spread_slippage",
+          "label": "Randomize spread & slippage",
+          "status": "not_run",
+          "passed": false,
+          "tests_requested": 0,
+          "tests_run": 0,
+          "checks": [],
+          "checks_passed": 0,
+          "checks_total": 0,
+          "pass_rate": 0.0,
+          "metrics": {},
+          "extra": {}
+        }
+      },
+      "metrics": {
+        "trades": {
+          "median": 693.25,
+          "p05": 595.8
+        },
+        "net_return": {
+          "median": 1.7662,
+          "p05": -1.2292
+        },
+        "max_dd": {
+          "median": 1.521,
+          "p05": 0.9472
+        },
+        "return_dd": {
+          "median": 1.3738,
+          "p05": -0.5382
+        },
+        "sharpe": {
+          "median": 0.2388,
+          "p05": -0.1329
+        },
+        "stagnation_days": {
+          "median": 2022.25,
+          "p05": 794.6
+        },
+        "profit_factor": {
+          "median": 1.0978,
+          "p05": 0.9461
+        },
+        "win_rate": {
+          "median": 45.95,
+          "p05": 43.55
+        },
+        "avg_trade": {
+          "median": 2.5455,
+          "p05": -1.7017
+        }
+      }
+    }
+  ],
+  "mt5": [
+    {
+      "mt5_run_id": "a06463b0cf28",
+      "strategy_id": "NAS100.TICK_M30_869e05a729f2_0019",
+      "symbol": "NAS100.TICK",
+      "timeframe": "M30",
+      "status": "done",
+      "verdict": "fail",
+      "similarity": 94.77,
+      "error": null,
+      "created_at": "2026-12-27 20:29:12.262099",
+      "mt5_run_name": "MT5 parity 2026-12-27 19:02",
+      "mt5_run_status": "completed",
+      "mt5_run_created_at": "2026-12-27 19:02:16.355028",
+      "summary": {
+        "py": {
+          "trades": 680,
+          "net_return": 4.2535,
+          "max_dd": 1.238,
+          "return_dd": 3.4358,
+          "sharpe": 1.3282,
+          "start_equity": 100025.29,
+          "end_equity": 104279.86,
+          "days": 638,
+          "profit_factor": 1.257,
+          "win_rate": 46.91,
+          "avg_trade": 6.29,
+          "final_balance": 104279.86
+        },
+        "mt5": {
+          "trades": 683,
+          "net_return": 2.5312,
+          "max_dd": 1.4467,
+          "return_dd": 1.7496,
+          "sharpe": 0.7993,
+          "start_equity": 99950.09,
+          "end_equity": 102479.99,
+          "days": 641,
+          "profit_factor": 1.1427,
+          "win_rate": 45.1,
+          "avg_trade": 3.63,
+          "final_balance": 102479.99
+        },
+        "metrics": {
+          "trades": {
+            "label": "Trades",
+            "py": 680,
+            "mt5": 683,
+            "similarity": 99.56
+          },
+          "net_return": {
+            "label": "Net return %",
+            "py": 4.2535,
+            "mt5": 2.5312,
+            "similarity": 59.51
+          },
+          "max_dd": {
+            "label": "Max drawdown %",
+            "py": 1.238,
+            "mt5": 1.4467,
+            "similarity": 85.57
+          },
+          "profit_factor": {
+            "label": "Profit factor",
+            "py": 1.257,
+            "mt5": 1.1427,
+            "similarity": 90.91
+          },
+          "sharpe": {
+            "label": "Sharpe ratio",
+            "py": 1.3282,
+            "mt5": 0.7993,
+            "similarity": 60.18
+          }
+        },
+        "equity": [
+          {
+            "ts": "2016-01-06",
+            "py": 100025.29,
+            "mt5": 99950.09
+          },
+          {
+            "ts": "2016-01-07",
+            "py": 100025.29,
+            "mt5": 99897.51
+          },
+          {
+            "ts": "2016-02-01",
+            "py": 100025.29,
+            "mt5": 99908.38
+          },
+          {
+            "ts": "2016-02-17",
+            "py": 100101.59,
+            "mt5": 99983.28
+          },
+          {
+            "ts": "2016-03-02",
+            "py": 100140.58,
+            "mt5": 100020.87
+          },
+          {
+            "ts": "2016-03-10",
+            "py": 100109.45,
+            "mt5": 99988.34
+          },
+          {
+            "ts": "2016-03-17",
+            "py": 100092.04,
+            "mt5": 99969.53
+          },
+          {
+            "ts": "2016-03-22",
+            "py": 100060.35,
+            "mt5": 99936.44
+          },
+          {
+            "ts": "2016-03-23",
+            "py": 100051.54,
+            "mt5": 99926.23
+          },
+          {
+            "ts": "2016-03-30",
+            "py": 100098.93,
+            "mt5": 99972.22
+          },
+          {
+            "ts": "2016-04-07",
+            "py": 100098.32,
+            "mt5": 99970.21
+          },
+          {
+            "ts": "2016-05-11",
+            "py": 100093.61,
+            "mt5": 99964.1
+          },
+          {
+            "ts": "2016-05-17",
+            "py": 100098.4,
+            "mt5": 99967.49
+          },
+          {
+            "ts": "2016-05-25",
+            "py": 100150.19,
+            "mt5": 100017.88
+          },
+          {
+            "ts": "2016-05-27",
+            "py": 100147.69,
+            "mt5": 100013.98
+          },
+          {
+            "ts": "2016-06-01",
+            "py": 100129.81,
+            "mt5": 99994.7
+          },
+          {
+            "ts": "2016-06-23",
+            "py": 100102.36,
+            "mt5": 99965.85
+          },
+          {
+            "ts": "2016-07-11",
+            "py": 100155.45,
+            "mt5": 100004.52
+          },
+          {
+            "ts": "2016-07-14",
+            "py": 100159.65,
+            "mt5": 100007.32
+          },
+          {
+            "ts": "2016-07-19",
+            "py": 100141.84,
+            "mt5": 99988.11
+          },
+          {
+            "ts": "2016-07-21",
+            "py": 100137.03,
+            "mt5": 99981.9
+          },
+          {
+            "ts": "2016-07-26",
+            "py": 100122.41,
+            "mt5": 99965.88
+          },
+          {
+            "ts": "2016-07-27",
+            "py": 100121.51,
+            "mt5": 99963.58
+          },
+          {
+            "ts": "2016-07-29",
+            "py": 100115.81,
+            "mt5": 99956.48
+          },
+          {
+            "ts": "2016-08-01",
+            "py": 100096.58,
+            "mt5": 99935.85
+          },
+          {
+            "ts": "2016-08-05",
+            "py": 100130.98,
+            "mt5": 99968.85
+          },
+          {
+            "ts": "2016-08-15",
+            "py": 100145.88,
+            "mt5": 99982.35
+          },
+          {
+            "ts": "2016-08-23",
+            "py": 100141.68,
+            "mt5": 99976.75
+          },
+          {
+            "ts": "2016-09-02",
+            "py": 100122.89,
+            "mt5": 99956.56
+          },
+          {
+            "ts": "2016-09-07",
+            "py": 100127.18,
+            "mt5": 99959.45
+          },
+          {
+            "ts": "2016-09-16",
+            "py": 100144.47,
+            "mt5": 99975.34
+          },
+          {
+            "ts": "2016-09-22",
+            "py": 100173.56,
+            "mt5": 100003.03
+          },
+          {
+            "ts": "2016-09-28",
+            "py": 100170.85,
+            "mt5": 99998.92
+          },
+          {
+            "ts": "2016-10-11",
+            "py": 100150.54,
+            "mt5": 99977.21
+          },
+          {
+            "ts": "2016-10-24",
+            "py": 100178.14,
+            "mt5": 100003.41
+          },
+          {
+            "ts": "2016-11-21",
+            "py": 100158.46,
+            "mt5": 99982.33
+          },
+          {
+            "ts": "2016-11-22",
+            "py": 100155.06,
+            "mt5": 99977.53
+          },
+          {
+            "ts": "2016-11-28",
+            "py": 100139.03,
+            "mt5": 99960.1
+          },
+          {
+            "ts": "2016-11-29",
+            "py": 100120.43,
+            "mt5": 99940.1
+          },
+          {
+            "ts": "2016-12-08",
+            "py": 100151.82,
+            "mt5": 99970.09
+          },
+          {
+            "ts": "2016-12-12",
+            "py": 100126.5,
+            "mt5": 99930.35
+          },
+          {
+            "ts": "2016-12-14",
+            "py": 100125.59,
+            "mt5": 99928.04
+          },
+          {
+            "ts": "2016-12-27",
+            "py": 100111.96,
+            "mt5": 99913.01
+          },
+          {
+            "ts": "2017-01-09",
+            "py": 100100.95,
+            "mt5": 99887.58
+          },
+          {
+            "ts": "2017-01-11",
+            "py": 100079.25,
+            "mt5": 99864.48
+          },
+          {
+            "ts": "2017-01-19",
+            "py": 100064.94,
+            "mt5": 99848.77
+          },
+          {
+            "ts": "2017-01-25",
+            "py": 100088.13,
+            "mt5": 99870.56
+          },
+          {
+            "ts": "2017-02-06",
+            "py": 100081.02,
+            "mt5": 99849.03
+          },
+          {
+            "ts": "2017-02-07",
+            "py": 100087.32,
+            "mt5": 99853.93
+          },
+          {
+            "ts": "2017-02-10",
+            "py": 100086.21,
+            "mt5": 99851.42
+          },
+          {
+            "ts": "2017-02-14",
+            "py": 100089.0,
+            "mt5": 99852.81
+          },
+          {
+            "ts": "2017-02-15",
+            "py": 100076.31,
+            "mt5": 99838.72
+          },
+          {
+            "ts": "2017-02-16",
+            "py": 100074.31,
+            "mt5": 99835.32
+          },
+          {
+            "ts": "2017-02-20",
+            "py": 100065.91,
+            "mt5": 99825.52
+          },
+          {
+            "ts": "2017-03-01",
+            "py": 100090.01,
+            "mt5": 99848.22
+          },
+          {
+            "ts": "2017-03-08",
+            "py": 100073.18,
+            "mt5": 99829.99
+          },
+          {
+            "ts": "2017-03-10",
+            "py": 100081.78,
+            "mt5": 99837.19
+          },
+          {
+            "ts": "2017-03-14",
+            "py": 100062.05,
+            "mt5": 99816.07
+          },
+          {
+            "ts": "2017-03-16",
+            "py": 100067.94,
+            "mt5": 99820.56
+          },
+          {
+            "ts": "2017-03-24",
+            "py": 100048.93,
+            "mt5": 99800.15
+          },
+          {
+            "ts": "2017-04-05",
+            "py": 100031.76,
+            "mt5": 99781.58
+          },
+          {
+            "ts": "2017-04-19",
+            "py": 100015.85,
+            "mt5": 99764.27
+          },
+          {
+            "ts": "2017-04-21",
+            "py": 100015.84,
+            "mt5": 99762.86
+          },
+          {
+            "ts": "2017-04-24",
+            "py": 100025.74,
+            "mt5": 99771.36
+          },
+          {
+            "ts": "2017-04-26",
+            "py": 100024.33,
+            "mt5": 99768.55
+          },
+          {
+            "ts": "2017-04-28",
+            "py": 100046.12,
+            "mt5": 99788.94
+          },
+          {
+            "ts": "2017-05-02",
+            "py": 100057.11,
+            "mt5": 99798.53
+          },
+          {
+            "ts": "2017-05-05",
+            "py": 100043.13,
+            "mt5": 99783.15
+          },
+          {
+            "ts": "2017-05-08",
+            "py": 100030.52,
+            "mt5": 99756.12
+          },
+          {
+            "ts": "2017-05-09",
+            "py": 100016.98,
+            "mt5": 99741.18
+          },
+          {
+            "ts": "2017-05-15",
+            "py": 100002.31,
+            "mt5": 99725.11
+          },
+          {
+            "ts": "2017-05-17",
+            "py": 99970.4,
+            "mt5": 99702.17
+          },
+          {
+            "ts": "2017-05-23",
+            "py": 99974.89,
+            "mt5": 99705.26
+          },
+          {
+            "ts": "2017-05-25",
+            "py": 99991.18,
+            "mt5": 99720.15
+          },
+          {
+            "ts": "2017-05-31",
+            "py": 99981.08,
+            "mt5": 99708.65
+          },
+          {
+            "ts": "2017-06-02",
+            "py": 99987.18,
+            "mt5": 99713.35
+          },
+          {
+            "ts": "2017-06-06",
+            "py": 99972.32,
+            "mt5": 99697.09
+          },
+          {
+            "ts": "2017-06-26",
+            "py": 99954.52,
+            "mt5": 99677.89
+          },
+          {
+            "ts": "2017-07-12",
+            "py": 99996.92,
+            "mt5": 99718.89
+          },
+          {
+            "ts": "2017-07-14",
+            "py": 99977.24,
+            "mt5": 99697.81
+          },
+          {
+            "ts": "2017-07-17",
+            "py": 99976.53,
+            "mt5": 99682.68
+          },
+          {
+            "ts": "2017-07-19",
+            "py": 99993.92,
+            "mt5": 99698.67
+          },
+          {
+            "ts": "2017-07-25",
+            "py": 99990.21,
+            "mt5": 99693.56
+          },
+          {
+            "ts": "2017-07-27",
+            "py": 100013.2,
+            "mt5": 99715.15
+          },
+          {
+            "ts": "2017-08-02",
+            "py": 99986.24,
+            "mt5": 99686.79
+          },
+          {
+            "ts": "2017-08-07",
+            "py": 99987.04,
+            "mt5": 99686.19
+          },
+          {
+            "ts": "2017-08-08",
+            "py": 99969.34,
+            "mt5": 99667.09
+          },
+          {
+            "ts": "2017-08-16",
+            "py": 99947.86,
+            "mt5": 99644.21
+          },
+          {
+            "ts": "2017-09-11",
+            "py": 99926.38,
+            "mt5": 99621.33
+          },
+          {
+            "ts": "2017-09-28",
+            "py": 99926.38,
+            "mt5": 99591.9
+          },
+          {
+            "ts": "2017-10-02",
+            "py": 99939.47,
+            "mt5": 99590.57
+          },
+          {
+            "ts": "2017-10-04",
+            "py": 99922.23,
+            "mt5": 99571.93
+          },
+          {
+            "ts": "2017-10-06",
+            "py": 99963.62,
+            "mt5": 99611.92
+          },
+          {
+            "ts": "2017-10-16",
+            "py": 99965.01,
+            "mt5": 99598.89
+          },
+          {
+            "ts": "2017-10-27",
+            "py": 100034.91,
+            "mt5": 99667.39
+          },
+          {
+            "ts": "2017-11-01",
+            "py": 100014.02,
+            "mt5": 99645.1
+          },
+          {
+            "ts": "2017-11-06",
+            "py": 100005.61,
+            "mt5": 99622.27
+          },
+          {
+            "ts": "2017-11-09",
+            "py": 100000.1,
+            "mt5": 99615.36
+          },
+          {
+            "ts": "2017-11-22",
+            "py": 99999.49,
+            "mt5": 99613.35
+          },
+          {
+            "ts": "2017-11-27",
+            "py": 99991.98,
+            "mt5": 99591.42
+          },
+          {
+            "ts": "2017-12-12",
+            "py": 99993.67,
+            "mt5": 99591.71
+          },
+          {
+            "ts": "2017-12-13",
+            "py": 99973.93,
+            "mt5": 99570.57
+          },
+          {
+            "ts": "2017-12-18",
+            "py": 100057.42,
+            "mt5": 99639.64
+          },
+          {
+            "ts": "2018-01-03",
+            "py": 100082.81,
+            "mt5": 99663.63
+          },
+          {
+            "ts": "2018-01-12",
+            "py": 100058.9,
+            "mt5": 99638.32
+          },
+          {
+            "ts": "2018-01-23",
+            "py": 100121.19,
+            "mt5": 99699.21
+          },
+          {
+            "ts": "2018-01-29",
+            "py": 100103.08,
+            "mt5": 99666.68
+          },
+          {
+            "ts": "2018-02-14",
+            "py": 100039.39,
+            "mt5": 99601.59
+          },
+          {
+            "ts": "2018-02-15",
+            "py": 100046.19,
+            "mt5": 99606.99
+          },
+          {
+            "ts": "2018-02-26",
+            "py": 100091.78,
+            "mt5": 99638.16
+          },
+          {
+            "ts": "2018-03-12",
+            "py": 100212.67,
+            "mt5": 99744.63
+          },
+          {
+            "ts": "2018-04-05",
+            "py": 100182.57,
+            "mt5": 99736.93
+          },
+          {
+            "ts": "2018-04-12",
+            "py": 100149.86,
+            "mt5": 99701.42
+          },
+          {
+            "ts": "2018-04-13",
+            "py": 100119.28,
+            "mt5": 99669.44
+          },
+          {
+            "ts": "2018-04-17",
+            "py": 100124.18,
+            "mt5": 99672.94
+          },
+          {
+            "ts": "2018-05-01",
+            "py": 100186.18,
+            "mt5": 99733.54
+          },
+          {
+            "ts": "2018-05-07",
+            "py": 100247.37,
+            "mt5": 99780.31
+          },
+          {
+            "ts": "2018-05-09",
+            "py": 100224.14,
+            "mt5": 99754.28
+          },
+          {
+            "ts": "2018-05-16",
+            "py": 100213.74,
+            "mt5": 99742.48
+          },
+          {
+            "ts": "2018-05-22",
+            "py": 100195.49,
+            "mt5": 99722.83
+          },
+          {
+            "ts": "2018-05-31",
+            "py": 100160.37,
+            "mt5": 99686.31
+          },
+          {
+            "ts": "2018-06-04",
+            "py": 100211.96,
+            "mt5": 99723.48
+          },
+          {
+            "ts": "2018-06-11",
+            "py": 100200.96,
+            "mt5": 99711.08
+          },
+          {
+            "ts": "2018-06-12",
+            "py": 100175.5,
+            "mt5": 99684.22
+          },
+          {
+            "ts": "2018-06-13",
+            "py": 100154.26,
+            "mt5": 99661.58
+          },
+          {
+            "ts": "2018-06-14",
+            "py": 100124.82,
+            "mt5": 99630.74
+          },
+          {
+            "ts": "2018-06-26",
+            "py": 100098.82,
+            "mt5": 99603.34
+          },
+          {
+            "ts": "2018-07-09",
+            "py": 100179.31,
+            "mt5": 99669.41
+          },
+          {
+            "ts": "2018-07-10",
+            "py": 100153.77,
+            "mt5": 99642.47
+          },
+          {
+            "ts": "2018-07-12",
+            "py": 100192.67,
+            "mt5": 99679.97
+          },
+          {
+            "ts": "2018-07-24",
+            "py": 100189.17,
+            "mt5": 99675.07
+          },
+          {
+            "ts": "2018-07-25",
+            "py": 100104.97,
+            "mt5": 99645.3
+          },
+          {
+            "ts": "2018-08-02",
+            "py": 100165.77,
+            "mt5": 99704.7
+          },
+          {
+            "ts": "2018-08-06",
+            "py": 100141.21,
+            "mt5": 99677.34
+          },
+          {
+            "ts": "2018-08-08",
+            "py": 100114.61,
+            "mt5": 99651.57
+          },
+          {
+            "ts": "2018-08-09",
+            "py": 100094.01,
+            "mt5": 99629.57
+          },
+          {
+            "ts": "2018-08-21",
+            "py": 100073.22,
+            "mt5": 99607.38
+          },
+          {
+            "ts": "2018-08-23",
+            "py": 100047.1,
+            "mt5": 99579.86
+          },
+          {
+            "ts": "2018-08-27",
+            "py": 100088.69,
+            "mt5": 99607.03
+          },
+          {
+            "ts": "2018-08-29",
+            "py": 100110.29,
+            "mt5": 99625.83
+          },
+          {
+            "ts": "2018-08-30",
+            "py": 100086.16,
+            "mt5": 99600.3
+          },
+          {
+            "ts": "2018-09-04",
+            "py": 100069.45,
+            "mt5": 99582.19
+          },
+          {
+            "ts": "2018-09-13",
+            "py": 100077.25,
+            "mt5": 99588.59
+          },
+          {
+            "ts": "2018-09-20",
+            "py": 100121.15,
+            "mt5": 99631.09
+          },
+          {
+            "ts": "2018-09-26",
+            "py": 100112.75,
+            "mt5": 99621.29
+          },
+          {
+            "ts": "2018-09-27",
+            "py": 100108.45,
+            "mt5": 99615.59
+          },
+          {
+            "ts": "2018-10-01",
+            "py": 100115.45,
+            "mt5": 99621.19
+          },
+          {
+            "ts": "2018-10-16",
+            "py": 100265.45,
+            "mt5": 99769.79
+          },
+          {
+            "ts": "2018-11-01",
+            "py": 100188.65,
+            "mt5": 99703.38
+          },
+          {
+            "ts": "2018-11-02",
+            "py": 100153.65,
+            "mt5": 99666.98
+          },
+          {
+            "ts": "2018-11-06",
+            "py": 100106.16,
+            "mt5": 99618.09
+          },
+          {
+            "ts": "2018-11-07",
+            "py": 100169.16,
+            "mt5": 99679.69
+          },
+          {
+            "ts": "2018-11-16",
+            "py": 100155.45,
+            "mt5": 99664.58
+          },
+          {
+            "ts": "2018-11-28",
+            "py": 100185.34,
+            "mt5": 99693.07
+          },
+          {
+            "ts": "2018-11-29",
+            "py": 100229.63,
+            "mt5": 99735.96
+          },
+          {
+            "ts": "2018-12-03",
+            "py": 100383.02,
+            "mt5": 99874.93
+          },
+          {
+            "ts": "2018-12-11",
+            "py": 100326.94,
+            "mt5": 99817.45
+          },
+          {
+            "ts": "2018-12-12",
+            "py": 100267.53,
+            "mt5": 99756.64
+          },
+          {
+            "ts": "2019-01-07",
+            "py": 100366.82,
+            "mt5": 99841.51
+          },
+          {
+            "ts": "2019-01-08",
+            "py": 100356.11,
+            "mt5": 99829.4
+          },
+          {
+            "ts": "2019-01-16",
+            "py": 100381.7,
+            "mt5": 99853.59
+          },
+          {
+            "ts": "2019-01-18",
+            "py": 100340.19,
+            "mt5": 99810.68
+          },
+          {
+            "ts": "2019-01-25",
+            "py": 100344.39,
+            "mt5": 99813.48
+          },
+          {
+            "ts": "2019-01-31",
+            "py": 100456.38,
+            "mt5": 99924.07
+          },
+          {
+            "ts": "2019-02-05",
+            "py": 100469.37,
+            "mt5": 99935.66
+          },
+          {
+            "ts": "2019-02-06",
+            "py": 100470.96,
+            "mt5": 99935.85
+          },
+          {
+            "ts": "2019-02-11",
+            "py": 100440.0,
+            "mt5": 99903.49
+          },
+          {
+            "ts": "2019-02-13",
+            "py": 100467.69,
+            "mt5": 99929.78
+          },
+          {
+            "ts": "2019-02-15",
+            "py": 100431.96,
+            "mt5": 99892.65
+          },
+          {
+            "ts": "2019-02-20",
+            "py": 100407.88,
+            "mt5": 99867.17
+          },
+          {
+            "ts": "2019-02-21",
+            "py": 100385.08,
+            "mt5": 99842.97
+          },
+          {
+            "ts": "2019-03-04",
+            "py": 100379.88,
+            "mt5": 99836.37
+          },
+          {
+            "ts": "2019-03-13",
+            "py": 100414.18,
+            "mt5": 99869.27
+          },
+          {
+            "ts": "2019-03-18",
+            "py": 100411.87,
+            "mt5": 99852.54
+          },
+          {
+            "ts": "2019-03-19",
+            "py": 100386.68,
+            "mt5": 99825.95
+          },
+          {
+            "ts": "2019-03-20",
+            "py": 100347.78,
+            "mt5": 99785.65
+          },
+          {
+            "ts": "2019-03-21",
+            "py": 100402.18,
+            "mt5": 99838.65
+          },
+          {
+            "ts": "2019-04-01",
+            "py": 100416.68,
+            "mt5": 99851.75
+          },
+          {
+            "ts": "2019-04-02",
+            "py": 100408.78,
+            "mt5": 99842.45
+          },
+          {
+            "ts": "2019-04-03",
+            "py": 100403.78,
+            "mt5": 99836.05
+          },
+          {
+            "ts": "2019-04-08",
+            "py": 100409.37,
+            "mt5": 99825.82
+          },
+          {
+            "ts": "2019-04-10",
+            "py": 100428.27,
+            "mt5": 99843.32
+          },
+          {
+            "ts": "2019-04-16",
+            "py": 100426.67,
+            "mt5": 99840.32
+          },
+          {
+            "ts": "2019-04-17",
+            "py": 100409.53,
+            "mt5": 99821.78
+          },
+          {
+            "ts": "2019-04-23",
+            "py": 100447.43,
+            "mt5": 99858.28
+          },
+          {
+            "ts": "2019-04-25",
+            "py": 100442.53,
+            "mt5": 99851.98
+          },
+          {
+            "ts": "2019-05-01",
+            "py": 100448.63,
+            "mt5": 99856.68
+          },
+          {
+            "ts": "2019-05-06",
+            "py": 100284.52,
+            "mt5": 99803.97
+          },
+          {
+            "ts": "2019-05-14",
+            "py": 100268.32,
+            "mt5": 99786.37
+          },
+          {
+            "ts": "2019-05-16",
+            "py": 100246.42,
+            "mt5": 99763.07
+          },
+          {
+            "ts": "2019-06-06",
+            "py": 100225.32,
+            "mt5": 99740.57
+          },
+          {
+            "ts": "2019-06-10",
+            "py": 100267.01,
+            "mt5": 99766.44
+          },
+          {
+            "ts": "2019-06-17",
+            "py": 100269.11,
+            "mt5": 99767.14
+          },
+          {
+            "ts": "2019-06-18",
+            "py": 100315.11,
+            "mt5": 99811.74
+          },
+          {
+            "ts": "2019-06-19",
+            "py": 100311.91,
+            "mt5": 99807.14
+          },
+          {
+            "ts": "2019-06-20",
+            "py": 100350.61,
+            "mt5": 99844.44
+          },
+          {
+            "ts": "2019-07-01",
+            "py": 100392.41,
+            "mt5": 99884.84
+          },
+          {
+            "ts": "2019-07-02",
+            "py": 100404.51,
+            "mt5": 99895.54
+          },
+          {
+            "ts": "2019-07-10",
+            "py": 100366.08,
+            "mt5": 99855.71
+          },
+          {
+            "ts": "2019-07-19",
+            "py": 100368.28,
+            "mt5": 99856.51
+          },
+          {
+            "ts": "2019-07-24",
+            "py": 100392.48,
+            "mt5": 99879.31
+          },
+          {
+            "ts": "2019-08-08",
+            "py": 100390.98,
+            "mt5": 99876.41
+          },
+          {
+            "ts": "2019-08-13",
+            "py": 100367.08,
+            "mt5": 99851.11
+          },
+          {
+            "ts": "2019-08-27",
+            "py": 100314.9,
+            "mt5": 99797.53
+          },
+          {
+            "ts": "2019-08-29",
+            "py": 100391.3,
+            "mt5": 99872.53
+          },
+          {
+            "ts": "2019-09-04",
+            "py": 100393.5,
+            "mt5": 99873.33
+          },
+          {
+            "ts": "2019-09-05",
+            "py": 100354.21,
+            "mt5": 99832.64
+          },
+          {
+            "ts": "2019-09-11",
+            "py": 100385.21,
+            "mt5": 99862.24
+          },
+          {
+            "ts": "2019-09-17",
+            "py": 100384.61,
+            "mt5": 99860.24
+          },
+          {
+            "ts": "2019-09-19",
+            "py": 100347.16,
+            "mt5": 99821.39
+          },
+          {
+            "ts": "2019-09-25",
+            "py": 100354.26,
+            "mt5": 99827.09
+          },
+          {
+            "ts": "2019-10-01",
+            "py": 100328.96,
+            "mt5": 99800.39
+          },
+          {
+            "ts": "2019-10-03",
+            "py": 100350.46,
+            "mt5": 99820.49
+          },
+          {
+            "ts": "2019-10-07",
+            "py": 100312.14,
+            "mt5": 99780.77
+          },
+          {
+            "ts": "2019-10-10",
+            "py": 100344.24,
+            "mt5": 99811.47
+          },
+          {
+            "ts": "2019-10-15",
+            "py": 100378.44,
+            "mt5": 99844.27
+          },
+          {
+            "ts": "2019-10-17",
+            "py": 100353.26,
+            "mt5": 99817.69
+          },
+          {
+            "ts": "2019-10-28",
+            "py": 100381.73,
+            "mt5": 99830.34
+          },
+          {
+            "ts": "2019-10-30",
+            "py": 100418.03,
+            "mt5": 99865.24
+          },
+          {
+            "ts": "2019-11-07",
+            "py": 100441.33,
+            "mt5": 99887.14
+          },
+          {
+            "ts": "2019-11-12",
+            "py": 100398.37,
+            "mt5": 99841.38
+          },
+          {
+            "ts": "2019-11-15",
+            "py": 100389.67,
+            "mt5": 99831.28
+          },
+          {
+            "ts": "2019-11-18",
+            "py": 100366.25,
+            "mt5": 99806.46
+          },
+          {
+            "ts": "2019-11-26",
+            "py": 100383.44,
+            "mt5": 99822.25
+          },
+          {
+            "ts": "2019-12-05",
+            "py": 100354.95,
+            "mt5": 99792.36
+          },
+          {
+            "ts": "2019-12-09",
+            "py": 100365.04,
+            "mt5": 99788.03
+          },
+          {
+            "ts": "2019-12-12",
+            "py": 100326.18,
+            "mt5": 99746.37
+          },
+          {
+            "ts": "2019-12-13",
+            "py": 100366.07,
+            "mt5": 99784.86
+          },
+          {
+            "ts": "2019-12-17",
+            "py": 100354.16,
+            "mt5": 99771.55
+          },
+          {
+            "ts": "2019-12-19",
+            "py": 100358.95,
+            "mt5": 99774.94
+          },
+          {
+            "ts": "2019-12-20",
+            "py": 100372.44,
+            "mt5": 99787.03
+          },
+          {
+            "ts": "2019-12-23",
+            "py": 100370.53,
+            "mt5": 99770.7
+          },
+          {
+            "ts": "2019-12-27",
+            "py": 100428.02,
+            "mt5": 99826.79
+          },
+          {
+            "ts": "2020-01-02",
+            "py": 100454.62,
+            "mt5": 99851.99
+          },
+          {
+            "ts": "2020-01-14",
+            "py": 100492.31,
+            "mt5": 99888.28
+          },
+          {
+            "ts": "2020-01-17",
+            "py": 100484.6,
+            "mt5": 99879.17
+          },
+          {
+            "ts": "2020-01-24",
+            "py": 100502.9,
+            "mt5": 99896.07
+          },
+          {
+            "ts": "2020-01-31",
+            "py": 100450.8,
+            "mt5": 99842.57
+          },
+          {
+            "ts": "2020-02-11",
+            "py": 100546.29,
+            "mt5": 99936.66
+          },
+          {
+            "ts": "2020-02-20",
+            "py": 100508.57,
+            "mt5": 99897.55
+          },
+          {
+            "ts": "2020-03-05",
+            "py": 100414.26,
+            "mt5": 99801.84
+          },
+          {
+            "ts": "2020-03-20",
+            "py": 100182.86,
+            "mt5": 99569.04
+          },
+          {
+            "ts": "2020-03-25",
+            "py": 99983.18,
+            "mt5": 99367.96
+          },
+          {
+            "ts": "2020-04-06",
+            "py": 100035.58,
+            "mt5": 99418.96
+          },
+          {
+            "ts": "2020-04-07",
+            "py": 99918.5,
+            "mt5": 99300.48
+          },
+          {
+            "ts": "2020-04-09",
+            "py": 99799.42,
+            "mt5": 99180.0
+          },
+          {
+            "ts": "2020-04-14",
+            "py": 99814.52,
+            "mt5": 99193.7
+          },
+          {
+            "ts": "2020-04-17",
+            "py": 99798.52,
+            "mt5": 99176.3
+          },
+          {
+            "ts": "2020-04-23",
+            "py": 99717.28,
+            "mt5": 99093.66
+          },
+          {
+            "ts": "2020-04-28",
+            "py": 99650.2,
+            "mt5": 99025.18
+          },
+          {
+            "ts": "2020-05-07",
+            "py": 99592.33,
+            "mt5": 98965.91
+          },
+          {
+            "ts": "2020-05-11",
+            "py": 99532.46,
+            "mt5": 98904.64
+          },
+          {
+            "ts": "2020-05-19",
+            "py": 99460.03,
+            "mt5": 98830.81
+          },
+          {
+            "ts": "2020-05-20",
+            "py": 99501.53,
+            "mt5": 98870.91
+          },
+          {
+            "ts": "2020-05-28",
+            "py": 99406.15,
+            "mt5": 98774.13
+          },
+          {
+            "ts": "2020-06-01",
+            "py": 99407.84,
+            "mt5": 98761.4
+          },
+          {
+            "ts": "2020-06-02",
+            "py": 99357.25,
+            "mt5": 98709.41
+          },
+          {
+            "ts": "2020-06-04",
+            "py": 99301.73,
+            "mt5": 98652.49
+          },
+          {
+            "ts": "2020-06-08",
+            "py": 99373.62,
+            "mt5": 98708.56
+          },
+          {
+            "ts": "2020-06-09",
+            "py": 99376.12,
+            "mt5": 98709.66
+          },
+          {
+            "ts": "2020-06-10",
+            "py": 99301.55,
+            "mt5": 98633.69
+          },
+          {
+            "ts": "2020-06-19",
+            "py": 99322.85,
+            "mt5": 98653.59
+          },
+          {
+            "ts": "2020-06-25",
+            "py": 99351.95,
+            "mt5": 98681.29
+          },
+          {
+            "ts": "2020-06-30",
+            "py": 99351.25,
+            "mt5": 98679.19
+          },
+          {
+            "ts": "2020-07-01",
+            "py": 99359.85,
+            "mt5": 98686.39
+          },
+          {
+            "ts": "2020-07-06",
+            "py": 99383.05,
+            "mt5": 98708.19
+          },
+          {
+            "ts": "2020-07-13",
+            "py": 99462.54,
+            "mt5": 98773.26
+          },
+          {
+            "ts": "2020-07-20",
+            "py": 99660.74,
+            "mt5": 98970.06
+          },
+          {
+            "ts": "2020-07-23",
+            "py": 99583.72,
+            "mt5": 98891.64
+          },
+          {
+            "ts": "2020-07-31",
+            "py": 99589.42,
+            "mt5": 98895.94
+          },
+          {
+            "ts": "2020-08-06",
+            "py": 99688.82,
+            "mt5": 98993.94
+          },
+          {
+            "ts": "2020-08-12",
+            "py": 99634.92,
+            "mt5": 98938.64
+          },
+          {
+            "ts": "2020-08-13",
+            "py": 99568.27,
+            "mt5": 98870.59
+          },
+          {
+            "ts": "2020-08-17",
+            "py": 99587.27,
+            "mt5": 98888.19
+          },
+          {
+            "ts": "2020-08-18",
+            "py": 99635.37,
+            "mt5": 98934.89
+          },
+          {
+            "ts": "2020-08-26",
+            "py": 99724.17,
+            "mt5": 99022.29
+          },
+          {
+            "ts": "2020-08-28",
+            "py": 99641.52,
+            "mt5": 98938.24
+          },
+          {
+            "ts": "2020-08-31",
+            "py": 99600.12,
+            "mt5": 98895.44
+          },
+          {
+            "ts": "2020-09-02",
+            "py": 99659.92,
+            "mt5": 98953.84
+          },
+          {
+            "ts": "2020-09-15",
+            "py": 99587.52,
+            "mt5": 98880.04
+          },
+          {
+            "ts": "2020-09-28",
+            "py": 99693.21,
+            "mt5": 98971.31
+          },
+          {
+            "ts": "2020-09-30",
+            "py": 99581.67,
+            "mt5": 98858.37
+          },
+          {
+            "ts": "2020-10-12",
+            "py": 99692.06,
+            "mt5": 98952.94
+          },
+          {
+            "ts": "2020-10-29",
+            "py": 99540.16,
+            "mt5": 98843.3
+          },
+          {
+            "ts": "2020-11-04",
+            "py": 99360.39,
+            "mt5": 98662.13
+          },
+          {
+            "ts": "2020-11-09",
+            "py": 99400.19,
+            "mt5": 98700.53
+          },
+          {
+            "ts": "2020-11-12",
+            "py": 99436.98,
+            "mt5": 98735.92
+          },
+          {
+            "ts": "2020-11-16",
+            "py": 99389.18,
+            "mt5": 98686.72
+          },
+          {
+            "ts": "2020-11-25",
+            "py": 99518.37,
+            "mt5": 98814.51
+          },
+          {
+            "ts": "2020-11-30",
+            "py": 99531.06,
+            "mt5": 98812.78
+          },
+          {
+            "ts": "2020-12-01",
+            "py": 99525.36,
+            "mt5": 98805.68
+          },
+          {
+            "ts": "2020-12-07",
+            "py": 99470.89,
+            "mt5": 98749.81
+          },
+          {
+            "ts": "2020-12-08",
+            "py": 99453.88,
+            "mt5": 98731.4
+          },
+          {
+            "ts": "2020-12-09",
+            "py": 99469.47,
+            "mt5": 98745.59
+          },
+          {
+            "ts": "2020-12-18",
+            "py": 99431.42,
+            "mt5": 98706.14
+          },
+          {
+            "ts": "2020-12-28",
+            "py": 99450.12,
+            "mt5": 98723.44
+          },
+          {
+            "ts": "2021-01-04",
+            "py": 99437.42,
+            "mt5": 98709.34
+          },
+          {
+            "ts": "2021-01-06",
+            "py": 99341.02,
+            "mt5": 98611.54
+          },
+          {
+            "ts": "2021-01-08",
+            "py": 99403.01,
+            "mt5": 98672.13
+          },
+          {
+            "ts": "2021-01-11",
+            "py": 99333.7,
+            "mt5": 98588.4
+          },
+          {
+            "ts": "2021-01-14",
+            "py": 99353.29,
+            "mt5": 98606.59
+          },
+          {
+            "ts": "2021-01-21",
+            "py": 99466.18,
+            "mt5": 98718.08
+          },
+          {
+            "ts": "2021-01-25",
+            "py": 99501.98,
+            "mt5": 98752.48
+          },
+          {
+            "ts": "2021-02-05",
+            "py": 99546.77,
+            "mt5": 98795.87
+          },
+          {
+            "ts": "2021-02-08",
+            "py": 99533.57,
+            "mt5": 98781.27
+          },
+          {
+            "ts": "2021-02-09",
+            "py": 99490.14,
+            "mt5": 98736.44
+          },
+          {
+            "ts": "2021-02-10",
+            "py": 99508.54,
+            "mt5": 98753.44
+          },
+          {
+            "ts": "2021-02-15",
+            "py": 99605.43,
+            "mt5": 98835.91
+          },
+          {
+            "ts": "2021-03-08",
+            "py": 99486.72,
+            "mt5": 98702.78
+          },
+          {
+            "ts": "2021-03-10",
+            "py": 99359.23,
+            "mt5": 98573.89
+          },
+          {
+            "ts": "2021-03-11",
+            "py": 99451.33,
+            "mt5": 98664.59
+          },
+          {
+            "ts": "2021-03-15",
+            "py": 99458.03,
+            "mt5": 98669.89
+          },
+          {
+            "ts": "2021-03-31",
+            "py": 99624.23,
+            "mt5": 98834.69
+          },
+          {
+            "ts": "2021-04-05",
+            "py": 99800.93,
+            "mt5": 99009.99
+          },
+          {
+            "ts": "2021-04-08",
+            "py": 99847.23,
+            "mt5": 99054.89
+          },
+          {
+            "ts": "2021-04-09",
+            "py": 99792.07,
+            "mt5": 98998.33
+          },
+          {
+            "ts": "2021-04-13",
+            "py": 99879.37,
+            "mt5": 99084.23
+          },
+          {
+            "ts": "2021-04-21",
+            "py": 99897.37,
+            "mt5": 99100.83
+          },
+          {
+            "ts": "2021-04-26",
+            "py": 99914.57,
+            "mt5": 99116.63
+          },
+          {
+            "ts": "2021-04-29",
+            "py": 99912.27,
+            "mt5": 99112.93
+          },
+          {
+            "ts": "2021-05-20",
+            "py": 100013.97,
+            "mt5": 99213.23
+          },
+          {
+            "ts": "2021-05-24",
+            "py": 100024.07,
+            "mt5": 99221.93
+          },
+          {
+            "ts": "2021-05-28",
+            "py": 99973.82,
+            "mt5": 99170.28
+          },
+          {
+            "ts": "2021-06-01",
+            "py": 99939.73,
+            "mt5": 99134.79
+          },
+          {
+            "ts": "2021-06-07",
+            "py": 99998.42,
+            "mt5": 99177.66
+          },
+          {
+            "ts": "2021-06-10",
+            "py": 99922.93,
+            "mt5": 99100.77
+          },
+          {
+            "ts": "2021-06-14",
+            "py": 99914.13,
+            "mt5": 99089.17
+          },
+          {
+            "ts": "2021-06-17",
+            "py": 99943.63,
+            "mt5": 99117.27
+          },
+          {
+            "ts": "2021-06-22",
+            "py": 100006.83,
+            "mt5": 99179.07
+          },
+          {
+            "ts": "2021-06-24",
+            "py": 100068.83,
+            "mt5": 99239.67
+          },
+          {
+            "ts": "2021-06-28",
+            "py": 100113.53,
+            "mt5": 99282.97
+          },
+          {
+            "ts": "2021-06-29",
+            "py": 100149.23,
+            "mt5": 99317.27
+          },
+          {
+            "ts": "2021-07-02",
+            "py": 100266.23,
+            "mt5": 99432.87
+          },
+          {
+            "ts": "2021-07-06",
+            "py": 100219.24,
+            "mt5": 99383.08
+          },
+          {
+            "ts": "2021-07-12",
+            "py": 100228.33,
+            "mt5": 99377.75
+          },
+          {
+            "ts": "2021-07-13",
+            "py": 100168.42,
+            "mt5": 99316.44
+          },
+          {
+            "ts": "2021-07-21",
+            "py": 100175.52,
+            "mt5": 99322.14
+          },
+          {
+            "ts": "2021-07-26",
+            "py": 100148.61,
+            "mt5": 99280.81
+          },
+          {
+            "ts": "2021-07-29",
+            "py": 100081.21,
+            "mt5": 99212.01
+          },
+          {
+            "ts": "2021-08-03",
+            "py": 100080.21,
+            "mt5": 99209.61
+          },
+          {
+            "ts": "2021-08-05",
+            "py": 100091.41,
+            "mt5": 99219.41
+          },
+          {
+            "ts": "2021-08-12",
+            "py": 100100.71,
+            "mt5": 99227.31
+          },
+          {
+            "ts": "2021-08-23",
+            "py": 100187.5,
+            "mt5": 99298.28
+          },
+          {
+            "ts": "2021-08-30",
+            "py": 100251.59,
+            "mt5": 99346.55
+          },
+          {
+            "ts": "2021-09-01",
+            "py": 100204.55,
+            "mt5": 99298.11
+          },
+          {
+            "ts": "2021-09-15",
+            "py": 100246.65,
+            "mt5": 99338.81
+          },
+          {
+            "ts": "2021-09-23",
+            "py": 100217.85,
+            "mt5": 99308.61
+          },
+          {
+            "ts": "2021-10-05",
+            "py": 100186.55,
+            "mt5": 99275.91
+          },
+          {
+            "ts": "2021-10-18",
+            "py": 100322.25,
+            "mt5": 99410.21
+          },
+          {
+            "ts": "2021-10-21",
+            "py": 100229.65,
+            "mt5": 99349.09
+          },
+          {
+            "ts": "2021-10-25",
+            "py": 100293.85,
+            "mt5": 99411.89
+          },
+          {
+            "ts": "2021-10-27",
+            "py": 100215.36,
+            "mt5": 99332.0
+          },
+          {
+            "ts": "2021-11-02",
+            "py": 100164.76,
+            "mt5": 99280.0
+          },
+          {
+            "ts": "2021-11-03",
+            "py": 100278.76,
+            "mt5": 99392.6
+          },
+          {
+            "ts": "2021-11-17",
+            "py": 100216.31,
+            "mt5": 99327.35
+          },
+          {
+            "ts": "2021-11-18",
+            "py": 100171.61,
+            "mt5": 99281.25
+          },
+          {
+            "ts": "2021-11-22",
+            "py": 100115.96,
+            "mt5": 99224.2
+          },
+          {
+            "ts": "2021-12-13",
+            "py": 100089.96,
+            "mt5": 99196.8
+          },
+          {
+            "ts": "2021-12-16",
+            "py": 100243.55,
+            "mt5": 99348.99
+          },
+          {
+            "ts": "2021-12-23",
+            "py": 100286.44,
+            "mt5": 99390.48
+          },
+          {
+            "ts": "2021-12-27",
+            "py": 100284.03,
+            "mt5": 99367.14
+          },
+          {
+            "ts": "2021-12-28",
+            "py": 100313.62,
+            "mt5": 99395.33
+          },
+          {
+            "ts": "2022-01-31",
+            "py": 100344.11,
+            "mt5": 99411.4
+          },
+          {
+            "ts": "2022-02-02",
+            "py": 100520.7,
+            "mt5": 99586.59
+          },
+          {
+            "ts": "2022-03-03",
+            "py": 100381.18,
+            "mt5": 99444.27
+          },
+          {
+            "ts": "2022-03-09",
+            "py": 100554.48,
+            "mt5": 99616.17
+          },
+          {
+            "ts": "2022-03-11",
+            "py": 100405.61,
+            "mt5": 99465.9
+          },
+          {
+            "ts": "2022-03-15",
+            "py": 100414.21,
+            "mt5": 99473.1
+          },
+          {
+            "ts": "2022-03-21",
+            "py": 100592.1,
+            "mt5": 99636.57
+          },
+          {
+            "ts": "2022-03-22",
+            "py": 100655.0,
+            "mt5": 99698.07
+          },
+          {
+            "ts": "2022-03-24",
+            "py": 100782.5,
+            "mt5": 99824.17
+          },
+          {
+            "ts": "2022-03-28",
+            "py": 100716.92,
+            "mt5": 99755.79
+          },
+          {
+            "ts": "2022-04-13",
+            "py": 100708.62,
+            "mt5": 99746.09
+          },
+          {
+            "ts": "2022-04-19",
+            "py": 100657.82,
+            "mt5": 99693.89
+          },
+          {
+            "ts": "2022-05-04",
+            "py": 100830.72,
+            "mt5": 99865.39
+          },
+          {
+            "ts": "2022-05-17",
+            "py": 100718.23,
+            "mt5": 99751.5
+          },
+          {
+            "ts": "2022-05-26",
+            "py": 100813.63,
+            "mt5": 99845.5
+          },
+          {
+            "ts": "2022-05-30",
+            "py": 100991.22,
+            "mt5": 100008.67
+          },
+          {
+            "ts": "2022-06-01",
+            "py": 100879.7,
+            "mt5": 99895.75
+          },
+          {
+            "ts": "2022-06-02",
+            "py": 101010.4,
+            "mt5": 100025.05
+          },
+          {
+            "ts": "2022-06-27",
+            "py": 101037.79,
+            "mt5": 100038.02
+          },
+          {
+            "ts": "2022-07-05",
+            "py": 100955.37,
+            "mt5": 99954.2
+          },
+          {
+            "ts": "2022-07-07",
+            "py": 100939.56,
+            "mt5": 99936.99
+          },
+          {
+            "ts": "2022-07-08",
+            "py": 101016.25,
+            "mt5": 100012.28
+          },
+          {
+            "ts": "2022-07-20",
+            "py": 100915.79,
+            "mt5": 99910.42
+          },
+          {
+            "ts": "2022-07-21",
+            "py": 100866.29,
+            "mt5": 99859.52
+          },
+          {
+            "ts": "2022-07-27",
+            "py": 100984.09,
+            "mt5": 99975.92
+          },
+          {
+            "ts": "2022-07-28",
+            "py": 101152.49,
+            "mt5": 100142.92
+          },
+          {
+            "ts": "2022-08-01",
+            "py": 101049.59,
+            "mt5": 100038.62
+          },
+          {
+            "ts": "2022-08-03",
+            "py": 101174.49,
+            "mt5": 100162.12
+          },
+          {
+            "ts": "2022-08-10",
+            "py": 101224.29,
+            "mt5": 100210.52
+          },
+          {
+            "ts": "2022-08-15",
+            "py": 101240.58,
+            "mt5": 100210.99
+          },
+          {
+            "ts": "2022-08-16",
+            "py": 101159.8,
+            "mt5": 100128.81
+          },
+          {
+            "ts": "2022-09-07",
+            "py": 101285.9,
+            "mt5": 100253.51
+          },
+          {
+            "ts": "2022-09-09",
+            "py": 101345.4,
+            "mt5": 100311.61
+          },
+          {
+            "ts": "2022-09-21",
+            "py": 101259.72,
+            "mt5": 100224.53
+          },
+          {
+            "ts": "2022-09-28",
+            "py": 101236.82,
+            "mt5": 100200.23
+          },
+          {
+            "ts": "2022-10-20",
+            "py": 101088.87,
+            "mt5": 100050.88
+          },
+          {
+            "ts": "2022-10-24",
+            "py": 101097.76,
+            "mt5": 100045.35
+          },
+          {
+            "ts": "2022-10-25",
+            "py": 100961.36,
+            "mt5": 99943.96
+          },
+          {
+            "ts": "2022-11-08",
+            "py": 100868.99,
+            "mt5": 99850.19
+          },
+          {
+            "ts": "2022-11-10",
+            "py": 101213.99,
+            "mt5": 100193.79
+          },
+          {
+            "ts": "2022-11-14",
+            "py": 101110.21,
+            "mt5": 100088.61
+          },
+          {
+            "ts": "2022-11-15",
+            "py": 101023.03,
+            "mt5": 100000.03
+          },
+          {
+            "ts": "2022-11-23",
+            "py": 101023.43,
+            "mt5": 99997.63
+          },
+          {
+            "ts": "2022-12-01",
+            "py": 101321.12,
+            "mt5": 100293.92
+          },
+          {
+            "ts": "2022-12-13",
+            "py": 101246.45,
+            "mt5": 100216.45
+          },
+          {
+            "ts": "2022-12-27",
+            "py": 101249.35,
+            "mt5": 100217.95
+          },
+          {
+            "ts": "2022-12-30",
+            "py": 101258.04,
+            "mt5": 100225.24
+          },
+          {
+            "ts": "2023-01-03",
+            "py": 101175.38,
+            "mt5": 100141.18
+          },
+          {
+            "ts": "2023-01-09",
+            "py": 101242.12,
+            "mt5": 100192.1
+          },
+          {
+            "ts": "2023-01-12",
+            "py": 101288.51,
+            "mt5": 100237.09
+          },
+          {
+            "ts": "2023-01-13",
+            "py": 101237.0,
+            "mt5": 100184.18
+          },
+          {
+            "ts": "2023-01-16",
+            "py": 101231.49,
+            "mt5": 100164.25
+          },
+          {
+            "ts": "2023-01-17",
+            "py": 101165.2,
+            "mt5": 100096.56
+          },
+          {
+            "ts": "2023-01-18",
+            "py": 101098.15,
+            "mt5": 100028.11
+          },
+          {
+            "ts": "2023-01-23",
+            "py": 101259.54,
+            "mt5": 100175.08
+          },
+          {
+            "ts": "2023-01-24",
+            "py": 101307.13,
+            "mt5": 100221.27
+          },
+          {
+            "ts": "2023-01-27",
+            "py": 101215.12,
+            "mt5": 100127.86
+          },
+          {
+            "ts": "2023-01-30",
+            "py": 101232.01,
+            "mt5": 100130.33
+          },
+          {
+            "ts": "2023-02-02",
+            "py": 101416.1,
+            "mt5": 100313.02
+          },
+          {
+            "ts": "2023-02-07",
+            "py": 101308.8,
+            "mt5": 100204.32
+          },
+          {
+            "ts": "2023-02-08",
+            "py": 101293.5,
+            "mt5": 100187.62
+          },
+          {
+            "ts": "2023-02-15",
+            "py": 101219.89,
+            "mt5": 100112.61
+          },
+          {
+            "ts": "2023-02-16",
+            "py": 101309.28,
+            "mt5": 100200.6
+          },
+          {
+            "ts": "2023-02-28",
+            "py": 101232.29,
+            "mt5": 100122.21
+          },
+          {
+            "ts": "2023-03-03",
+            "py": 101206.08,
+            "mt5": 100094.6
+          },
+          {
+            "ts": "2023-03-06",
+            "py": 101292.77,
+            "mt5": 100166.87
+          },
+          {
+            "ts": "2023-03-09",
+            "py": 101228.83,
+            "mt5": 100101.53
+          },
+          {
+            "ts": "2023-03-14",
+            "py": 101298.03,
+            "mt5": 100169.33
+          },
+          {
+            "ts": "2023-03-16",
+            "py": 101349.43,
+            "mt5": 100219.33
+          },
+          {
+            "ts": "2023-03-21",
+            "py": 101304.35,
+            "mt5": 100171.45
+          },
+          {
+            "ts": "2023-03-22",
+            "py": 101224.47,
+            "mt5": 100090.17
+          },
+          {
+            "ts": "2023-04-03",
+            "py": 101261.56,
+            "mt5": 100112.84
+          },
+          {
+            "ts": "2023-04-04",
+            "py": 101208.5,
+            "mt5": 100058.38
+          },
+          {
+            "ts": "2023-04-06",
+            "py": 101216.1,
+            "mt5": 100064.58
+          },
+          {
+            "ts": "2023-04-13",
+            "py": 101191.1,
+            "mt5": 100038.18
+          },
+          {
+            "ts": "2023-04-18",
+            "py": 101145.25,
+            "mt5": 99990.93
+          },
+          {
+            "ts": "2023-04-27",
+            "py": 101280.75,
+            "mt5": 100125.03
+          },
+          {
+            "ts": "2023-05-01",
+            "py": 101315.24,
+            "mt5": 100145.1
+          },
+          {
+            "ts": "2023-05-03",
+            "py": 101246.42,
+            "mt5": 100074.88
+          },
+          {
+            "ts": "2023-05-08",
+            "py": 101317.61,
+            "mt5": 100130.25
+          },
+          {
+            "ts": "2023-05-10",
+            "py": 101239.32,
+            "mt5": 100049.16
+          },
+          {
+            "ts": "2023-05-12",
+            "py": 101236.82,
+            "mt5": 100045.26
+          },
+          {
+            "ts": "2023-05-16",
+            "py": 101218.82,
+            "mt5": 100025.86
+          },
+          {
+            "ts": "2023-05-17",
+            "py": 101249.12,
+            "mt5": 100054.76
+          },
+          {
+            "ts": "2023-05-18",
+            "py": 101367.32,
+            "mt5": 100171.56
+          },
+          {
+            "ts": "2023-05-22",
+            "py": 101356.92,
+            "mt5": 100159.76
+          },
+          {
+            "ts": "2023-05-29",
+            "py": 101639.41,
+            "mt5": 100427.83
+          },
+          {
+            "ts": "2023-05-30",
+            "py": 101670.01,
+            "mt5": 100457.03
+          },
+          {
+            "ts": "2023-06-01",
+            "py": 101776.51,
+            "mt5": 100562.13
+          },
+          {
+            "ts": "2023-06-05",
+            "py": 101711.29,
+            "mt5": 100495.51
+          },
+          {
+            "ts": "2023-06-07",
+            "py": 101659.38,
+            "mt5": 100442.2
+          },
+          {
+            "ts": "2023-06-09",
+            "py": 101594.65,
+            "mt5": 100376.07
+          },
+          {
+            "ts": "2023-06-12",
+            "py": 101700.45,
+            "mt5": 100480.47
+          },
+          {
+            "ts": "2023-06-14",
+            "py": 101624.19,
+            "mt5": 100402.81
+          },
+          {
+            "ts": "2023-06-15",
+            "py": 101695.49,
+            "mt5": 100472.71
+          },
+          {
+            "ts": "2023-06-27",
+            "py": 101702.49,
+            "mt5": 100478.31
+          },
+          {
+            "ts": "2023-06-28",
+            "py": 101624.83,
+            "mt5": 100399.25
+          },
+          {
+            "ts": "2023-07-03",
+            "py": 101712.62,
+            "mt5": 100472.62
+          },
+          {
+            "ts": "2023-07-05",
+            "py": 101652.56,
+            "mt5": 100411.16
+          },
+          {
+            "ts": "2023-07-07",
+            "py": 101573.86,
+            "mt5": 100331.06
+          },
+          {
+            "ts": "2023-07-11",
+            "py": 101570.36,
+            "mt5": 100326.16
+          },
+          {
+            "ts": "2023-07-12",
+            "py": 101513.32,
+            "mt5": 100267.72
+          },
+          {
+            "ts": "2023-07-13",
+            "py": 101565.32,
+            "mt5": 100318.32
+          },
+          {
+            "ts": "2023-07-14",
+            "py": 101493.81,
+            "mt5": 100245.41
+          },
+          {
+            "ts": "2023-07-17",
+            "py": 101454.61,
+            "mt5": 100204.81
+          },
+          {
+            "ts": "2023-07-18",
+            "py": 101492.41,
+            "mt5": 100241.21
+          },
+          {
+            "ts": "2023-07-27",
+            "py": 101548.31,
+            "mt5": 100295.71
+          },
+          {
+            "ts": "2023-08-10",
+            "py": 101456.34,
+            "mt5": 100202.34
+          },
+          {
+            "ts": "2023-08-23",
+            "py": 101613.54,
+            "mt5": 100358.14
+          },
+          {
+            "ts": "2023-08-29",
+            "py": 101744.84,
+            "mt5": 100488.04
+          },
+          {
+            "ts": "2023-08-31",
+            "py": 101675.34,
+            "mt5": 100417.14
+          },
+          {
+            "ts": "2023-09-01",
+            "py": 101616.46,
+            "mt5": 100356.86
+          },
+          {
+            "ts": "2023-09-08",
+            "py": 101537.53,
+            "mt5": 100276.53
+          },
+          {
+            "ts": "2023-09-14",
+            "py": 101540.73,
+            "mt5": 100278.33
+          },
+          {
+            "ts": "2023-10-04",
+            "py": 101527.93,
+            "mt5": 100264.13
+          },
+          {
+            "ts": "2023-10-09",
+            "py": 101481.12,
+            "mt5": 100201.5
+          },
+          {
+            "ts": "2023-10-10",
+            "py": 101405.1,
+            "mt5": 100124.08
+          },
+          {
+            "ts": "2023-10-11",
+            "py": 101432.9,
+            "mt5": 100150.48
+          },
+          {
+            "ts": "2023-10-31",
+            "py": 101419.8,
+            "mt5": 100135.98
+          },
+          {
+            "ts": "2023-11-01",
+            "py": 101634.4,
+            "mt5": 100349.18
+          },
+          {
+            "ts": "2023-11-06",
+            "py": 101750.59,
+            "mt5": 100450.95
+          },
+          {
+            "ts": "2023-11-07",
+            "py": 101866.09,
+            "mt5": 100565.05
+          },
+          {
+            "ts": "2023-11-09",
+            "py": 101822.28,
+            "mt5": 100519.84
+          },
+          {
+            "ts": "2023-11-13",
+            "py": 101810.57,
+            "mt5": 100493.71
+          },
+          {
+            "ts": "2023-11-14",
+            "py": 101891.47,
+            "mt5": 100573.21
+          },
+          {
+            "ts": "2023-11-21",
+            "py": 101991.86,
+            "mt5": 100672.2
+          },
+          {
+            "ts": "2023-11-29",
+            "py": 101953.22,
+            "mt5": 100630.76
+          },
+          {
+            "ts": "2023-12-04",
+            "py": 101880.01,
+            "mt5": 100543.13
+          },
+          {
+            "ts": "2023-12-05",
+            "py": 101801.36,
+            "mt5": 100463.08
+          },
+          {
+            "ts": "2023-12-08",
+            "py": 101766.55,
+            "mt5": 100426.87
+          },
+          {
+            "ts": "2023-12-11",
+            "py": 101715.04,
+            "mt5": 100360.94
+          },
+          {
+            "ts": "2023-12-12",
+            "py": 101814.83,
+            "mt5": 100459.33
+          },
+          {
+            "ts": "2023-12-13",
+            "py": 101792.93,
+            "mt5": 100434.63
+          },
+          {
+            "ts": "2023-12-14",
+            "py": 101752.93,
+            "mt5": 100393.23
+          },
+          {
+            "ts": "2023-12-19",
+            "py": 101764.22,
+            "mt5": 100403.12
+          },
+          {
+            "ts": "2023-12-22",
+            "py": 101711.73,
+            "mt5": 100349.23
+          },
+          {
+            "ts": "2023-12-27",
+            "py": 101682.02,
+            "mt5": 100318.12
+          },
+          {
+            "ts": "2023-12-28",
+            "py": 101715.01,
+            "mt5": 100349.71
+          },
+          {
+            "ts": "2024-01-11",
+            "py": 101785.7,
+            "mt5": 100419.0
+          },
+          {
+            "ts": "2024-01-18",
+            "py": 101906.5,
+            "mt5": 100538.4
+          },
+          {
+            "ts": "2024-01-22",
+            "py": 102053.59,
+            "mt5": 100671.07
+          },
+          {
+            "ts": "2024-01-24",
+            "py": 102153.78,
+            "mt5": 100769.86
+          },
+          {
+            "ts": "2024-01-30",
+            "py": 102139.38,
+            "mt5": 100754.06
+          },
+          {
+            "ts": "2024-02-02",
+            "py": 102311.67,
+            "mt5": 100924.95
+          },
+          {
+            "ts": "2024-02-08",
+            "py": 102372.96,
+            "mt5": 100984.84
+          },
+          {
+            "ts": "2024-02-09",
+            "py": 102329.52,
+            "mt5": 100940.0
+          },
+          {
+            "ts": "2024-02-12",
+            "py": 102257.97,
+            "mt5": 100852.63
+          },
+          {
+            "ts": "2024-02-16",
+            "py": 102201.67,
+            "mt5": 100794.93
+          },
+          {
+            "ts": "2024-02-22",
+            "py": 102314.27,
+            "mt5": 100906.13
+          },
+          {
+            "ts": "2024-02-29",
+            "py": 102241.25,
+            "mt5": 100831.71
+          },
+          {
+            "ts": "2024-03-04",
+            "py": 102321.54,
+            "mt5": 100897.58
+          },
+          {
+            "ts": "2024-03-08",
+            "py": 102237.2,
+            "mt5": 100810.44
+          },
+          {
+            "ts": "2024-03-20",
+            "py": 102399.4,
+            "mt5": 100971.24
+          },
+          {
+            "ts": "2024-03-26",
+            "py": 102350.56,
+            "mt5": 100921.0
+          },
+          {
+            "ts": "2024-04-01",
+            "py": 102330.36,
+            "mt5": 100899.4
+          },
+          {
+            "ts": "2024-04-03",
+            "py": 102247.91,
+            "mt5": 100815.55
+          },
+          {
+            "ts": "2024-04-04",
+            "py": 102180.19,
+            "mt5": 100746.43
+          },
+          {
+            "ts": "2024-04-09",
+            "py": 102112.37,
+            "mt5": 100677.21
+          },
+          {
+            "ts": "2024-04-12",
+            "py": 102279.26,
+            "mt5": 100842.7
+          },
+          {
+            "ts": "2024-04-26",
+            "py": 102255.86,
+            "mt5": 100817.9
+          },
+          {
+            "ts": "2024-05-03",
+            "py": 102150.23,
+            "mt5": 100709.47
+          },
+          {
+            "ts": "2024-05-07",
+            "py": 102179.62,
+            "mt5": 100737.46
+          },
+          {
+            "ts": "2024-05-10",
+            "py": 102166.61,
+            "mt5": 100723.05
+          },
+          {
+            "ts": "2024-05-14",
+            "py": 102101.19,
+            "mt5": 100656.23
+          },
+          {
+            "ts": "2024-05-15",
+            "py": 102097.88,
+            "mt5": 100651.52
+          },
+          {
+            "ts": "2024-05-16",
+            "py": 102248.17,
+            "mt5": 100800.41
+          },
+          {
+            "ts": "2024-05-20",
+            "py": 102245.57,
+            "mt5": 100796.41
+          },
+          {
+            "ts": "2024-05-22",
+            "py": 102276.46,
+            "mt5": 100825.9
+          },
+          {
+            "ts": "2024-05-23",
+            "py": 102343.26,
+            "mt5": 100891.3
+          },
+          {
+            "ts": "2024-05-27",
+            "py": 102300.52,
+            "mt5": 100847.16
+          },
+          {
+            "ts": "2024-06-06",
+            "py": 102462.41,
+            "mt5": 101007.65
+          },
+          {
+            "ts": "2024-06-07",
+            "py": 102371.4,
+            "mt5": 100915.24
+          },
+          {
+            "ts": "2024-06-12",
+            "py": 102574.29,
+            "mt5": 101115.33
+          },
+          {
+            "ts": "2024-06-17",
+            "py": 102670.69,
+            "mt5": 101210.33
+          },
+          {
+            "ts": "2024-06-20",
+            "py": 102673.89,
+            "mt5": 101212.13
+          },
+          {
+            "ts": "2024-06-27",
+            "py": 102601.54,
+            "mt5": 101138.38
+          },
+          {
+            "ts": "2024-07-03",
+            "py": 102708.93,
+            "mt5": 101242.97
+          },
+          {
+            "ts": "2024-07-05",
+            "py": 102737.33,
+            "mt5": 101269.97
+          },
+          {
+            "ts": "2024-07-08",
+            "py": 102741.12,
+            "mt5": 101259.34
+          },
+          {
+            "ts": "2024-07-09",
+            "py": 102742.72,
+            "mt5": 101259.54
+          },
+          {
+            "ts": "2024-07-11",
+            "py": 102796.31,
+            "mt5": 101311.73
+          },
+          {
+            "ts": "2024-07-12",
+            "py": 102675.97,
+            "mt5": 101189.99
+          },
+          {
+            "ts": "2024-08-13",
+            "py": 102736.75,
+            "mt5": 101247.97
+          },
+          {
+            "ts": "2024-08-15",
+            "py": 102989.25,
+            "mt5": 101497.67
+          },
+          {
+            "ts": "2024-08-19",
+            "py": 103110.35,
+            "mt5": 101617.37
+          },
+          {
+            "ts": "2024-08-22",
+            "py": 103057.84,
+            "mt5": 101563.46
+          },
+          {
+            "ts": "2024-09-12",
+            "py": 103339.93,
+            "mt5": 101844.15
+          },
+          {
+            "ts": "2024-09-16",
+            "py": 103299.92,
+            "mt5": 101789.72
+          },
+          {
+            "ts": "2024-09-18",
+            "py": 103172.49,
+            "mt5": 101660.89
+          },
+          {
+            "ts": "2024-09-19",
+            "py": 103371.49,
+            "mt5": 101858.49
+          },
+          {
+            "ts": "2024-09-23",
+            "py": 103264.58,
+            "mt5": 101750.18
+          },
+          {
+            "ts": "2024-09-24",
+            "py": 103185.47,
+            "mt5": 101669.67
+          },
+          {
+            "ts": "2024-09-25",
+            "py": 103040.93,
+            "mt5": 101522.33
+          },
+          {
+            "ts": "2024-09-26",
+            "py": 103208.33,
+            "mt5": 101688.33
+          },
+          {
+            "ts": "2024-10-01",
+            "py": 103093.55,
+            "mt5": 101572.15
+          },
+          {
+            "ts": "2024-10-04",
+            "py": 102981.63,
+            "mt5": 101458.83
+          },
+          {
+            "ts": "2024-10-10",
+            "py": 103038.12,
+            "mt5": 101513.92
+          },
+          {
+            "ts": "2024-10-14",
+            "py": 103109.62,
+            "mt5": 101584.02
+          },
+          {
+            "ts": "2024-10-17",
+            "py": 103078.02,
+            "mt5": 101551.02
+          },
+          {
+            "ts": "2024-10-23",
+            "py": 103007.71,
+            "mt5": 101479.31
+          },
+          {
+            "ts": "2024-10-28",
+            "py": 103121.2,
+            "mt5": 101578.38
+          },
+          {
+            "ts": "2024-10-30",
+            "py": 103280.99,
+            "mt5": 101736.77
+          },
+          {
+            "ts": "2024-11-06",
+            "py": 103367.38,
+            "mt5": 101821.76
+          },
+          {
+            "ts": "2024-11-08",
+            "py": 103430.97,
+            "mt5": 101883.95
+          },
+          {
+            "ts": "2024-11-13",
+            "py": 103328.47,
+            "mt5": 101780.05
+          },
+          {
+            "ts": "2024-11-25",
+            "py": 103327.47,
+            "mt5": 101777.65
+          },
+          {
+            "ts": "2024-11-29",
+            "py": 103278.98,
+            "mt5": 101727.76
+          },
+          {
+            "ts": "2024-12-02",
+            "py": 103276.57,
+            "mt5": 101710.93
+          },
+          {
+            "ts": "2024-12-03",
+            "py": 103329.56,
+            "mt5": 101762.52
+          },
+          {
+            "ts": "2024-12-04",
+            "py": 103423.55,
+            "mt5": 101855.11
+          },
+          {
+            "ts": "2024-12-09",
+            "py": 103450.64,
+            "mt5": 101867.78
+          },
+          {
+            "ts": "2024-12-12",
+            "py": 103505.93,
+            "mt5": 101921.67
+          },
+          {
+            "ts": "2024-12-13",
+            "py": 103444.05,
+            "mt5": 101858.39
+          },
+          {
+            "ts": "2024-12-16",
+            "py": 103632.05,
+            "mt5": 102044.99
+          },
+          {
+            "ts": "2024-12-26",
+            "py": 103809.63,
+            "mt5": 102221.17
+          },
+          {
+            "ts": "2025-01-06",
+            "py": 103838.32,
+            "mt5": 102235.44
+          },
+          {
+            "ts": "2025-01-15",
+            "py": 103967.32,
+            "mt5": 102363.04
+          },
+          {
+            "ts": "2025-01-17",
+            "py": 103852.29,
+            "mt5": 102246.61
+          },
+          {
+            "ts": "2025-01-29",
+            "py": 103867.08,
+            "mt5": 102260.0
+          },
+          {
+            "ts": "2025-02-05",
+            "py": 103808.87,
+            "mt5": 102200.39
+          },
+          {
+            "ts": "2025-02-07",
+            "py": 103783.07,
+            "mt5": 102173.19
+          },
+          {
+            "ts": "2025-02-13",
+            "py": 103531.54,
+            "mt5": 101918.86
+          },
+          {
+            "ts": "2025-02-17",
+            "py": 103527.94,
+            "mt5": 101913.86
+          },
+          {
+            "ts": "2025-02-18",
+            "py": 103482.13,
+            "mt5": 101866.65
+          },
+          {
+            "ts": "2025-03-17",
+            "py": 103456.82,
+            "mt5": 101826.92
+          },
+          {
+            "ts": "2025-03-19",
+            "py": 103329.16,
+            "mt5": 101697.86
+          },
+          {
+            "ts": "2025-03-24",
+            "py": 103414.06,
+            "mt5": 101781.36
+          },
+          {
+            "ts": "2025-03-26",
+            "py": 103479.45,
+            "mt5": 101845.35
+          },
+          {
+            "ts": "2025-04-02",
+            "py": 103299.48,
+            "mt5": 101663.98
+          },
+          {
+            "ts": "2025-04-10",
+            "py": 103412.37,
+            "mt5": 101775.47
+          },
+          {
+            "ts": "2025-04-23",
+            "py": 103768.96,
+            "mt5": 102130.66
+          },
+          {
+            "ts": "2025-04-25",
+            "py": 104079.85,
+            "mt5": 102440.15
+          },
+          {
+            "ts": "2025-05-01",
+            "py": 104114.15,
+            "mt5": 102473.05
+          },
+          {
+            "ts": "2025-05-05",
+            "py": 104116.74,
+            "mt5": 102461.22
+          },
+          {
+            "ts": "2025-05-08",
+            "py": 104147.34,
+            "mt5": 102490.42
+          },
+          {
+            "ts": "2025-05-12",
+            "py": 104527.04,
+            "mt5": 102868.72
+          },
+          {
+            "ts": "2025-05-13",
+            "py": 104779.74,
+            "mt5": 103120.02
+          },
+          {
+            "ts": "2025-05-15",
+            "py": 104657.03,
+            "mt5": 102995.91
+          },
+          {
+            "ts": "2025-05-21",
+            "py": 104534.65,
+            "mt5": 102872.13
+          },
+          {
+            "ts": "2025-05-28",
+            "py": 104593.74,
+            "mt5": 102929.82
+          },
+          {
+            "ts": "2025-05-29",
+            "py": 104554.04,
+            "mt5": 102888.72
+          },
+          {
+            "ts": "2025-06-04",
+            "py": 104585.23,
+            "mt5": 102918.51
+          },
+          {
+            "ts": "2025-06-05",
+            "py": 104341.64,
+            "mt5": 102670.72
+          },
+          {
+            "ts": "2025-06-10",
+            "py": 104254.35,
+            "mt5": 102582.03
+          },
+          {
+            "ts": "2025-06-11",
+            "py": 104151.98,
+            "mt5": 102478.26
+          },
+          {
+            "ts": "2025-06-20",
+            "py": 104046.57,
+            "mt5": 102371.45
+          },
+          {
+            "ts": "2025-06-26",
+            "py": 103985.94,
+            "mt5": 102309.42
+          },
+          {
+            "ts": "2025-07-04",
+            "py": 103947.53,
+            "mt5": 102269.61
+          },
+          {
+            "ts": "2025-07-09",
+            "py": 103869.47,
+            "mt5": 102190.15
+          },
+          {
+            "ts": "2025-07-17",
+            "py": 103881.47,
+            "mt5": 102200.75
+          },
+          {
+            "ts": "2025-07-21",
+            "py": 103846.37,
+            "mt5": 102164.25
+          },
+          {
+            "ts": "2025-07-24",
+            "py": 103839.77,
+            "mt5": 102156.25
+          },
+          {
+            "ts": "2025-07-28",
+            "py": 103829.87,
+            "mt5": 102144.95
+          },
+          {
+            "ts": "2025-07-30",
+            "py": 103758.34,
+            "mt5": 102072.02
+          },
+          {
+            "ts": "2025-07-31",
+            "py": 103802.04,
+            "mt5": 102114.32
+          },
+          {
+            "ts": "2025-08-07",
+            "py": 103933.63,
+            "mt5": 102244.51
+          },
+          {
+            "ts": "2025-08-11",
+            "py": 104000.42,
+            "mt5": 102296.88
+          },
+          {
+            "ts": "2025-08-13",
+            "py": 104102.41,
+            "mt5": 102397.47
+          },
+          {
+            "ts": "2025-08-29",
+            "py": 104129.5,
+            "mt5": 102423.16
+          },
+          {
+            "ts": "2025-09-04",
+            "py": 104239.0,
+            "mt5": 102531.26
+          },
+          {
+            "ts": "2025-09-11",
+            "py": 104231.9,
+            "mt5": 102522.76
+          },
+          {
+            "ts": "2025-09-15",
+            "py": 104262.29,
+            "mt5": 102537.33
+          },
+          {
+            "ts": "2025-09-22",
+            "py": 104308.08,
+            "mt5": 102567.3
+          },
+          {
+            "ts": "2025-09-29",
+            "py": 104404.37,
+            "mt5": 102649.17
+          },
+          {
+            "ts": "2025-09-30",
+            "py": 104353.07,
+            "mt5": 102596.47
+          },
+          {
+            "ts": "2025-10-01",
+            "py": 104461.27,
+            "mt5": 102703.27
+          },
+          {
+            "ts": "2025-10-08",
+            "py": 104561.87,
+            "mt5": 102802.47
+          },
+          {
+            "ts": "2025-10-23",
+            "py": 104568.77,
+            "mt5": 102807.97
+          },
+          {
+            "ts": "2025-10-28",
+            "py": 104640.97,
+            "mt5": 102878.77
+          },
+          {
+            "ts": "2025-10-30",
+            "py": 104490.24,
+            "mt5": 102726.64
+          },
+          {
+            "ts": "2025-11-20",
+            "py": 104497.04,
+            "mt5": 102732.04
+          },
+          {
+            "ts": "2025-11-26",
+            "py": 104625.43,
+            "mt5": 102859.03
+          },
+          {
+            "ts": "2025-12-01",
+            "py": 104561.9,
+            "mt5": 102781.08
+          },
+          {
+            "ts": "2025-12-02",
+            "py": 104448.68,
+            "mt5": 102666.46
+          },
+          {
+            "ts": "2025-12-05",
+            "py": 104341.91,
+            "mt5": 102558.29
+          },
+          {
+            "ts": "2025-12-11",
+            "py": 104186.0,
+            "mt5": 102403.35
+          },
+          {
+            "ts": "2025-12-22",
+            "py": 104276.39,
+            "mt5": 102479.32
+          },
+          {
+            "ts": "2025-12-24",
+            "py": 104290.58,
+            "mt5": 102492.11
+          },
+          {
+            "ts": "2025-12-26",
+            "py": 104279.86,
+            "mt5": 102479.99
+          }
+        ],
+        "equity_correlation": 97.43,
+        "pip_size": 0.1
+      },
+      "parity": {
+        "passed": false,
+        "pip_size": 0.1,
+        "tolerance": {
+          "entry_time_sec": 60,
+          "match_window_sec": 300,
+          "entry_exit_price_pips": 2.0
+        },
+        "counts": {
+          "python": 680,
+          "mt5": 683,
+          "matched": 679,
+          "missing_in_mt5": 1,
+          "extra_in_mt5": 4,
+          "side_flips": 0,
+          "outside_tolerance": 9
+        },
+        "match_rate": 0.9941,
+        "deltas": {
+          "entry_time_sec": {
+            "max_abs": 30,
+            "mean": 0.046
+          },
+          "exit_time_sec": {
+            "max_abs": 40,
+            "mean": 11.327
+          },
+          "entry_price_pips": {
+            "max_abs": 0.0,
+            "mean": 0.0
+          },
+          "exit_price_pips": {
+            "max_abs": 1258.2,
+            "mean": 4.733
+          }
+        },
+        "summary": {
+          "python": {
+            "trades": 680,
+            "long": 680,
+            "short": 0,
+            "wins": 342,
+            "win_rate": 50.29,
+            "pips": 57381.25,
+            "avg_pips": 84.38
+          },
+          "mt5": {
+            "trades": 683,
+            "long": 683,
+            "short": 0,
+            "wins": 342,
+            "win_rate": 50.07,
+            "pips": 59620.7,
+            "avg_pips": 87.29
+          }
+        },
+        "missing_in_mt5": [
+          {
+            "entry_ts": 1522909800,
+            "exit_ts": 1522938600,
+            "side": "long",
+            "entry": 6615.1,
+            "exit": 6585.0,
+            "lots": 0.1,
+            "profit": -30.1,
+            "reason": 7
+          }
+        ],
+        "extra_in_mt5": [
+          {
+            "position_id": "2",
+            "entry_ts": 1452016800,
+            "exit_ts": 1452068860,
+            "side": "long",
+            "entry": 4476.8,
+            "exit": 4434.8,
+            "lots": 0.1,
+            "commission": -1.4,
+            "swap": -6.51,
+            "profit": -49.91,
+            "reason": 1
+          },
+          {
+            "position_id": "4",
+            "entry_ts": 1452178800,
+            "exit_ts": 1452191920,
+            "side": "long",
+            "entry": 4363.2,
+            "exit": 4312.02,
+            "lots": 0.1,
+            "commission": -1.4,
+            "swap": 0.0,
+            "profit": -52.58,
+            "reason": 1
+          },
+          {
+            "position_id": "180",
+            "entry_ts": 1506578700,
+            "exit_ts": 1506600880,
+            "side": "long",
+            "entry": 5941.9,
+            "exit": 5913.87,
+            "lots": 0.1,
+            "commission": -1.4,
+            "swap": 0.0,
+            "profit": -29.43,
+            "reason": 1
+          },
+          {
+            "position_id": "224",
+            "entry_ts": 1522908300,
+            "exit_ts": 1522937100,
+            "side": "long",
+            "entry": 6600.5,
+            "exit": 6594.2,
+            "lots": 0.1,
+            "commission": -1.4,
+            "swap": 0.0,
+            "profit": -7.7,
+            "reason": 7
+          }
+        ],
+        "side_flips": [],
+        "mismatches": [
+          {
+            "entry_ts": 1494952200,
+            "side": "long",
+            "entry_dt_sec": 0,
+            "exit_dt_sec": 0,
+            "entry_delta_pips": 0.0,
+            "exit_delta_pips": 103.7,
+            "py": {
+              "entry": 5720.1,
+              "exit": 5694.7
+            },
+            "mt5": {
+              "entry": 5720.1,
+              "exit": 5705.07
+            }
+          },
+          {
+            "entry_ts": 1532538000,
+            "side": "long",
+            "entry_dt_sec": 0,
+            "exit_dt_sec": 0,
+            "entry_delta_pips": 0.0,
+            "exit_delta_pips": 558.3,
+            "py": {
+              "entry": 7459.3,
+              "exit": 7375.1
+            },
+            "mt5": {
+              "entry": 7459.3,
+              "exit": 7430.93
+            }
+          },
+          {
+            "entry_ts": 1533742200,
+            "side": "long",
+            "entry_dt_sec": 0,
+            "exit_dt_sec": 0,
+            "entry_delta_pips": 0.0,
+            "exit_delta_pips": 22.3,
+            "py": {
+              "entry": 7478.8,
+              "exit": 7452.2
+            },
+            "mt5": {
+              "entry": 7478.8,
+              "exit": 7454.43
+            }
+          },
+          {
+            "entry_ts": 1541091600,
+            "side": "long",
+            "entry_dt_sec": 0,
+            "exit_dt_sec": 0,
+            "entry_delta_pips": 0.0,
+            "exit_delta_pips": 117.9,
+            "py": {
+              "entry": 7043.8,
+              "exit": 6967.0
+            },
+            "mt5": {
+              "entry": 7043.8,
+              "exit": 6978.79
+            }
+          },
+          {
+            "entry_ts": 1556895600,
+            "side": "long",
+            "entry_dt_sec": 0,
+            "exit_dt_sec": 0,
+            "entry_delta_pips": 0.0,
+            "exit_delta_pips": 1258.2,
+            "py": {
+              "entry": 7820.7,
+              "exit": 7663.1
+            },
+            "mt5": {
+              "entry": 7820.7,
+              "exit": 7788.92
+            }
+          },
+          {
+            "entry_ts": 1603992600,
+            "side": "long",
+            "entry_dt_sec": 0,
+            "exit_dt_sec": 0,
+            "entry_delta_pips": 0.0,
+            "exit_delta_pips": 436.6,
+            "py": {
+              "entry": 11374.5,
+              "exit": 11222.6
+            },
+            "mt5": {
+              "entry": 11374.5,
+              "exit": 11266.26
+            }
+          },
+          {
+            "entry_ts": 1634844600,
+            "side": "long",
+            "entry_dt_sec": 0,
+            "exit_dt_sec": 0,
+            "entry_delta_pips": 0.0,
+            "exit_delta_pips": 328.8,
+            "py": {
+              "entry": 15483.5,
+              "exit": 15390.9
+            },
+            "mt5": {
+              "entry": 15483.5,
+              "exit": 15423.78
+            }
+          },
+          {
+            "entry_ts": 1666706400,
+            "side": "long",
+            "entry_dt_sec": 0,
+            "exit_dt_sec": 0,
+            "entry_delta_pips": 0.0,
+            "exit_delta_pips": 364.1,
+            "py": {
+              "entry": 11605.2,
+              "exit": 11468.8
+            },
+            "mt5": {
+              "entry": 11605.2,
+              "exit": 11505.21
+            }
+          },
+          {
+            "entry_ts": 1765398600,
+            "side": "long",
+            "entry_dt_sec": 0,
+            "exit_dt_sec": 0,
+            "entry_delta_pips": 0.0,
+            "exit_delta_pips": 23.7,
+            "py": {
+              "entry": 25806.8,
+              "exit": 25657.4
+            },
+            "mt5": {
+              "entry": 25806.8,
+              "exit": 25659.77
+            }
+          }
+        ],
+        "message": null,
+        "tolerances": {
+          "entry_time_sec": 60.0,
+          "price_pips": 2.0,
+          "match_window_sec": 300.0,
+          "threshold": 0.95
+        },
+        "sizing": {
+          "use_strategy_sizing": true,
+          "mode": "fixed_lot",
+          "fixed_lot": 0.1,
+          "risk_percent": 1.0,
+          "lot_per_10k": 0.1,
+          "fixed_risk_money": 100.0
+        },
+        "launch": {
+          "ok": true,
+          "finished": true,
+          "stopped": false,
+          "timed_out": false,
+          "exit_code": 0,
+          "elapsed": 1063.0,
+          "error": null
+        },
+        "report": {
+          "report": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\D0E8209F77C8CF37AD8BF550E51FF075\\SQX_reports\\a06463b0cf28_NAS100.TICK_M30_869e05a729f2_0019.htm",
+          "trades": null,
+          "sharpe": 1.68,
+          "net_profit": null,
+          "initial_deposit": null,
+          "net_return": null,
+          "max_dd": null,
+          "return_dd": null,
+          "profit_factor": null
+        },
+        "server_offset_hours": 0,
+        "artifacts": {
+          "set": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\D0E8209F77C8CF37AD8BF550E51FF075\\MQL5\\Profiles\\Tester\\NAS100.TICK_M30_869e05a729f2_0019.set",
+          "ini": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\D0E8209F77C8CF37AD8BF550E51FF075\\SQX_runs\\a06463b0cf28_NAS100.TICK_M30_869e05a729f2_0019.ini",
+          "source": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\D0E8209F77C8CF37AD8BF550E51FF075\\MQL5\\Experts\\SQX\\NAS100.TICK_M30_869e05a729f2_0019.mq5",
+          "journal": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\Common\\Files\\sqx_NAS100.TICK_M30_869e05a729f2_0019_trades.csv",
+          "report": "C:\\Users\\goszt\\AppData\\Roaming\\MetaQuotes\\Terminal\\D0E8209F77C8CF37AD8BF550E51FF075\\SQX_reports\\a06463b0cf28_NAS100.TICK_M30_869e05a729f2_0019.htm"
+        }
+      }
+    }
+  ],
+  "revalidations": [],
+  "archives": [],
+  "needs_revalidation": false,
+  "revalidation_marks": [],
+  "timeline": {
+    "generated": true,
+    "stress_runs": 1,
+    "mt5_runs": 1,
+    "revalidations": 0,
+    "archived": false,
+    "needs_revalidation": false
+  }
+}

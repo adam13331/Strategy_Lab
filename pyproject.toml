@@ -20,6 +20,14 @@ dependencies = [
 [project.scripts]
 sqx = "sqx.cli:app"
 
+# Opt-in bar store (SQX_STORE=arctic). ArcticDB pins pandas<3, so this extra
+# deliberately caps pandas; the default parquet backend needs neither.
+[project.optional-dependencies]
+arctic = [
+    "arcticdb>=7.2",
+    "pandas>=2.2,<3",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=8.3",

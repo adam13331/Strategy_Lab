@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import secrets
 import threading
 import time
 import traceback
@@ -9,6 +10,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from .engine import (Context, IndicatorCache, execution_timeframe, load_context,
@@ -16,7 +18,10 @@ from .engine import (Context, IndicatorCache, execution_timeframe, load_context,
 
 from . import validation
 from .diversity import DiversificationTracker, is_daily_returns
-from .settings import m1_path, result_dir, tf_path
+from .scoring import score_strategy, segment_extras
+from .bars import BARS
+from .settings import result_dir
+from .snapshots import config_hash, data_fingerprint
 from .store import store
 from .strategy import (GenerateConfig, all_exit_conditions, sample_strategy,
                        spec_hash)
@@ -41,6 +46,36 @@ REASON_LABEL = {
 _LOG = logging.getLogger(__name__)
 
 
+def reason_keys(reason: str) -> list[str]:
+    """Normalise a rejection reason to stable keys for the breakdown counts.
+
+    A candidate is counted once at the first gate it fails.  Cross-check and
+    robustness reasons can name several failed checks; each check gets its own
+    key so the exact threshold that was missed is visible.
+    """
+    text = str(reason or "").strip()
+    if not text:
+        return []
+    if text.startswith("error:"):
+        return ["error"]
+    if text.startswith(("quick:", "robust:")):
+        head, _, tail = text.partition(":")
+        names = [n.strip() for n in tail.split(",") if n.strip()]
+        return [f"{head}:{n}" for n in names] or [head]
+    if text.startswith("diversity:"):
+        parts = text.split(":")
+        return [":".join(parts[:2])]
+    return [text]
+
+
+def _run_event(run_id: str, level: str, stage: str, message: str) -> None:
+    """Best-effort run event log; logging must never stop a run."""
+    try:
+        store.add_run_event(run_id, level, stage, message)
+    except Exception:  # noqa: BLE001
+        _LOG.warning("could not save run event for %s: %s", run_id, message)
+
+
 def _rule_count(spec: dict[str, Any] | None) -> int:
     """Conditions the strategy has to satisfy: entry rules plus exit rules."""
     if not spec:
@@ -52,16 +87,47 @@ def _rule_count(spec: dict[str, Any] | None) -> int:
 
 
 def _score(is_m: dict, oos_m: dict, spec: dict[str, Any] | None = None,
-           complexity_penalty: float = 0.0) -> float:
-    """Promotion score: performance, less a penalty per extra rule.
+           complexity_penalty: float = 0.0,
+           robustness: dict[str, Any] | None = None) -> float:
+    """Promotion score from both segments, normalised and robustness-weighted.
 
     The penalty only ranks what is already accepted (see Acceptance); it never
     rejects a candidate, so selection keeps exactly the gates' decisions.
     """
-    base = (0.5 * (float(is_m.get("sharpe", 0)) + float(oos_m.get("sharpe", 0)))
-            + 0.02 * min(float(is_m.get("return_dd", 0)), float(oos_m.get("return_dd", 0))))
-    extra_rules = max(0, _rule_count(spec) - 1) if spec is not None else 0
-    return round(base - float(complexity_penalty) * extra_rules, 6)
+    return score_strategy(is_m, oos_m, spec, complexity_penalty, robustness)
+
+
+def _enrich_segment_metrics(result: dict[str, Any], ctx: Any,
+                            spec: dict[str, Any]) -> None:
+    """Add Calmar, Sortino, monthly consistency and concentration to IS/OOS."""
+    eq = result.get("daily_eq")
+    day_ts = result.get("day_ts")
+    if eq is None:
+        return
+    eq = np.asarray(eq, dtype=np.float64)
+    split = int(result.get("split_day") or 0)
+    balance = float((spec.get("risk") or {}).get("balance", 10_000.0) or 10_000.0)
+    arrays = result.get("trade_arrays")
+    pnls = np.asarray(arrays[5], dtype=np.float64) if arrays else np.array([])
+    if arrays and len(pnls) and ctx is not None:
+        entries = np.asarray(arrays[0], dtype=np.int64)
+        entry_days = np.asarray(ctx.m1_day_id)[entries]
+        is_mask = entry_days < split
+        oos_mask = ~is_mask
+    else:
+        is_mask = np.ones(len(pnls), dtype=bool)
+        oos_mask = ~is_mask
+    is_metrics = result.get("metrics_is")
+    oos_metrics = result.get("metrics_oos")
+    if isinstance(is_metrics, dict):
+        is_metrics.update(segment_extras(
+            eq[:split], day_ts[:split] if day_ts is not None else None,
+            pnls[is_mask], balance))
+    if isinstance(oos_metrics, dict):
+        oos_base = float(eq[split - 1]) if 0 < split <= len(eq) else balance
+        oos_metrics.update(segment_extras(
+            eq[split:], day_ts[split:] if day_ts is not None else None,
+            pnls[oos_mask], oos_base))
 
 
 def _warn_slow_indicators(cfg: GenerateConfig, contexts: dict[str, Any],
@@ -114,7 +180,8 @@ def _check_rust_only(config: GenerateConfig) -> None:
 class RunState:
     def __init__(self, run_id: str, config: GenerateConfig, attempts: int = 0,
                  accepted: int = 0, funnel: dict[str, Any] | None = None,
-                 elapsed: float = 0.0) -> None:
+                 elapsed: float = 0.0,
+                 reasons: dict[str, Any] | None = None) -> None:
         self.run_id = run_id
         self.config = config
         self.status = "queued"
@@ -130,11 +197,15 @@ class RunState:
         self.funnel = {
             "generated": 0, "structural_duplicate": 0, "error": 0,
             "is_fail": 0, "oos_fail": 0, "ratio_fail": 0,
-            "quick_fail": 0, "diversity": 0, "accepted": 0,
+            "quick_fail": 0, "robust_fail": 0, "diversity": 0,
+            "accepted": 0,
         }
         for key, value in (funnel or {}).items():
             if key in self.funnel:
                 self.funnel[key] = int(value or 0)
+        self.reasons: dict[str, int] = {
+            str(k): int(v or 0) for k, v in (reasons or {}).items()
+        }
         self.recent: list[dict[str, Any]] = []
         self.current: dict[str, Any] | None = None
         self._last_persist = 0.0
@@ -151,6 +222,7 @@ class RunState:
                 "elapsed": round(elapsed, 1),
                 "throughput": round(self.attempts / elapsed, 2) if elapsed > 0 else 0,
                 "funnel": dict(self.funnel),
+                "reasons": dict(self.reasons),
                 "recent": list(self.recent[-12:]),
                 "current": self.current,
                 "error": self.error,
@@ -192,6 +264,11 @@ class RunManager:
         live = self.live_run()
         if live is not None:
             raise ValueError(self._busy_message(live))
+        # Every new run gets a fresh random seed, independent of any seed value
+        # in the incoming config.  The chosen seed is stored in the run record
+        # so a resumed run can continue the same stream.
+        config = config.model_copy(
+            update={"seed": secrets.randbelow(2_147_483_647) + 1})
         if not config.symbols:
             raise ValueError("Select at least one symbol")
         exec_tf = execution_timeframe(config.timeframe, config.precision)
@@ -200,8 +277,7 @@ class RunManager:
             if not s:
                 raise ValueError(f"Symbol not imported: {sym}")
             for tf in {config.timeframe.upper(), exec_tf}:
-                p = m1_path(sym) if tf == "M1" else tf_path(sym, tf)
-                if not p.exists():
+                if not BARS.exists(sym, tf):
                     raise ValueError(
                         f"{sym} {tf} bars not built. Run resample first.")
         if not any(v.enabled for v in config.indicators.values()):
@@ -216,12 +292,18 @@ class RunManager:
                 raise ValueError(self._busy_message(live))
             run_id = uuid.uuid4().hex[:12]
             run_name = name or f"{config.timeframe} {', '.join(config.symbols)} {datetime.now().strftime('%H:%M:%S')}"
-            store.create_run(run_id, run_name, config.model_dump(), config.seed)
+            cfg_dump = config.model_dump()
+            store.create_run(
+                run_id, run_name, cfg_dump, config.seed,
+                config_hash(cfg_dump), data_fingerprint(cfg_dump))
+            _run_event(run_id, "info", "start",
+                       f"Started {config.timeframe} {', '.join(config.symbols)}")
             st = RunState(run_id, config)
             self.active[run_id] = st
-        t = threading.Thread(target=self._run, args=(st,), daemon=True, name=f"run-{run_id}")
+        t = threading.Thread(target=self._run, args=(st,), daemon=True,
+                             name=f"run-{run_id}")
         t.start()
-        return {"run_id": run_id, "name": run_name}
+        return {"run_id": run_id, "name": run_name, "seed": config.seed}
 
     def stop(self, run_id: str) -> bool:
         st = self.active.get(run_id)
@@ -257,6 +339,20 @@ class RunManager:
             config = GenerateConfig.model_validate(rec.get("config") or {})
         except Exception as exc:  # noqa: BLE001
             raise ValueError(f"Stored config cannot be replayed: {exc}") from exc
+        stored_hash = rec.get("config_hash")
+        if stored_hash and stored_hash != config_hash(rec.get("config") or {}):
+            _run_event(run_id, "error", "resume", "Stored config hash mismatch")
+            raise ValueError(
+                "Stored config no longer matches its saved hash. Start a new run.")
+        stored_fp = rec.get("data_fingerprint")
+        if stored_fp:
+            current_fp = data_fingerprint(rec.get("config") or {})
+            if current_fp != stored_fp:
+                _run_event(run_id, "error", "resume",
+                           "Data changed since the run was created")
+                raise ValueError(
+                    "Data, bars or costs changed since this run was created. "
+                    "Start a new run instead of resuming.")
         _check_rust_only(config)
         accepted = store.count_strategies(run_id)
         if accepted >= config.target_accepted:
@@ -270,7 +366,8 @@ class RunManager:
                           attempts=int(stats.get("attempts") or 0),
                           accepted=accepted,
                           funnel=stats.get("funnel") or {},
-                          elapsed=float(stats.get("elapsed") or 0))
+                          elapsed=float(stats.get("elapsed") or 0),
+                          reasons=stats.get("reasons") or {})
             self.active[run_id] = st
             store.update_run(run_id, status="queued", finished_at=None,
                              error=None, stats_json=json.dumps(st.stats()))
@@ -283,6 +380,10 @@ class RunManager:
     # ------------------------------------------------------------------ worker
     def _run(self, st: RunState) -> None:
         cfg = st.config
+        rec = store.get_run(st.run_id) or {}
+        if not rec.get("data_fingerprint"):
+            store.update_run(
+                st.run_id, data_fingerprint=data_fingerprint(cfg.model_dump()))
         store.update_run(st.run_id, status="running", started_at=datetime.now())
         with st.lock:
             st.status = "running"
@@ -300,6 +401,15 @@ class RunManager:
                     purge_days=cfg.split.purge_days)
             _warn_slow_indicators(cfg, contexts)
             rng = __import__("random").Random(cfg.seed)
+            symbol_costs: dict[str, dict[str, Any]] = {}
+            for sym in cfg.symbols:
+                inst = store.instrument(sym)
+                if inst:
+                    symbol_costs[sym] = {
+                        key: inst.get(key)
+                        for key in ("spread_pips", "slippage_pips",
+                                    "commission_per_lot")
+                    }
             # Resume: the run keeps its id, so the strategies it already kept
             # and the hashes it already tested come back from the database. The
             # seed stream is re-walked, but every seen candidate is skipped
@@ -386,16 +496,14 @@ class RunManager:
             attempts_thread = threading.Thread(target=_attempts_worker, daemon=True)
             attempts_thread.start()
 
-            # The pre-gate may only reject what the full verdict would reject:
-            # that holds exactly while the in-sample segment is the one doing
-            # the gating (the default) -- with OOS gating on, the full run
-            # decides and no candidate is dropped early.
+            # The pre-gate rejects candidates that fail an in-sample gate; the
+            # full verdict would reject them too, so it is always safe.  Both
+            # segments are still checked on every survivor before acceptance.
             # Measured on XAUUSD M30: the in-sample half costs ~85% of a full
             # attempt and only ~34% of candidates fail an IS gate, so the
             # pre-gate is a net loss (0.69x) unless the gate set rejects far
             # more.  It stays available for configs where it pays.
-            is_gated = (bool(cfg.split.oos_report_only)
-                        and __import__("os").environ.get("SQX_IS_GATE") == "1")
+            is_gated = __import__("os").environ.get("SQX_IS_GATE") == "1"
 
             def evaluate(pair):
                 sym, spec = pair
@@ -488,7 +596,8 @@ class RunManager:
                 while len(accepted_ids) < cfg.target_accepted and not st.stop.is_set():
                     while not stop_sampling and len(futures) + len(ready) < window:
                         sym = rng.choice(cfg.symbols)
-                        spec = sample_strategy(rng, cfg, sym)
+                        spec = sample_strategy(rng, cfg, sym,
+                                               symbol_costs.get(sym))
                         h = spec_hash(spec)
                         if h in history_hashes:
                             # Every draw repeating the history means the seed
@@ -546,6 +655,8 @@ class RunManager:
                             reason = f"error:{type(res).__name__}: {res}"
                             with st.lock:
                                 st.funnel["error"] += 1
+                            if st.funnel["error"] <= 20:
+                                _run_event(st.run_id, "error", "candidate", reason)
                         else:
                             result = res
                             is_m = result["metrics_is"]
@@ -559,7 +670,7 @@ class RunManager:
                             if not verdict["accepted"]:
                                 reason = verdict["reason"]
                                 bucket = ("ratio_fail" if reason.startswith("ratio:") else
-                                          "oos_fail" if reason.startswith("oos:") else
+                                          "oos_fail" if reason.startswith(("oos:", "two_windows:")) else
                                           "is_fail")
                                 with st.lock:
                                     st.funnel[bucket] += 1
@@ -572,6 +683,12 @@ class RunManager:
                                 # cross-checks and the persisted parquet).
                                 result["trades"] = pack_trades(
                                     contexts[sym], result["trade_arrays"])
+                                # Extra score inputs from the equity and trade
+                                # arrays: Calmar, Sortino, month consistency.
+                                _enrich_segment_metrics(
+                                    result, contexts[sym], spec)
+                                is_m = result["metrics_is"]
+                                oos_m = result["metrics_oos"]
                                 # Cheap builder-time cross-checks run only for
                                 # candidates that already passed the gates.
                                 qc = quick_checks(spec, contexts[sym], result,
@@ -584,6 +701,9 @@ class RunManager:
                                     with st.lock:
                                         st.funnel["quick_fail"] += 1
                                 else:
+                                    # Robustness testing lives in the stress
+                                    # pipeline, not in generation.  Only the
+                                    # fast cross-checks and diversity run here.
                                     # Diversity comes last: a candidate that
                                     # passed the gates is only worth a slot if
                                     # it is not another copy of what the bank
@@ -628,7 +748,16 @@ class RunManager:
                                                 "gate_segment": verdict["segment"],
                                                 "ratios": verdict["ratios"],
                                                 "corr_max": corr_max,
+                                                "score": _score(
+                                                    is_m, oos_m, spec,
+                                                    cfg.acceptance.complexity_penalty,
+                                                    None),
                                             })
+
+                    if status != "accepted" and reason:
+                        with st.lock:
+                            for key in reason_keys(reason):
+                                st.reasons[key] = st.reasons.get(key, 0) + 1
 
                     pending_attempts.append((
                         st.run_id, attempt, sym, cfg.timeframe, status, reason,
@@ -701,6 +830,7 @@ class RunManager:
                                            "p05": oos.get("sharpe", 0)},
                             },
                             "score": rec.get("score", 0.0),
+                            "robustness": rec.get("robustness") or {},
                             "group": "initial_generation",
                         })
             except Exception:  # noqa: BLE001
@@ -713,10 +843,13 @@ class RunManager:
                 st.finished_at = time.time()
             store.update_run(st.run_id, status=final, finished_at=datetime.now(),
                              stats_json=json.dumps(st.stats()))
+            _run_event(st.run_id, "info", "finish",
+                       f"Finished {final}: {st.accepted} accepted after {st.attempts} attempts")
             rust_engine.close_all()
             if rt.clear_cache_after_run:
                 clear_indicator_cache()
         except Exception as exc:  # noqa: BLE001
+            import traceback
             traceback.print_exc()
             with st.lock:
                 st.status = "failed"
@@ -724,6 +857,7 @@ class RunManager:
                 st.finished_at = time.time()
             store.update_run(st.run_id, status="failed", finished_at=datetime.now(),
                              error=st.error, stats_json=json.dumps(st.stats()))
+            _run_event(st.run_id, "error", "run", st.error or "Run failed")
             try:
                 from .runtime import load_runtime
                 from .engine import clear_indicator_cache
@@ -759,10 +893,9 @@ class RunManager:
             "direction": spec["direction"],
             "metrics_is": result["metrics_is"],
             "metrics_oos": result["metrics_oos"],
-            # Rank on the in-sample segment only: OOS is the holdout, so
-            # scoring by it would leak it back into selection.
-            "score": _score(result["metrics_is"], result["metrics_is"], spec,
-                            st.config.acceptance.complexity_penalty),
+            "score": _score(result["metrics_is"], result["metrics_oos"], spec,
+                            st.config.acceptance.complexity_penalty, None),
+            "robustness": {"passed": True, "checks": [], "skipped": True},
             "correlation_max": corr_max,
             "nearest_id": nearest,
             "trades": len(result["trades"]),

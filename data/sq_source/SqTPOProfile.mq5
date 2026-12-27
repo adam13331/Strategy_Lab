@@ -194,7 +194,7 @@ double lastTPOSesLow  = 0;
 int    lastTPONumBins = 0;
 
 //+------------------------------------------------------------------+
-void OnInit()
+int OnInit()
 {
    // SQUtils.fixAllowedRange equivalents
    ExtProfileRows  = (int)MathMax(10, MathMin(500, InpProfileRows));
@@ -257,6 +257,7 @@ void OnInit()
       string prefix = "TPO" + IntegerToString(ChartID()) + "_" + IntegerToString(InpSessionType) + "_";
       VPDisplayInit(prefix, MathMin(VP_MAX_HIST, MathMax(1, InpMaxDisplaySess)));
    }
+   return(INIT_SUCCEEDED);
 }
 
 //+------------------------------------------------------------------+

@@ -14,3 +14,6 @@ Requires-Dist: pyarrow>=18.0
 Requires-Dist: numba>=0.61
 Requires-Dist: typer>=0.15
 Requires-Dist: python-multipart>=0.0.12
+Provides-Extra: arctic
+Requires-Dist: arcticdb>=7.2; extra == "arctic"
+Requires-Dist: pandas<3,>=2.2; extra == "arctic"

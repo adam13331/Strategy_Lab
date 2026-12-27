@@ -7,7 +7,7 @@ from typing import Any, Callable
 import numpy as np
 
 from ..engine import Context
-from .config import OPTIONAL_STAGES, STAGE_LABELS, STAGES, StressConfig
+from .config import EXECUTION_ORDER, OPTIONAL_STAGES, STAGE_LABELS, STAGES, StressConfig
 from .stages import *
 from .tools import merge_stage_metrics
 
@@ -65,7 +65,7 @@ def run_pipeline(spec: dict[str, Any], ctx: Context, cfg: StressConfig,
     }
 
     stopped = False
-    for key in STAGES:
+    for key in EXECUTION_ORDER:
         stage_cfg = cfg.stage_config(key)
         if not stage_cfg.enabled:
             if key in OPTIONAL_STAGES:
@@ -102,6 +102,9 @@ def run_pipeline(spec: dict[str, Any], ctx: Context, cfg: StressConfig,
         if not result.get("passed"):
             all_passed = False
 
+    # Report stages in the canonical order, even though execution uses the
+    # cheapest-first order above.
+    stages = {k: stages[k] for k in STAGES if k in stages}
     enabled = cfg.enabled_stages()
     survival = bool(all_passed and enabled
                     and all(stages[k].get("passed") for k in enabled))

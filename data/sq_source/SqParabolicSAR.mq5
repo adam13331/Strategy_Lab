@@ -26,7 +26,7 @@ double               ExtSarMaximum;
 //+------------------------------------------------------------------+
 //| Custom indicator initialization function                         |
 //+------------------------------------------------------------------+
-void OnInit()
+int OnInit()
   {
 //--- checking input data
    if(InpSARStep<0.0)
@@ -59,7 +59,8 @@ void OnInit()
    ExtLastRevPos=0;
    ExtDirectionLong=false;
 //----
-  }
+     return(INIT_SUCCEEDED);
+}
 //+------------------------------------------------------------------+
 //| Custom indicator iteration function                              |
 //+------------------------------------------------------------------+

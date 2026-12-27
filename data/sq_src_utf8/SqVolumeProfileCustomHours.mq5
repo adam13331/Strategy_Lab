@@ -1,1 +1,767 @@
-⼯⴫ⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭ⬭⼊簯††††††††††††††††煓潖畬敭牐景汩䍥獵潴䡭畯獲洮㕱††੼⼯⁼†††††††††††††潃祰楲桧⁴挨 〲㘲‬瑓慲整祧畑湡⁴⹳⹲⹯簠⼊簯††††††††††††††††††栠瑴㩰⼯睷⹷瑳慲整祧畱湡⹴潣⁭੼⼯⴫ⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭ⬭⌊牰灯牥祴挠灯特杩瑨†∠潃祰楲桧⁴挨 〲㘲‬瑓慲整祧畑湡⁴⹳⹲⹯ਢ瀣潲数瑲⁹楬歮††††栢瑴㩰⼯睷⹷瑳慲整祧畱湡⹴潣≭⌊牰灯牥祴瘠牥楳湯††∠⸲〰ਢ瀣潲数瑲⁹敤捳楲瑰潩⁮嘢汯浵⁥牐景汩⁥畃瑳浯䠠畯獲ⴠ洠物潲獲䨠癡⁡潖畬敭牐景汩䍥獵潴䡭畯獲ਢ⌊湩汣摵⁥⸢⼮湉汣摵⽥煓偖楄灳慬⹹煭≨⌊牰灯牥祴椠摮捩瑡牯损慨瑲睟湩潤੷瀣潲数瑲⁹湩楤慣潴彲畢晦牥⁳㤲⌊牰灯牥祴椠摮捩瑡牯灟潬獴†㈠ਹ⌊牰灯牥祴椠摮捩瑡牯江扡汥‱∠佐≃⌊牰灯牥祴椠摮捩瑡牯瑟灹ㅥ†䐠䅒彗䥌䕎⌊牰灯牥祴椠摮捩瑡牯损汯牯‱挠牬教汬睯⌊牰灯牥祴椠摮捩瑡牯睟摩桴‱㈠ਊ瀣潲数瑲⁹湩楤慣潴彲慬敢㉬†嘢䡁ਢ瀣潲数瑲⁹湩楤慣潴彲祴数′†剄坁䱟义੅瀣潲数瑲⁹湩楤慣潴彲潣潬㉲†汣䝲敲湥⌊牰灯牥祴椠摮捩瑡牯睟摩桴′ㄠਊ瀣潲数瑲⁹湩楤慣潴彲慬敢㍬†嘢䱁ਢ瀣潲数瑲⁹湩楤慣潴彲祴数″†剄坁䱟义੅瀣潲数瑲⁹湩楤慣潴彲潣潬㍲†汣䝲敲湥⌊牰灯牥祴椠摮捩瑡牯睟摩桴″ㄠਊ瀣潲数瑲⁹湩楤慣潴彲慬敢㑬†䤢䡂ਢ瀣潲数瑲⁹湩楤慣潴彲祴数‴†剄坁䱟义੅瀣潲数瑲⁹湩楤慣潴彲潣潬㑲†汣䑲摯敧䉲畬੥瀣潲数瑲⁹湩楤慣潴彲瑳汹㑥†呓䱙彅䅄䡓⌊牰灯牥祴椠摮捩瑡牯睟摩桴‴ㄠਊ瀣潲数瑲⁹湩楤慣潴彲慬敢㕬†䤢䱂ਢ瀣潲数瑲⁹湩楤慣潴彲祴数‵†剄坁䱟义੅瀣潲数瑲⁹湩楤慣潴彲潣潬㕲†汣䑲摯敧䉲畬੥瀣潲数瑲⁹湩楤慣潴彲瑳汹㕥†呓䱙彅䅄䡓⌊牰灯牥祴椠摮捩瑡牯睟摩桴‵ㄠਊ瀣潲数瑲⁹湩楤慣潴彲慬敢㙬†䠢乖∱⌊牰灯牥祴椠摮捩瑡牯瑟灹㙥†䐠䅒彗䥌䕎⌊牰灯牥祴椠摮捩瑡牯损汯牯‶挠牬畐灲敬⌊牰灯牥祴椠摮捩瑡牯睟摩桴‶ㄠਊ瀣潲数瑲⁹湩楤慣潴彲慬敢㝬†䠢乖∲⌊牰灯牥祴椠摮捩瑡牯瑟灹㝥†䐠䅒彗䥌䕎⌊牰灯牥祴椠摮捩瑡牯损汯牯‷挠牬畐灲敬⌊牰灯牥祴椠摮捩瑡牯睟摩桴‷ㄠਊ瀣潲数瑲⁹湩楤慣潴彲慬敢㡬†䠢乖∳⌊牰灯牥祴椠摮捩瑡牯瑟灹㡥†䐠䅒彗䥌䕎⌊牰灯牥祴椠摮捩瑡牯损汯牯‸挠牬畐灲敬⌊牰灯牥祴椠摮捩瑡牯睟摩桴‸ㄠਊ瀣潲数瑲⁹湩楤慣潴彲慬敢㥬†䠢乖∴⌊牰灯牥祴椠摮捩瑡牯瑟灹㥥†䐠䅒彗䥌䕎⌊牰灯牥祴椠摮捩瑡牯损汯牯‹挠牬畐灲敬⌊牰灯牥祴椠摮捩瑡牯睟摩桴‹ㄠਊ瀣潲数瑲⁹湩楤慣潴彲慬敢ㅬ‰䠢乖∵⌊牰灯牥祴椠摮捩瑡牯瑟灹ㅥ‰䐠䅒彗䥌䕎⌊牰灯牥祴椠摮捩瑡牯损汯牯〱挠牬畐灲敬⌊牰灯牥祴椠摮捩瑡牯睟摩桴〱ㄠਊ瀣潲数瑲⁹湩楤慣潴彲慬敢ㅬ‱䰢乖∱⌊牰灯牥祴椠摮捩瑡牯瑟灹ㅥ‱䐠䅒彗䥌䕎⌊牰灯牥祴椠摮捩瑡牯损汯牯ㄱ挠牬牏湡敧⌊牰灯牥祴椠摮捩瑡牯睟摩桴ㄱㄠਊ瀣潲数瑲⁹湩楤慣潴彲慬敢ㅬ′䰢乖∲⌊牰灯牥祴椠摮捩瑡牯瑟灹ㅥ′䐠䅒彗䥌䕎⌊牰灯牥祴椠摮捩瑡牯损汯牯㈱挠牬牏湡敧⌊牰灯牥祴椠摮捩瑡牯睟摩桴㈱ㄠਊ瀣潲数瑲⁹湩楤慣潴彲慬敢ㅬ″䰢乖∳⌊牰灯牥祴椠摮捩瑡牯瑟灹ㅥ″䐠䅒彗䥌䕎⌊牰灯牥祴椠摮捩瑡牯损汯牯㌱挠牬牏湡敧⌊牰灯牥祴椠摮捩瑡牯睟摩桴㌱ㄠਊ瀣潲数瑲⁹湩楤慣潴彲慬敢ㅬ‴䰢乖∴⌊牰灯牥祴椠摮捩瑡牯瑟灹ㅥ‴䐠䅒彗䥌䕎⌊牰灯牥祴椠摮捩瑡牯损汯牯㐱挠牬牏湡敧⌊牰灯牥祴椠摮捩瑡牯睟摩桴㐱ㄠਊ瀣潲数瑲⁹湩楤慣潴彲慬敢ㅬ‵䰢乖∵⌊牰灯牥祴椠摮捩瑡牯瑟灹ㅥ‵䐠䅒彗䥌䕎⌊牰灯牥祴椠摮捩瑡牯损汯牯㔱挠牬牏湡敧⌊牰灯牥祴椠摮捩瑡牯睟摩桴㔱ㄠਊ瀣潲数瑲⁹湩楤慣潴彲慬敢ㅬ‶嘢佐≃⌊牰灯牥祴椠摮捩瑡牯瑟灹ㅥ‶䐠䅒彗䥌䕎⌊牰灯牥祴椠摮捩瑡牯损汯牯㘱挠牬煁慵⌊牰灯牥祴椠摮捩瑡牯睟摩桴㘱ㄠਊ瀣潲数瑲⁹湩楤慣潴彲慬敢ㅬ‷嘢䡁ਢ瀣潲数瑲⁹湩楤慣潴彲祴数㜱†剄坁䱟义੅瀣潲数瑲⁹湩楤慣潴彲潣潬ㅲ‷汣䝲敲湥⌊牰灯牥祴椠摮捩瑡牯睟摩桴㜱ㄠਊ瀣潲数瑲⁹湩楤慣潴彲慬敢ㅬ‸嘢䱁ਢ瀣潲数瑲⁹湩楤慣潴彲祴数㠱†剄坁䱟义੅瀣潲数瑲⁹湩楤慣潴彲潣潬ㅲ‸汣䝲敲湥⌊牰灯牥祴椠摮捩瑡牯睟摩桴㠱ㄠਊ瀣潲数瑲⁹湩楤慣潴彲慬敢ㅬ‹䈢汵偬䍏ਢ瀣潲数瑲⁹湩楤慣潴彲祴数㤱†剄坁也乏੅⌊牰灯牥祴椠摮捩瑡牯江扡汥〲∠敂牡佐≃⌊牰灯牥祴椠摮捩瑡牯瑟灹㉥‰䐠䅒彗低䕎ਊ瀣潲数瑲⁹湩楤慣潴彲慬敢㉬‱吢瑯污潖畬敭ਢ瀣潲数瑲⁹湩楤慣潴彲祴数ㄲ†剄坁也乏੅瀣潲数瑲⁹湩楤慣潴彲潣潬㉲‱汣䝲慲੹⌊牰灯牥祴椠摮捩瑡牯江扡汥㈲∠潔慴䉬汵噬汯浵≥⌊牰灯牥祴椠摮捩瑡牯瑟灹㉥′䐠䅒彗低䕎⌊牰灯牥祴椠摮捩瑡牯损汯牯㈲挠牬片敥੮⌊牰灯牥祴椠摮捩瑡牯江扡汥㌲∠潔慴䉬慥噲汯浵≥⌊牰灯牥祴椠摮捩瑡牯瑟灹㉥″䐠䅒彗低䕎⌊牰灯牥祴椠摮捩瑡牯损汯牯㌲挠牬敒੤⼊⴯ⴭ䈠晵敦⁲㌲›敄瑬⁡吨瑯污畂汬潖畬敭ⴠ吠瑯污敂牡潖畬敭਩瀣潲数瑲⁹湩楤慣潴彲慬敢㉬‴䐢汥慴ਢ瀣潲数瑲⁹湩楤慣潴彲祴数㐲†剄坁也乏੅⼊⴯ⴭ䈠晵敦⁲㐲›敄瑬偡䍏⠠佐⁃桳晩⁴獶瀠敲楶畯⁳敳獳潩⥮⌊牰灯牥祴椠摮捩瑡牯江扡汥㔲∠敄瑬偡䍏ਢ瀣潲数瑲⁹湩楤慣潴彲祴数㔲†剄坁也乏੅⼊⴯ⴭ䈠晵敦⁲㔲›敄瑬噡⁁嘨⁁業灤楯瑮猠楨瑦瘠⁳牰癥潩獵猠獥楳湯਩瀣潲数瑲⁹湩楤慣潴彲慬敢㉬‶䐢汥慴䅖ਢ瀣潲数瑲⁹湩楤慣潴彲祴数㘲†剄坁也乏੅⼊⴯ⴭ䈠晵敦⁲㘲›牐景汩剥湡敧⠠敳獳潩⁮楨桧ⴠ猠獥楳湯氠睯਩瀣潲数瑲⁹湩楤慣潴彲慬敢㉬‷倢潲楦敬慒杮≥⌊牰灯牥祴椠摮捩瑡牯瑟灹㉥‷䐠䅒彗低䕎ਊ⼯ⴭ‭畂晦牥㈠㨷倠䍏捐啴⁰倨䍏搠獩慴据⁥牦浯琠灯漠⁦牰景汩⁥獡┠਩瀣潲数瑲⁹湩楤慣潴彲慬敢㉬‸倢䍏捐啴≰⌊牰灯牥祴椠摮捩瑡牯瑟灹㉥‸䐠䅒彗低䕎ਊ⼯ⴭ‭畂晦牥㈠㨸倠䍏捐䑴睯⁮倨䍏搠獩慴据⁥牦浯戠瑯潴⁭景瀠潲楦敬愠⁳⤥⌊牰灯牥祴椠摮捩瑡牯江扡汥㤲∠佐偃瑣潄湷ਢ瀣潲数瑲⁹湩楤慣潴彲祴数㤲†剄坁也乏੅⼊⴯ⴭ䤠灮瑵瀠牡浡瑥牥ੳ湩異⁴湩⁴†䤠灮敓獳潩卮慴瑲潈牵⁳†㴠㠠※††⼠ 敓獳潩⁮瑳牡⁴潨牵⠠ⴰ㌲਩湩異⁴湩⁴†䤠灮敓獳潩卮慴瑲楍畮整⁳㴠〠※††⼠ 敓獳潩⁮瑳牡⁴業畮整⁳〨㔭⤹椊灮瑵椠瑮††湉印獥楳湯湅䡤畯獲†††‽㘱※††⼯匠獥楳湯攠摮栠畯⁲〨㈭⤳椊灮瑵椠瑮††湉印獥楳湯湅䵤湩瑵獥††‽㬰†††⼯匠獥楳湯攠摮洠湩瑵獥⠠ⴰ㤵਩湩異⁴湩⁴†䤠灮敓獳潩䵮摯⁥††††㴠ㄠ※††⼠ 㴱牐癥潩獵‬㴲捁畴污椊灮瑵椠瑮††湉偰潲楦敬潒獷†††††‽㔱㬰††⼯倠楲散戠湩⁳刨湡敧䈭獡摥洠摯⥥椊灮瑵椠瑮††湉䉰湩楓敺潍敤†††††‽㬲†††⼯ㄠ刽湡敧䈭獡摥‬㴲楆數⁤楔正匠穩੥湩異⁴湩⁴†䤠灮楔正偳牥楂⁮††††㴠㌠※††⼠ 楔正⁳数⁲楢⁮䘨硩摥洠摯⥥椊灮瑵搠畯汢⁥湉噰污敵牁慥捐⁴††††‽〷〮※†⼯嘠污敵䄠敲⁡ਥ湩異⁴湩⁴†䤠灮癈䍮畯瑮††††††㴠㔠※††⼠ 噈⁎潮敤⁳ㄨㄭ⤰椊灮瑵椠瑮††湉䡰湶桔敲桳汯偤瑣†††‽〲※††⼯䴠湩┠映牯䠠乖椊灮瑵椠瑮††湉䱰湶桔敲桳汯偤瑣†††‽〴※††⼯䴠硡┠映牯䰠乖椊灮瑵戠潯⁬†湉䕰慮汢䱥乖††††††‽慦獬㭥†⼯䔠慮汢⁥噌⁎敤整瑣潩੮湩異⁴潢汯†䤠灮湅扡敬䍖⁐†††††㴠映污敳※⼠ 湅扡敬嘠汯浵⁥汃獵整⁲牐景汩੥湩異⁴潤扵敬䤠灮汃獵整卲牰慥⁤†††㴠㘠〮※†⼠ 䍖⁐慇獵楳湡猠杩慭椊灮瑵椠瑮††湉䵰硡汃獵整䍲湥整獲††‽㬲†††⼯嘠偃洠硡挠畬瑳牥瀠慥獫椊灮瑵椠瑮††湉䥰䵂湩瑵獥††††††‽㬰†††⼯䤠⁂癯牥楲敤椠⁮業畮整⁳〨㴠㘠洰湩搠晥畡瑬਩湩異⁴潤扵敬䤠灮楔正楓敺癏牥楲敤††㴠〠※††⼠ 楔正猠穩⁥癯牥楲敤映潲⁭兓⁘〨㴠愠瑵ⵯ敤整瑣瘠慩匠䵙佂彌剔䑁彅䥔䭃卟婉⥅ਊ⼯ⴭ‭楄灳慬⁹慰慲敭整獲⠠楶畳污瀠潲楦敬漠⁮档牡⥴椊灮瑵戠潯⁬†湉印潨偷潲楦敬†††††‽牴敵※†⼯匠潨⁷楶畳污瀠潲楦敬漠⁮档牡ੴ湩異⁴潢汯†䤠灮桓睯䅖桓摡湩⁧†††㴠琠畲㭥†⼠ 桓睯嘠污敵䄠敲⁡桳摡湩੧湩異⁴潢汯†䤠灮桓睯䉉潂⁸†††††㴠琠畲㭥†⼠ 桓睯䤠楮楴污䈠污湡散戠硯椊灮瑵戠潯⁬†湉印潨䱷癥汥慌敢獬†††‽牴敵※†⼯匠潨⁷敬敶⁬慬敢獬⠠佐ⱃ嘠䡁‬⸮⤮椊灮瑵戠潯⁬†湉印潨卷慴獴††††††‽慦獬㭥†⼯匠潨⁷敳獳潩⁮瑳瑡獩楴獣瀠湡汥椊灮瑵椠瑮††湉䵰硡楄灳慬卹獥⁳†††‽㔱※††⼯䴠硡猠獥楳湯⁳潴搠獩汰祡⠠ⴱ〵਩⼊⴯ⴭ传瑵異⁴畢晦牥ੳ潤扵敬倠䍏畂晦牥嵛‬䅖䉈晵敦孲ⱝ嘠䱁畂晦牥嵛‬䉉䉈晵敦孲ⱝ䤠䱂畂晦牥嵛਻潤扵敬䠠乖䈱晵敦孲ⱝ䠠乖䈲晵敦孲ⱝ䠠乖䈳晵敦孲ⱝ䠠乖䈴晵敦孲ⱝ䠠乖䈵晵敦孲㭝搊畯汢⁥噌ㅎ畂晦牥嵛‬噌㉎畂晦牥嵛‬噌㍎畂晦牥嵛‬噌㑎畂晦牥嵛‬噌㕎畂晦牥嵛਻潤扵敬嘠佐䉃晵敦孲ⱝ嘠䅖䉈晵敦孲ⱝ嘠䅖䉌晵敦孲㭝搊畯汢⁥畂汬佐䉃晵敦孲ⱝ䈠慥偲䍏畂晦牥嵛਻潤扵敬吠瑯污潖畬敭畂晦牥嵛‬潔慴䉬汵噬汯浵䉥晵敦孲ⱝ吠瑯污敂牡潖畬敭畂晦牥嵛਻潤扵敬䐠汥慴畂晦牥嵛‬敄瑬偡䍏畂晦牥嵛‬敄瑬噡䉁晵敦孲ⱝ倠潲楦敬慒杮䉥晵敦孲ⱝ倠䍏捐啴䉰晵敦孲ⱝ倠䍏捐䑴睯䉮晵敦孲㭝ਊ搣晥湩⁥䅍彘䥂华㈠〰ਰ潤扵敬瘠汯浵䉥湩孳ⱝ戠汵噬汯浵䉥湩孳ⱝ戠慥噲汯浵䉥湩孳ⱝ挠畬瑳牥楂獮嵛਻搊瑡瑥浩⁥畣牲湥却獥楳湯瑓牡⁴‽ⰰ挠牵敲瑮敓獳潩䕮摮㴠〠਻慤整楴敭瀠敲卶獥楳湯瑓牡⁴‽ⰰ瀠敲卶獥楳湯湅⁤‽㬰ਊ潤扵敬瀠敲偶䍏㴠〠‬牰癥䅖⁈‽ⰰ瀠敲噶䱁㴠〠਻潤扵敬瀠敲䥶䡂㴠〠‬牰癥䉉⁌‽㬰搊畯汢⁥牰癥噈孎崵‬牰癥噌孎崵਻潤扵敬瀠敲噶佐⁃‽ⰰ瀠敲噶䅖⁈‽ⰰ瀠敲噶䅖⁌‽㬰搊畯汢⁥牰癥畂汬佐⁃‽ⰰ瀠敲䉶慥偲䍏㴠〠਻潤扵敬瀠敲呶瑯污潖畬敭㴠〠‬牰癥潔慴䉬汵噬汯浵⁥‽ⰰ瀠敲呶瑯污敂牡潖畬敭㴠〠਻潤扵敬瀠敲䑶汥慴㴠〠‬牰癥敄瑬偡䍏㴠〠‬牰癥敄瑬噡⁁‽ⰰ瀠敲偶潲楦敬慒杮⁥‽ⰰ瀠敲偶䍏捐啴⁰‽ⰰ瀠敲偶䍏捐䑴睯⁮‽㬰ਊ⼯ⴭ‭牐癥潩獵猭獥楳湯琠慲正湩⁧潦⁲敄瑬偡䍏⼠䐠汥慴䅖搊畯汢⁥牰癥牐癥佐⁃‽ⰰ瀠敲偶敲噶䵁摩㴠〠਻椊瑮䔠瑸牐景汩剥睯㭳搊畯汢⁥硅噴污敵牁慥捐㭴椊瑮氠獡乴浵楂獮㴠〠਻⼊⴯ⴭ䐠獩汰祡琠慲正湩੧潤扵敬氠獡却獥楳湯楈桧㴠〠਻潤扵敬氠獡却獥楳湯潌⁷㴠〠਻⼊⬯ⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭਫ潶摩传䥮楮⡴਩੻†䔠瑸牐景汩剥睯⁳㴠⠠湩⥴慍桴慍⡸〱‬慍桴楍⡮〵ⰰ䤠灮牐景汩剥睯⥳㬩 †硅噴污敵牁慥捐⁴‽慍桴慍⡸〳〮‬慍桴楍⡮㔹〮‬湉噰污敵牁慥捐⥴㬩ਊ†䄠牲祡敒楳敺瘨汯浵䉥湩ⱳ䴠塁䉟义⥓਻†䄠牲祡敒楳敺戨汵噬汯浵䉥湩ⱳ䴠塁䉟义⥓਻†䄠牲祡敒楳敺戨慥噲汯浵䉥湩ⱳ䴠塁䉟义⥓਻†䄠牲祡敒楳敺挨畬瑳牥楂獮‬䅍彘䥂华㬩 †牁慲䥹楮楴污穩⡥潶畬敭楂獮‬⸰⤰਻†䄠牲祡湉瑩慩楬敺戨汵噬汯浵䉥湩ⱳ〠〮㬩 †牁慲䥹楮楴污穩⡥敢牡潖畬敭楂獮‬⸰⤰਻†䄠牲祡湉瑩慩楬敺挨畬瑳牥楂獮‬⸰⤰਻ †敓䥴摮硥畂晦牥〨‬倠䍏畂晦牥‬䤠䑎䍉呁剏䑟呁⥁਻†匠瑥湉敤䉸晵敦⡲ⰱ†䅖䉈晵敦Ⱳ†义䥄䅃佔归䅄䅔㬩 †敓䥴摮硥畂晦牥㈨‬嘠䱁畂晦牥‬䤠䑎䍉呁剏䑟呁⥁਻†匠瑥湉敤䉸晵敦⡲ⰳ†䉉䉈晵敦Ⱳ†义䥄䅃佔归䅄䅔㬩 †敓䥴摮硥畂晦牥㐨‬䤠䱂畂晦牥‬䤠䑎䍉呁剏䑟呁⥁਻†匠瑥湉敤䉸晵敦⡲ⰵ†噈ㅎ畂晦牥‬义䥄䅃佔归䅄䅔㬩 †敓䥴摮硥畂晦牥㘨‬䠠乖䈲晵敦Ⱳ䤠䑎䍉呁剏䑟呁⥁਻†匠瑥湉敤䉸晵敦⡲ⰷ†噈㍎畂晦牥‬义䥄䅃佔归䅄䅔㬩 †敓䥴摮硥畂晦牥㠨‬䠠乖䈴晵敦Ⱳ䤠䑎䍉呁剏䑟呁⥁਻†匠瑥湉敤䉸晵敦⡲ⰹ†噈㕎畂晦牥‬义䥄䅃佔归䅄䅔㬩 †敓䥴摮硥畂晦牥ㄨⰰ䰠乖䈱晵敦Ⱳ䤠䑎䍉呁剏䑟呁⥁਻†匠瑥湉敤䉸晵敦⡲ㄱ‬噌㉎畂晦牥‬义䥄䅃佔归䅄䅔㬩 †敓䥴摮硥畂晦牥ㄨⰲ䰠乖䈳晵敦Ⱳ䤠䑎䍉呁剏䑟呁⥁਻†匠瑥湉敤䉸晵敦⡲㌱‬噌㑎畂晦牥‬义䥄䅃佔归䅄䅔㬩 †敓䥴摮硥畂晦牥ㄨⰴ䰠乖䈵晵敦Ⱳ䤠䑎䍉呁剏䑟呁⥁਻†匠瑥湉敤䉸晵敦⡲㔱‬偖䍏畂晦牥‬义䥄䅃佔归䅄䅔㬩 †敓䥴摮硥畂晦牥ㄨⰶ嘠䅖䉈晵敦Ⱳ䤠䑎䍉呁剏䑟呁⥁਻†匠瑥湉敤䉸晵敦⡲㜱‬噖䱁畂晦牥‬义䥄䅃佔归䅄䅔㬩 †敓䥴摮硥畂晦牥ㄨⰸ䈠汵偬䍏畂晦牥‬义䥄䅃佔归䅄䅔㬩 †敓䥴摮硥畂晦牥ㄨⰹ䈠慥偲䍏畂晦牥‬义䥄䅃佔归䅄䅔㬩 †敓䥴摮硥畂晦牥㈨ⰰ吠瑯污潖畬敭畂晦牥‬义䥄䅃佔归䅄䅔㬩 †敓䥴摮硥畂晦牥㈨ⰱ吠瑯污畂汬潖畬敭畂晦牥‬义䥄䅃佔归䅄䅔㬩 †敓䥴摮硥畂晦牥㈨ⰲ吠瑯污敂牡潖畬敭畂晦牥‬义䥄䅃佔归䅄䅔㬩 †敓䥴摮硥畂晦牥㈨ⰳ䐠汥慴畂晦牥‬义䥄䅃佔归䅄䅔㬩 †敓䥴摮硥畂晦牥㈨ⰴ䐠汥慴佐䉃晵敦Ⱳ䤠䑎䍉呁剏䑟呁⥁਻†匠瑥湉敤䉸晵敦⡲㔲‬敄瑬噡䉁晵敦Ⱳ䤠䑎䍉呁剏䑟呁⥁਻†匠瑥湉敤䉸晵敦⡲㘲‬牐景汩剥湡敧畂晦牥‬义䥄䅃佔归䅄䅔㬩 †敓䥴摮硥畂晦牥㈨ⰷ倠䍏捐啴䉰晵敦Ⱳ䤠䑎䍉呁剏䑟呁⥁਻†匠瑥湉敤䉸晵敦⡲㠲‬佐偃瑣潄湷畂晦牥‬义䥄䅃佔归䅄䅔㬩ਊ†䄠牲祡敓䅴即牥敩⡳佐䉃晵敦Ⱳ琠畲⥥※䄠牲祡敓䅴即牥敩⡳䅖䉈晵敦Ⱳ琠畲⥥਻†䄠牲祡敓䅴即牥敩⡳䅖䉌晵敦Ⱳ琠畲⥥※䄠牲祡敓䅴即牥敩⡳䉉䉈晵敦Ⱳ琠畲⥥਻†䄠牲祡敓䅴即牥敩⡳䉉䉌晵敦Ⱳ琠畲⥥਻†䄠牲祡敓䅴即牥敩⡳噈ㅎ畂晦牥‬牴敵㬩䄠牲祡敓䅴即牥敩⡳噈㉎畂晦牥‬牴敵㬩 †牁慲卹瑥獁敓楲獥䠨乖䈳晵敦Ⱳ琠畲⥥※牁慲卹瑥獁敓楲獥䠨乖䈴晵敦Ⱳ琠畲⥥਻†䄠牲祡敓䅴即牥敩⡳噈㕎畂晦牥‬牴敵㬩 †牁慲卹瑥獁敓楲獥䰨乖䈱晵敦Ⱳ琠畲⥥※牁慲卹瑥獁敓楲獥䰨乖䈲晵敦Ⱳ琠畲⥥਻†䄠牲祡敓䅴即牥敩⡳噌㍎畂晦牥‬牴敵㬩䄠牲祡敓䅴即牥敩⡳噌㑎畂晦牥‬牴敵㬩 †牁慲卹瑥獁敓楲獥䰨乖䈵晵敦Ⱳ琠畲⥥਻†䄠牲祡敓䅴即牥敩⡳偖䍏畂晦牥‬牴敵㬩䄠牲祡敓䅴即牥敩⡳噖䡁畂晦牥‬牴敵㬩 †牁慲卹瑥獁敓楲獥嘨䅖䉌晵敦Ⱳ琠畲⥥਻†䄠牲祡敓䅴即牥敩⡳畂汬佐䉃晵敦Ⱳ琠畲⥥※牁慲卹瑥獁敓楲獥䈨慥偲䍏畂晦牥‬牴敵㬩 †牁慲卹瑥獁敓楲獥吨瑯污潖畬敭畂晦牥‬牴敵㬩 †牁慲卹瑥獁敓楲獥吨瑯污畂汬潖畬敭畂晦牥‬牴敵㬩 †牁慲卹瑥獁敓楲獥吨瑯污敂牡潖畬敭畂晦牥‬牴敵㬩 †牁慲卹瑥獁敓楲獥䐨汥慴畂晦牥‬牴敵㬩 †牁慲卹瑥獁敓楲獥䐨汥慴佐䉃晵敦Ⱳ琠畲⥥਻†䄠牲祡敓䅴即牥敩⡳敄瑬噡䉁晵敦Ⱳ琠畲⥥਻†䄠牲祡敓䅴即牥敩⡳牐景汩剥湡敧畂晦牥‬牴敵㬩 †牁慲卹瑥獁敓楲獥倨䍏捐啴䉰晵敦Ⱳ琠畲⥥਻†䄠牲祡敓䅴即牥敩⡳佐偃瑣潄湷畂晦牥‬牴敵㬩ਊ†⼠ ‰‽敬敶⁬潮⁴湫睯⁮敹⁴漨⁲潮氠癥汥映畯摮㨩渠瑯搠慲湷‬畢⁴潃祰畂晦牥猠楴汬爠瑥牵獮〠氠歩⁥桴⁥慊慶猠楮灰瑥 †潦⡲湩⁴癥㴠〠※癥㰠‽㜱※癥⬫ 汐瑯湉敤卸瑥潄扵敬攨ⱶ倠佌彔䵅呐彙䅖啌ⱅ〠〮㬩ਊ†䤠摮捩瑡牯敓䥴瑮来牥䤨䑎䍉呁剏䑟䝉呉ⱓ张楄楧獴㬩ਊ†猠牴湩⁧楢䑮獥⁣‽䤨灮楂卮穩䵥摯⁥㴽㈠ ‿∨≆⬠䤠瑮来牥潔瑓楲杮䤨灮楔正偳牥楂⥮ ›湉整敧呲卯牴湩⡧硅側潲楦敬潒獷㬩 †湉楤慣潴卲瑥瑓楲杮䤨䑎䍉呁剏卟佈呒䅎䕍ਬ†††嘢䍐⡈•‫湉整敧呲卯牴湩⡧湉印獥楳湯瑓牡䡴畯獲 ‫㨢•‫湉整敧呲卯牴湩⡧湉印獥楳湯瑓牡䵴湩瑵獥 ਫ†††ⴢ•‫湉整敧呲卯牴湩⡧湉印獥楳湯湅䡤畯獲 ‫㨢•‫湉整敧呲卯牴湩⡧湉印獥楳湯湅䵤湩瑵獥 ਫ†††Ⱒ•‫楢䑮獥⁣‫Ⱒ•‫潄扵敬潔瑓楲杮䔨瑸慖畬䅥敲偡瑣‬⤰⬠∠∩㬩ਊ†删獥瑥敓獳潩卮慴整⤨਻ †⼯䤠楮楴污穩⁥楶畳污搠獩汰祡 †晩䤨灮桓睯牐景汩⥥ †੻†††瑳楲杮瀠敲楦⁸‽嘢䍐≈⬠䤠瑮来牥潔瑓楲杮䌨慨瑲䑉⤨ ‫弢•‫湉整敧呲卯牴湩⡧湉印獥楳湯瑓牡䡴畯獲ㄪ〰䤫灮敓獳潩䕮摮潈牵⥳⬠∠≟਻†††偖楄灳慬䥹楮⡴牰晥硩‬慍桴楍⡮偖䵟塁䡟卉ⱔ䴠瑡䵨硡ㄨ‬湉䵰硡楄灳慬卹獥⥳⤩਻†††彧灶桓睯瑓瑡⁳‽湉印潨卷慴獴਻†素紊ਊ⼯⴫ⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭ⬭瘊楯⁤湏敄湩瑩挨湯瑳椠瑮爠慥潳⥮笊 †晩䤨灮桓睯牐景汩⥥ ††嘠䑐獩汰祡敄湩瑩⤨਻੽⼊⬯ⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭਫ潶摩传䍮慨瑲癅湥⡴潣獮⁴湩⁴摩‬潣獮⁴潬杮☠灬牡浡‬潣獮⁴潤扵敬☠灤牡浡‬潣獮⁴瑳楲杮☠灳牡浡਩੻†椠⡦湉印潨偷潲楦敬਩†††偖楄灳慬佹䍮慨瑲癅湥⡴摩‬灬牡浡‬灤牡浡‬灳牡浡㬩紊ਊ⼯⴫ⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭ⬭瘊楯⁤敒敳却獥楳湯瑓瑡⡥਩੻†挠牵敲瑮敓獳潩卮慴瑲㴠〠※畣牲湥却獥楳湯湅⁤‽㬰 †牰癥敓獳潩卮慴瑲㴠〠※牰癥敓獳潩䕮摮㴠〠਻†瀠敲偶䍏㴠〠※牰癥䅖⁈‽㬰瀠敲噶䱁㴠〠਻†瀠敲䥶䡂㴠〠※牰癥䉉⁌‽㬰 †牁慲䥹楮楴污穩⡥牰癥噈ⱎ〠〮㬩䄠牲祡湉瑩慩楬敺瀨敲䱶乖‬⸰⤰਻†瀠敲噶佐⁃‽㬰瀠敲噶䅖⁈‽㬰瀠敲噶䅖⁌‽㬰 †牰癥畂汬佐⁃‽㬰瀠敲䉶慥偲䍏㴠〠਻†瀠敲呶瑯污潖畬敭㴠〠※牰癥潔慴䉬汵噬汯浵⁥‽㬰瀠敲呶瑯污敂牡潖畬敭㴠〠਻†瀠敲䑶汥慴㴠〠※牰癥敄瑬偡䍏㴠〠※牰癥敄瑬噡⁁‽㬰 †牰癥牐景汩剥湡敧㴠〠※牰癥佐偃瑣灕㴠〠※牰癥佐偃瑣潄湷㴠〠਻†瀠敲偶敲偶䍏㴠〠※牰癥牐癥䅖楍⁤‽㬰紊ਊ⼯⴫ⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭ⬭戊潯⁬獉畓摮祡搨瑡瑥浩⁥⥴笊 †煍䑬瑡呥浩⁥瑤※楔敭潔瑓畲瑣琨‬瑤㬩 †敲畴湲⠠瑤搮祡潟彦敷步㴠‽⤰਻੽⼊⬯ⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭਫ湩⁴敇䥴偂牥潩卤捥湯獤⤨笊 †晩䤨灮䉉楍畮整⁳‾⤰爠瑥牵⁮湉䥰䵂湩瑵獥⨠㘠㬰 †敲畴湲㌠〶㬰⼠ 〶洠湩瑵獥搠晥畡瑬紊ਊ⼯⴫ⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭ⬭瘊楯⁤慃捬汵瑡卥獥楳湯潂湵慤楲獥搨瑡瑥浩⁥畣呲浩⥥笊 †煍䑬瑡呥浩⁥瑤※楔敭潔瑓畲瑣挨牵楔敭‬瑤㬩 †瑤栮畯⁲‽㬰搠⹴業⁮‽㬰搠⹴敳⁣‽㬰 †慤整楴敭搠祡瑓牡⁴‽瑓畲瑣潔楔敭搨⥴਻ †湩⁴瑳牡䵴湩⁳‽湉印獥楳湯瑓牡䡴畯獲⨠㘠‰‫湉印獥楳湯瑓牡䵴湩瑵獥਻†椠瑮攠摮楍獮†㴠䤠灮敓獳潩䕮摮潈牵⁳‪〶⬠䤠灮敓獳潩䕮摮楍畮整㭳ਊ†䴠汱慄整楔敭猠䑴㭴吠浩呥卯牴捵⡴慤卹慴瑲‬瑳瑄㬩 †瑳瑄栮畯⁲‽湉印獥楳湯瑓牡䡴畯獲※瑳瑄洮湩㴠䤠灮敓獳潩卮慴瑲楍畮整㭳 †慤整楴敭猠獥楳湯瑓牡呴摯祡㴠匠牴捵呴呯浩⡥瑳瑄㬩ਊ†搠瑡瑥浩⁥敳獳潩䕮摮潔慤㭹 †晩攨摮楍獮㸠猠慴瑲楍獮਩†笠 ††䴠汱慄整楔敭攠䑤㭴吠浩呥卯牴捵⡴慤卹慴瑲‬摥瑄㬩 ††攠䑤⹴潨牵㴠䤠灮敓獳潩䕮摮潈牵㭳攠䑤⹴業⁮‽湉印獥楳湯湅䵤湩瑵獥਻†††敳獳潩䕮摮潔慤⁹‽瑓畲瑣潔楔敭攨䑤⥴਻†素 †汥敳 †੻†††煍䑬瑡呥浩⁥摥瑄※楔敭潔瑓畲瑣搨祡瑓牡⁴‫㘸〴ⰰ攠䑤⥴਻†††摥瑄栮畯⁲‽湉印獥楳湯湅䡤畯獲※摥瑄洮湩㴠䤠灮敓獳潩䕮摮楍畮整㭳 ††猠獥楳湯湅呤摯祡㴠匠牴捵呴呯浩⡥摥瑄㬩 †੽ †晩挨牵楔敭㰠猠獥楳湯瑓牡呴摯祡਩†笠 ††猠獥楳湯瑓牡呴摯祡ⴠ‽㘸〴㬰 ††猠獥楳湯湅呤摯祡†ⴠ‽㘸〴㬰 †੽†椠⡦畣呲浩⁥㴾猠獥楳湯湅呤摯祡਩†笠 ††猠獥楳湯瑓牡呴摯祡⬠‽㘸〴㬰 ††猠獥楳湯湅呤摯祡†⬠‽㘸〴㬰 †੽ †畣牲湥却獥楳湯瑓牡⁴‽敳獳潩卮慴瑲潔慤㭹 †畣牲湥却獥楳湯湅⁤†‽敳獳潩䕮摮潔慤㭹ਊ†椠⡦獉畓摮祡挨牵敲瑮敓獳潩卮慴瑲⤩ †੻†††畣牲湥却獥楳湯瑓牡⁴㴭㈠⨠㠠㐶〰਻†††畣牲湥却獥楳湯湅⁤†㴭㈠⨠㠠㐶〰਻†素紊ਊ⼯⴫ⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭ⬭椊瑮传䍮污畣慬整挨湯瑳椠瑮爠瑡獥瑟瑯污‬潣獮⁴湩⁴牰癥损污畣慬整Ɽ †††††††挠湯瑳搠瑡瑥浩⁥琦浩孥ⱝ挠湯瑳搠畯汢⁥漦数孮ⱝ †††††††挠湯瑳搠畯汢⁥栦杩孨ⱝ挠湯瑳搠畯汢⁥氦睯嵛ਬ††††††††潣獮⁴潤扵敬☠汣獯孥ⱝ挠湯瑳氠湯⁧琦捩彫潶畬敭嵛ਬ††††††††潣獮⁴潬杮☠潶畬敭嵛‬潣獮⁴湩⁴猦牰慥孤⥝笊 †晩爨瑡獥瑟瑯污㰠㈠ 敲畴湲〨㬩ਊ†䄠牲祡敓䅴即牥敩⡳楴敭‬牴敵㬩†牁慲卹瑥獁敓楲獥漨数Ɱ琠畲⥥਻†䄠牲祡敓䅴即牥敩⡳楨桧‬牴敵㬩†牁慲卹瑥獁敓楲獥氨睯‬牴敵㬩 †牁慲卹瑥獁敓楲獥挨潬敳‬牴敵㬩䄠牲祡敓䅴即牥敩⡳楴正癟汯浵ⱥ琠畲⥥਻†䄠牲祡敓䅴即牥敩⡳潶畬敭‬牴敵㬩ਊ†椠瑮猠慴瑲慂㭲 †晩瀨敲彶慣捬汵瑡摥㴠‽⤰笠删獥瑥敓獳潩卮慴整⤨※瑳牡䉴牡㴠爠瑡獥瑟瑯污ⴠㄠ※੽†攠獬⁥⁻瑳牡䉴牡㴠爠瑡獥瑟瑯污ⴠ瀠敲彶慣捬汵瑡摥※晩猨慴瑲慂⁲‼⤰猠慴瑲慂⁲‽㬰素ਊ†戠潯⁬捡畴污潍敤㴠⠠湉印獥楳湯潍敤㴠‽⤲਻ †潦⡲湩⁴⁩‽瑳牡䉴牡※⁩㴾〠☠…䤡即潴灰摥⤨※⵩⤭ †੻†††慤整楴敭戠牡楔敭㴠琠浩孥嵩਻ ††椠⡦愡瑣慵䵬摯⥥ ††笠 ††††晩挨牵敲瑮敓獳潩䕮摮㴠‽‰籼戠牡楔敭㸠‽畣牲湥却獥楳湯湅⥤ ††††੻††††††牰癥敓獳潩卮慴瑲㴠挠牵敲瑮敓獳潩卮慴瑲਻††††††牰癥敓獳潩䕮摮㴠挠牵敲瑮敓獳潩䕮摮਻††††††慃捬汵瑡卥獥楳湯潂湵慤楲獥戨牡楔敭㬩ਊ††††††晩瀨敲卶獥楳湯瑓牡⁴‾‰☦䤠即湵慤⡹牰癥敓獳潩卮慴瑲⤩ †††††笠 †††††††煍䑬瑡呥浩⁥摳※楔敭潔瑓畲瑣瀨敲卶獥楳湯瑓牡ⱴ猠⥤਻†††††††猠⹤潨牵㴠〠※摳洮湩㴠〠※摳献捥㴠〠਻†††††††瀠敲卶獥楳湯瑓牡⁴‽瑓畲瑣潔楔敭猨⥤ⴠ㈠⨠㠠㐶〰਻†††††††瀠敲卶獥楳湯湅⁤†‽牰癥敓獳潩卮慴瑲⬠㠠㐶〰਻††††††੽ †††††椠⡦牰癥敓獳潩卮慴瑲㸠〠☠…牰癥敓獳潩䕮摮㸠〠਩†††††††䌠污畣慬整潖畬敭牐景汩⡥Ⱪ琠浩ⱥ漠数Ɱ栠杩ⱨ氠睯‬汣獯ⱥ瘠汯浵ⱥ琠捩彫潶畬敭‬慲整彳潴慴⥬਻††††素 ††素 ††攠獬੥†††੻††††椠⡦畣牲湥却獥楳湯湅⁤㴽〠簠⁼慢呲浩⁥㴾挠牵敲瑮敓獳潩䕮摮਩††††††慃捬汵瑡卥獥楳湯潂湵慤楲獥戨牡楔敭㬩 ††††牰癥敓獳潩卮慴瑲㴠挠牵敲瑮敓獳潩卮慴瑲਻††††瀠敲卶獥楳湯湅⁤‽搨瑡瑥浩⥥慍桴楍⡮搨畯汢⥥畣牲湥却獥楳湯湅Ɽ⠠潤扵敬戩牡楔敭㬩 ††††晩瀨敲卶獥楳湯瑓牡⁴‾‰☦瀠敲卶獥楳湯湅⁤‾牰癥敓獳潩卮慴瑲਩††††††慃捬汵瑡噥汯浵健潲楦敬椨‬楴敭‬灯湥‬楨桧‬潬ⱷ挠潬敳‬潶畬敭‬楴正癟汯浵ⱥ爠瑡獥瑟瑯污㬩 ††素ਊ†††佐䉃晵敦孲嵩㴠瀠敲偶䍏※䅖䉈晵敦孲嵩㴠瀠敲噶䡁※䅖䉌晵敦孲嵩㴠瀠敲噶䱁਻†††䉉䉈晵敦孲嵩㴠瀠敲䥶䡂※䉉䉌晵敦孲嵩㴠瀠敲䥶䱂਻†††噈ㅎ畂晦牥楛⁝‽牰癥噈孎崰※噈㉎畂晦牥楛⁝‽牰癥噈孎崱※噈㍎畂晦牥楛⁝‽牰癥噈孎崲਻†††噈㑎畂晦牥楛⁝‽牰癥噈孎崳※噈㕎畂晦牥楛⁝‽牰癥噈孎崴਻†††噌ㅎ畂晦牥楛⁝‽牰癥噌孎崰※噌㉎畂晦牥楛⁝‽牰癥噌孎崱※噌㍎畂晦牥楛⁝‽牰癥噌孎崲਻†††噌㑎畂晦牥楛⁝‽牰癥噌孎崳※噌㕎畂晦牥楛⁝‽牰癥噌孎崴਻†††偖䍏畂晦牥楛⁝‽牰癥偖䍏※噖䡁畂晦牥楛⁝‽牰癥噖䡁※噖䱁畂晦牥楛⁝‽牰癥噖䱁਻†††畂汬佐䉃晵敦孲嵩㴠瀠敲䉶汵偬䍏※敂牡佐䉃晵敦孲嵩㴠瀠敲䉶慥偲䍏਻†††潔慴噬汯浵䉥晵敦孲嵩㴠瀠敲呶瑯污潖畬敭਻†††潔慴䉬汵噬汯浵䉥晵敦孲嵩㴠瀠敲呶瑯污畂汬潖畬敭਻†††潔慴䉬慥噲汯浵䉥晵敦孲嵩㴠瀠敲呶瑯污敂牡潖畬敭਻†††敄瑬䉡晵敦孲嵩㴠瀠敲䑶汥慴਻†††敄瑬偡䍏畂晦牥楛⁝‽牰癥敄瑬偡䍏਻†††敄瑬噡䉁晵敦孲嵩㴠瀠敲䑶汥慴䅖਻†††牐景汩剥湡敧畂晦牥楛⁝‽牰癥牐景汩剥湡敧਻†††佐偃瑣灕畂晦牥楛⁝‽牰癥佐偃瑣灕਻†††佐偃瑣潄湷畂晦牥楛⁝‽牰癥佐偃瑣潄湷਻†素 †敲畴湲爨瑡獥瑟瑯污㬩紊ਊ⼯⴫ⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭ⬭瘊楯⁤慃捬汵瑡噥汯浵健潲楦敬椨瑮挠牵敲瑮慂Ⱳ挠湯瑳搠瑡瑥浩⁥琦浩孥ⱝ †††††††††††††挠湯瑳搠畯汢⁥漦数孮ⱝ挠湯瑳搠畯汢⁥栦杩孨ⱝ †††††††††††††挠湯瑳搠畯汢⁥氦睯嵛‬潣獮⁴潤扵敬☠汣獯孥ⱝ †††††††††††††挠湯瑳氠湯⁧瘦汯浵孥ⱝ挠湯瑳氠湯⁧琦捩彫潶畬敭嵛ਬ††††††††††††††湩⁴潴慴䉬牡⥳笊 †潤扵敬猠獥楳湯楈桧㴠ⴠ䉄彌䅍ⱘ猠獥楳湯潌⁷‽䉄彌䅍㭘 †湩⁴慢獲湉敓獳潩⁮‽㬰 †慤整楴敭椠䕢摮楔敭㴠瀠敲卶獥楳湯瑓牡⁴‫敇䥴偂牥潩卤捥湯獤⤨਻†搠畯汢⁥扩楈桧㴠ⴠ䉄彌䅍ⱘ椠䱢睯㴠䐠䱂䵟塁਻ †潦⡲湩⁴⁩‽畣牲湥䉴牡※⁩‼潴慴䉬牡㭳椠⬫਩†笠 ††搠瑡瑥浩⁥慢呲浩⁥‽楴敭楛㭝 ††椠⡦慢呲浩⁥‼牰癥敓獳潩卮慴瑲 牢慥㭫 ††椠⡦慢呲浩⁥㴾瀠敲卶獥楳湯瑓牡⁴☦戠牡楔敭㰠瀠敲卶獥楳湯湅⥤ ††笠 ††††晩䤨即湵慤⡹慢呲浩⥥ 潣瑮湩敵਻††††搠畯汢⁥楨㴠栠杩孨嵩‬潬㴠氠睯楛㭝 ††††晩栨⁩‾敳獳潩䡮杩⥨猠獥楳湯楈桧㴠栠㭩 ††††晩氨⁯‼敳獳潩䱮睯 猠獥楳湯潌⁷㴠氠㭯 ††††慢獲湉敓獳潩⭮㬫 ††††晩戨牡楔敭㰠椠䕢摮楔敭 ⁻晩栨⁩‾扩楈桧 扩楈桧㴠栠㭩椠⡦潬㰠椠䱢睯 扩潌⁷‽潬※੽†††੽†素ਊ†椠⡦慢獲湉敓獳潩⁮㴽〠簠⁼敳獳潩䡮杩⁨㴼猠獥楳湯潌⥷爠瑥牵㭮 †晩椨䡢杩⁨‾扩潌⥷笠瀠敲䥶䡂㴠椠䡢杩㭨瀠敲䥶䱂㴠椠䱢睯※੽ †⼯匠潴敲猠獥楳湯攠瑸湥獴映牯搠獩汰祡 †慬瑳敓獳潩䡮杩⁨‽敳獳潩䡮杩㭨 †慬瑳敓獳潩䱮睯†‽敳獳潩䱮睯਻ †潤扵敬爠湡敧㴠猠獥楳湯楈桧ⴠ猠獥楳湯潌㭷 †湩⁴畮䉭湩㭳搠畯汢⁥楢卮穩㭥 †晩䤨灮楂卮穩䵥摯⁥㴽㈠਩†笠 ††搠畯汢⁥晥敦瑣癩呥捩卫穩⁥‽䤨灮楔正楓敺癏牥楲敤㸠〠਩††††††††††††††††㼠䤠灮楔正楓敺癏牥楲敤 ††††††††††††††††›祓扭汯湉潦潄扵敬弨祓扭汯‬奓䉍䱏呟䅒䕄呟䍉彋䥓䕚㬩 ††戠湩楓敺㴠䤠灮楔正偳牥楂⁮‪晥敦瑣癩呥捩卫穩㭥 ††渠浵楂獮㴠⠠湩⥴慍桴敃汩爨湡敧⼠戠湩楓敺㬩 ††渠浵楂獮㴠⠠湩⥴慍桴慍⡸ⰱ䴠瑡䵨湩渨浵楂獮‬䅍彘䥂华⤩਻†素 †汥敳笠渠浵楂獮㴠䔠瑸牐景汩剥睯㭳戠湩楓敺㴠爠湡敧⼠渠浵楂獮※੽†氠獡乴浵楂獮㴠渠浵楂獮਻ †潦⡲湩⁴⁪‽㬰樠㰠渠浵楂獮※⭪⤫笠瘠汯浵䉥湩孳嵪㴠〠※畢汬潖畬敭楂獮橛⁝‽㬰戠慥噲汯浵䉥湩孳嵪㴠〠※੽ †潤扵敬琠瑯污潖畬敭㴠〠‬潴慴䉬汵噬汯浵⁥‽ⰰ琠瑯污敂牡潖畬敭㴠〠਻†映牯椨瑮椠㴠挠牵敲瑮慂㭲椠㰠琠瑯污慂獲※⭩⤫ †੻†††慤整楴敭戠牡楔敭㴠琠浩孥嵩਻†††晩戨牡楔敭㰠瀠敲卶獥楳湯瑓牡⥴戠敲歡਻†††晩戨牡楔敭㸠‽牰癥敓獳潩卮慴瑲☠…慢呲浩⁥‼牰癥敓獳潩䕮摮਩†††੻††††椠⡦獉畓摮祡戨牡楔敭⤩挠湯楴畮㭥 ††††潤扵敬挠⁬‽汣獯孥嵩‬灯㴠漠数孮嵩‬楨㴠栠杩孨嵩‬潬㴠氠睯楛㭝 ††††潬杮瘠㴠瘠汯浵孥嵩㸠〠㼠瘠汯浵孥嵩㨠琠捩彫潶畬敭楛㭝 ††††潤扵敬戠牡潖⁬‽搨畯汢⥥㭶 ††††湩⁴䉶湩楈桧㴠⠠湩⥴慍桴慍⡸ⰰ䴠瑡䵨湩渨浵楂獮ㄭ‬椨瑮⠩栨⁩‭敳獳潩䱮睯  楢卮穩⥥⤩਻††††椠瑮瘠楂䱮睯†‽椨瑮䴩瑡䵨硡〨‬慍桴楍⡮畮䉭湩⵳ⰱ⠠湩⥴⠨潬ⴠ猠獥楳湯潌⥷⼠戠湩楓敺⤩㬩 ††††潤扵敬瀠牥楂⁮‽慢噲汯⼠⠠潤扵敬⠩䉶湩楈桧ⴠ瘠楂䱮睯⬠ㄠ㬩 ††††潢汯椠䉳汵⁬‽挨⁬㴾漠⥰਻††††映牯椨瑮戠㴠瘠楂䱮睯※⁢㴼瘠楂䡮杩㭨戠⬫਩††††笠 †††††瘠汯浵䉥湩孳嵢⬠‽数䉲湩਻††††††晩椨䉳汵⥬戠汵噬汯浵䉥湩孳嵢⬠‽数䉲湩※汥敳戠慥噲汯浵䉥湩孳嵢⬠‽数䉲湩਻††††素 ††††潴慴噬汯浵⁥㴫戠牡潖㭬 ††††晩椨䉳汵⥬琠瑯污畂汬潖畬敭⬠‽慢噲汯※汥敳琠瑯污敂牡潖畬敭⬠‽慢噲汯਻†††੽†素ਊ†椠⡦潴慴噬汯浵⁥㴽〠 敲畴湲਻ †湩⁴潰䥣摮硥㴠〠※潤扵敬洠硡潖畬敭㴠瘠汯浵䉥湩孳崰਻†映牯椨瑮樠㴠ㄠ※⁪‼畮䉭湩㭳樠⬫਩†††晩瘨汯浵䉥湩孳嵪㸠洠硡潖畬敭 ⁻慭噸汯浵⁥‽潶畬敭楂獮橛㭝瀠捯湉敤⁸‽㭪素 †牰癥佐⁃‽敳獳潩䱮睯⬠⠠潰䥣摮硥⬠〠㔮 ‪楢卮穩㭥ਊ†䌠污畣慬整慖畬䅥敲⡡潰䥣摮硥‬潴慴噬汯浵ⱥ戠湩楓敺‬敳獳潩䱮睯‬畮䉭湩⥳਻†䘠湩䡤乖⡳潰䥣摮硥‬楢卮穩ⱥ猠獥楳湯潌ⱷ渠浵楂獮㬩 †晩䤨灮湅扡敬噌⥎䘠湩䱤乖⡳潰䥣摮硥‬楢卮穩ⱥ猠獥楳湯潌ⱷ渠浵楂獮㬩 †汥敳䄠牲祡湉瑩慩楬敺瀨敲䱶乖‬⸰⤰਻ †晩䤨灮湅扡敬䍖⥐䄠灰祬汃獵整䕲桮湡散敭瑮渨浵楂獮‬楢卮穩ⱥ猠獥楳湯潌ⱷ琠瑯污潖畬敭㬩 †汥敳笠瀠敲噶佐⁃‽牰癥佐㭃瀠敲噶䅖⁈‽牰癥䅖㭈瀠敲噶䅖⁌‽牰癥䅖㭌素ਊ†椠瑮戠汵偬捯摉⁸‽㬰搠畯汢⁥畢汬慍⁸‽畢汬潖畬敭楂獮せ㭝 †湩⁴敢牡潐䥣硤㴠〠※潤扵敬戠慥䵲硡㴠戠慥噲汯浵䉥湩孳崰਻†映牯椨瑮樠㴠ㄠ※⁪‼畮䉭湩㭳樠⬫਩†笠 ††椠⡦畢汬潖畬敭楂獮橛⁝‾畢汬慍⥸笠戠汵䵬硡㴠戠汵噬汯浵䉥湩孳嵪※畢汬潐䥣硤㴠樠※੽†††晩戨慥噲汯浵䉥湩孳嵪㸠戠慥䵲硡 ⁻敢牡慍⁸‽敢牡潖畬敭楂獮橛㭝戠慥偲捯摉⁸‽㭪素 †੽†瀠敲䉶汵偬䍏㴠⠠畢汬慍⁸‾⤰㼠猠獥楳湯潌⁷‫戨汵偬捯摉⁸‫⸰⤵⨠戠湩楓敺㨠〠਻†瀠敲䉶慥偲䍏㴠⠠敢牡慍⁸‾⤰㼠猠獥楳湯潌⁷‫戨慥偲捯摉⁸‫⸰⤵⨠戠湩楓敺㨠〠਻†瀠敲呶瑯污潖畬敭㴠琠瑯污潖畬敭਻†瀠敲呶瑯污畂汬潖畬敭㴠琠瑯污畂汬潖畬敭਻†瀠敲呶瑯污敂牡潖畬敭㴠琠瑯污敂牡潖畬敭਻ †⼯ⴭ‭敄楲敶⁤敳楲獥⠠慭捴敨⁳慊慶嘠汯浵健潲楦敬湉楤慣潴䍲慨瑲氠湩獥㔠㘴㔭〶 ⴭਭ†瀠敲䑶汥慴㴠琠瑯污畂汬潖畬敭ⴠ琠瑯污敂牡潖畬敭※⼠ 敮⁴畢楹杮瀠敲獳牵੥†搠畯汢⁥敮噷䵁摩㴠⠠牰癥䅖⁈‫牰癥䅖⥌⼠㈠〮਻†瀠敲䑶汥慴佐⁃‽瀨敲偶敲偶䍏℠‽⤰㼠瀠敲偶䍏ⴠ瀠敲偶敲偶䍏㨠〠※††⼠ 佐⁃桳晩⁴獶瀠敲楶畯⁳敳獳潩੮†瀠敲䑶汥慴䅖†‽瀨敲偶敲噶䵁摩℠‽⤰㼠渠睥䅖楍⁤‭牰癥牐癥䅖楍⁤›㬰⼠ 䅖洠摩潰湩⁴桳晩ੴ†瀠敲偶潲楦敬慒杮⁥‽敳獳潩䡮杩⁨‭敳獳潩䱮睯਻†椠⡦牰癥牐景汩剥湡敧㸠〠਩†笠 ††瀠敲偶䍏捐啴⁰†‽猨獥楳湯楈桧ⴠ瀠敲偶䍏  牰癥牐景汩剥湡敧⨠ㄠ〰〮※⼠ 佐⁃楤瑳湡散映潲⁭潴⁰┨਩†††牰癥佐偃瑣潄湷㴠⠠牰癥佐⁃‭敳獳潩䱮睯 ⼠瀠敲偶潲楦敬慒杮⁥‪〱⸰㬰†⼯倠䍏搠獩慴据⁥牦浯戠瑯潴⁭┨਩†素 †汥敳 †੻†††牰癥佐偃瑣灕†㴠〠਻†††牰癥佐偃瑣潄湷㴠〠਻†素 †牰癥牐癥佐⁃†‽牰癥佐㭃 †牰癥牐癥䅖楍⁤‽敮噷䵁摩਻ †⼯ⴭ‭畐桳琠⁯楶畳污搠獩汰祡ⴠⴭ †晩䤨灮桓睯牐景汩⥥ †੻†††晩䤨灮湅扡敬䍖⥐ ††††偖楄灳慬偹獵卨獥楳湯ਨ††††††牰癥敓獳潩卮慴瑲‬牰癥敓獳潩䕮摮ਬ††††††慬瑳敓獳潩䡮杩ⱨ氠獡却獥楳湯潌ⱷ †††††瀠敲偶䍏‬牰癥䅖ⱈ瀠敲噶䱁ਬ††††††牰癥䉉ⱈ瀠敲䥶䱂ਬ††††††牰癥噈ⱎ瀠敲䱶乖ਬ††††††慬瑳畎䉭湩ⱳ †††††挠畬瑳牥楂獮‬畢汬潖畬敭楂獮‬敢牡潖畬敭楂獮ਬ††††††湉䵰硡楄灳慬卹獥⥳਻†††汥敳 ††††偖楄灳慬偹獵卨獥楳湯ਨ††††††牰癥敓獳潩卮慴瑲‬牰癥敓獳潩䕮摮ਬ††††††慬瑳敓獳潩䡮杩ⱨ氠獡却獥楳湯潌ⱷ †††††瀠敲偶䍏‬牰癥䅖ⱈ瀠敲噶䱁ਬ††††††牰癥䉉ⱈ瀠敲䥶䱂ਬ††††††牰癥噈ⱎ瀠敲䱶乖ਬ††††††慬瑳畎䉭湩ⱳ †††††瘠汯浵䉥湩ⱳ戠汵噬汯浵䉥湩ⱳ戠慥噲汯浵䉥湩ⱳ †††††䤠灮慍䑸獩汰祡敓獳㬩 †੽੽⼊⬯ⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭਫ潶摩䌠污畣慬整慖畬䅥敲⡡湩⁴潰䥣摮硥‬潤扵敬琠瑯污潖畬敭‬潤扵敬戠湩楓敺‬潤扵敬猠獥楳湯潌ⱷ椠瑮渠浵楂獮਩੻†搠畯汢⁥慴杲瑥潖畬敭㴠琠瑯污潖畬敭⨠⠠硅噴污敵牁慥捐⁴ 〱⸰⤰਻†搠畯汢⁥捡畣畭慬整噤汯浵⁥‽潶畬敭楂獮灛捯湉敤嵸਻†椠瑮甠灰牥湉敤⁸‽潰䥣摮硥‬潬敷䥲摮硥㴠瀠捯湉敤㭸 †桷汩⡥捡畣畭慬整噤汯浵⁥‼慴杲瑥潖畬敭਩†笠 ††戠潯⁬慣䝮啯⁰‽用灰牥湉敤⁸‫⤱㰠渠浵楂獮਻†††潢汯挠湡潇潄湷㴠⠠潬敷䥲摮硥ⴠㄠ 㴾〠਻†††晩ℨ慣䝮啯⁰☦℠慣䝮䑯睯⥮戠敲歡਻†††潤扵敬瘠汯浵䅥潢敶㴠挠湡潇灕㼠瘠汯浵䉥湩孳灵数䥲摮硥⬠ㄠ⁝›ㄭ਻†††潤扵敬瘠汯浵䉥汥睯㴠挠湡潇潄湷㼠瘠汯浵䉥湩孳潬敷䥲摮硥ⴠㄠ⁝›ㄭ਻†††晩瘨汯浵䅥潢敶㸠‽潶畬敭敂潬⥷笠甠灰牥湉敤⭸㬫愠捣浵汵瑡摥潖畬敭⬠‽潶畬敭楂獮畛灰牥湉敤嵸※੽†††汥敳笠氠睯牥湉敤⵸㬭愠捣浵汵瑡摥潖畬敭⬠‽潶畬敭楂獮汛睯牥湉敤嵸※੽†素 †牰癥䅖⁌‽敳獳潩䱮睯⬠氠睯牥湉敤⁸‪楢卮穩㭥 †牰癥䅖⁈‽敳獳潩䱮睯⬠⠠灵数䥲摮硥⬠ㄠ ‪楢卮穩㭥紊ਊ⼯⴫ⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭ⬭瘊楯⁤楆摮噈獎椨瑮瀠捯湉敤ⱸ搠畯汢⁥楢卮穩ⱥ搠畯汢⁥敳獳潩䱮睯‬湩⁴畮䉭湩⥳笊 †牁慲䥹楮楴污穩⡥牰癥噈ⱎ〠〮㬩 †潤扵敬洠硡潖⁬‽㬰 †潦⡲湩⁴⁪‽㬰樠㰠渠浵楂獮※⭪⤫椠⡦潶畬敭楂獮橛⁝‾慭噸汯 慭噸汯㴠瘠汯浵䉥湩孳嵪਻†椠⡦慭噸汯㰠‽⤰爠瑥牵㭮 †潤扵敬琠牨獥潨摬㴠洠硡潖⁬‪湉䡰湶桔敲桳汯偤瑣⼠ㄠ〰〮਻†椠瑮洠硡潎敤⁳‽椨瑮䴩瑡䵨湩䤨灮癈䍮畯瑮‬⤵਻†椠瑮挠湡楤慤整摉學㭝搠畯汢⁥慣摮摩瑡噥汯嵛਻†䄠牲祡敒楳敺挨湡楤慤整摉ⱸ渠浵楂獮㬩䄠牲祡敒楳敺挨湡楤慤整潖ⱬ渠浵楂獮㬩 †湩⁴慣摮摩瑡䍥畯瑮㴠〠਻†映牯椨瑮樠㴠〠※⁪‼畮䉭湩㭳樠⬫਩†笠 ††椠⡦⁪㴽瀠捯湉敤⥸挠湯楴畮㭥 ††椠⡦潶畬敭楂獮橛⁝‼桴敲桳汯⥤挠湯楴畮㭥 ††搠畯汢⁥敬瑦㴠⠠⁪‾⤰㼠瘠汯浵䉥湩孳⵪崱㨠ⴠ㬱 ††搠畯汢⁥楲桧⁴‽樨㰠渠浵楂獮ㄭ ‿潶畬敭楂獮橛ㄫ⁝›ㄭ਻†††晩瘨汯浵䉥湩孳嵪㸠氠晥⁴☦瘠汯浵䉥湩孳嵪㸠爠杩瑨਩†††⁻慣摮摩瑡䥥硤捛湡楤慤整潃湵嵴㴠樠※慣摮摩瑡噥汯捛湡楤慤整潃湵嵴㴠瘠汯浵䉥湩孳嵪※慣摮摩瑡䍥畯瑮⬫※੽†素 †潦⡲湩⁴⁡‽㬰愠㰠挠湡楤慤整潃湵⁴‭㬱愠⬫਩†笠 ††椠瑮戠獥⁴‽㭡 ††映牯椨瑮戠㴠愠ㄫ※⁢‼慣摮摩瑡䍥畯瑮※⭢⤫椠⡦慣摮摩瑡噥汯扛⁝‾慣摮摩瑡噥汯扛獥嵴 敢瑳㴠戠਻†††晩戨獥⁴㴡愠਩†††⁻潤扵敬琠灭⁖‽慣摮摩瑡噥汯慛㭝挠湡楤慤整潖孬嵡㴠挠湡楤慤整潖孬敢瑳㭝挠湡楤慤整潖孬敢瑳⁝‽浴噰਻††††湩⁴浴䥰㴠挠湡楤慤整摉學嵡※慣摮摩瑡䥥硤慛⁝‽慣摮摩瑡䥥硤扛獥嵴※慣摮摩瑡䥥硤扛獥嵴㴠琠灭㭉素 †੽†椠瑮愠捣灥整孤㭝䄠牲祡敒楳敺愨捣灥整Ɽ洠硡潎敤⥳※湩⁴捡散瑰摥潃湵⁴‽㬰 †潦⡲湩⁴⁣‽㬰挠㰠挠湡楤慤整潃湵⁴☦愠捣灥整䍤畯瑮㰠洠硡潎敤㭳挠⬫਩†笠 ††椠瑮椠硤㴠挠湡楤慤整摉學嵣※潤扵敬瘠汯㴠挠湡楤慤整潖孬嵣※潢汯漠⁫‽牴敵਻†††潦⡲湩⁴⁫‽㬰欠㰠愠捣灥整䍤畯瑮※⭫⤫ ††笠 ††††湩⁴牰癥摉⁸‽捡散瑰摥歛㭝 ††††湩⁴慲杮卥慴瑲㴠⠠湩⥴慍桴楍⡮摩ⱸ瀠敲䥶硤 ‫㬱 ††††湩⁴慲杮䕥摮㴠⠠湩⥴慍桴慍⡸摩ⱸ瀠敲䥶硤㬩 ††††潤扵敬洠湩敂睴敥⁮‽䉄彌䅍㭘 ††††潦⡲湩⁴⁭‽慲杮卥慴瑲※⁭‼慲杮䕥摮※⭭⤫椠⡦潶畬敭楂獮浛⁝‼業䉮瑥敷湥 業䉮瑥敷湥㴠瘠汯浵䉥湩孳嵭਻††††搠畯汢⁥浳污敬偲慥⁫‽慍桴楍⡮潶ⱬ瘠汯浵䉥湩孳牰癥摉嵸㬩 ††††晩洨湩敂睴敥⁮㴾猠慭汬牥敐歡⨠〠㔮 ⁻歯㴠映污敳※牢慥㭫素 ††素 ††椠⡦歯 ⁻捡散瑰摥慛捣灥整䍤畯瑮⁝‽摩㭸瀠敲䡶乖慛捣灥整䍤畯瑮⁝‽敳獳潩䱮睯⬠⠠摩⁸‫⸰⤵⨠戠湩楓敺※捡散瑰摥潃湵⭴㬫素 †੽੽⼊⬯ⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭਫ潶摩䘠湩䱤乖⡳湩⁴潰䥣摮硥‬潤扵敬戠湩楓敺‬潤扵敬猠獥楳湯潌ⱷ椠瑮渠浵楂獮਩੻†䄠牲祡湉瑩慩楬敺瀨敲䱶乖‬⸰⤰਻†搠畯汢⁥慭噸汯㴠〠਻†映牯椨瑮樠㴠〠※⁪‼畮䉭湩㭳樠⬫ 晩瘨汯浵䉥湩孳嵪㸠洠硡潖⥬洠硡潖⁬‽潶畬敭楂獮橛㭝 †晩洨硡潖⁬㴼〠 敲畴湲਻†搠畯汢⁥桴敲桳汯⁤‽慭噸汯⨠䤠灮癌呮牨獥潨摬捐⁴ 〱⸰㬰 †湩⁴慭乸摯獥㴠⠠湩⥴慍桴楍⡮湉䡰湶潃湵ⱴ㔠㬩 †湩⁴慣摮摩瑡䥥硤嵛※潤扵敬挠湡楤慤整潖孬㭝 †牁慲剹獥穩⡥慣摮摩瑡䥥硤‬畮䉭湩⥳※牁慲剹獥穩⡥慣摮摩瑡噥汯‬畮䉭湩⥳਻†椠瑮挠湡楤慤整潃湵⁴‽㬰 †潦⡲湩⁴⁪‽㬱樠㰠渠浵楂獮ⴠㄠ※⭪⤫ †੻†††晩瘨汯浵䉥湩孳嵪㸠琠牨獥潨摬 潣瑮湩敵਻†††晩瘨汯浵䉥湩孳嵪㰠瘠汯浵䉥湩孳⵪崱☠…潶畬敭楂獮橛⁝‼潶畬敭楂獮橛ㄫ⥝ ††笠挠湡楤慤整摉學慣摮摩瑡䍥畯瑮⁝‽㭪挠湡楤慤整潖孬慣摮摩瑡䍥畯瑮⁝‽潶畬敭楂獮橛㭝挠湡楤慤整潃湵⭴㬫素 †੽†映牯椨瑮愠㴠〠※⁡‼慣摮摩瑡䍥畯瑮ⴠㄠ※⭡⤫ †੻†††湩⁴敢瑳㴠愠਻†††潦⡲湩⁴⁢‽⭡㬱戠㰠挠湡楤慤整潃湵㭴戠⬫ 晩挨湡楤慤整潖孬嵢㰠挠湡楤慤整潖孬敢瑳⥝戠獥⁴‽㭢 ††椠⡦敢瑳℠‽⥡ ††笠搠畯汢⁥浴噰㴠挠湡楤慤整潖孬嵡※慣摮摩瑡噥汯慛⁝‽慣摮摩瑡噥汯扛獥嵴※慣摮摩瑡噥汯扛獥嵴㴠琠灭㭖 †††椠瑮琠灭⁉‽慣摮摩瑡䥥硤慛㭝挠湡楤慤整摉學嵡㴠挠湡楤慤整摉學敢瑳㭝挠湡楤慤整摉學敢瑳⁝‽浴䥰※੽†素 †湩⁴潣湵⁴‽椨瑮䴩瑡䵨湩洨硡潎敤ⱳ挠湡楤慤整潃湵⥴਻†映牯椨瑮渠㴠〠※⁮‼潣湵㭴渠⬫ 牰癥噌孎嵮㴠猠獥楳湯潌⁷‫挨湡楤慤整摉學嵮⬠〠㔮 ‪楢卮穩㭥紊ਊ⼯⴫ⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭ⬭瘊楯⁤灁汰䍹畬瑳牥湅慨据浥湥⡴湩⁴畮䉭湩ⱳ搠畯汢⁥楢卮穩ⱥ搠畯汢⁥敳獳潩䱮睯‬潤扵敬琠瑯污潖畬敭਩੻†搠畯汢⁥癡⁧‽潴慴噬汯浵⁥ 慍桴慍⡸ⰱ渠浵楂獮㬩 †湩⁴数歡湉楤散孳㭝搠畯汢⁥数歡慖畬獥嵛਻†䄠牲祡敒楳敺瀨慥䥫摮捩獥‬畮䉭湩⥳※牁慲剹獥穩⡥数歡慖畬獥‬畮䉭湩⥳਻†椠瑮瀠慥䍫畯瑮㴠〠਻†映牯椨瑮樠㴠〠※⁪‼畮䉭湩㭳樠⬫਩†笠 ††戠潯⁬敬瑦歏㴠⠠⁪㴽〠 籼⠠潶畬敭楂獮橛⁝㴾瘠汯浵䉥湩孳⵪崱㬩 ††戠潯⁬楲桧佴⁫‽樨㴠‽畮䉭湩⵳⤱簠⁼瘨汯浵䉥湩孳嵪㸠‽潶畬敭楂獮橛ㄫ⥝਻†††晩氨晥佴⁫☦爠杩瑨歏☠…潶畬敭楂獮橛⁝‾癡⥧ ††笠瀠慥䥫摮捩獥灛慥䍫畯瑮⁝‽㭪瀠慥噫污敵孳数歡潃湵嵴㴠瘠汯浵䉥湩孳嵪※数歡潃湵⭴㬫素 †੽†椠瑮洠硡敃瑮牥⁳‽椨瑮䴩瑡䵨湩䤨灮慍䍸畬瑳牥敃瑮牥ⱳ瀠慥䍫畯瑮㬩 †晩洨硡敃瑮牥⁳㴽〠 ⁻牰癥偖䍏㴠瀠敲偶䍏※牰癥噖䡁㴠瀠敲噶䡁※牰癥噖䱁㴠瀠敲噶䱁※敲畴湲※੽†映牯椨瑮愠㴠〠※⁡‼慭䍸湥整獲※⭡⤫ †੻†††湩⁴敢瑳摉⁸‽㭡 ††映牯椨瑮戠㴠愠ㄫ※⁢‼数歡潃湵㭴戠⬫ 晩瀨慥噫污敵孳嵢㸠瀠慥噫污敵孳敢瑳摉嵸 敢瑳摉⁸‽㭢 ††椠⡦敢瑳摉⁸㴡愠਩†††⁻湩⁴浴䥰㴠瀠慥䥫摮捩獥慛㭝瀠慥䥫摮捩獥慛⁝‽数歡湉楤散孳敢瑳摉嵸※数歡湉楤散孳敢瑳摉嵸㴠琠灭㭉 †††搠畯汢⁥浴噰㴠瀠慥噫污敵孳嵡※数歡慖畬獥慛⁝‽数歡慖畬獥扛獥䥴硤㭝瀠慥噫污敵孳敢瑳摉嵸㴠琠灭㭖素 †੽†搠畯汢⁥楳浧⁡‽湉䍰畬瑳牥灓敲摡਻†映牯椨瑮樠㴠〠※⁪‼畮䉭湩㭳樠⬫ 汣獵整䉲湩孳嵪㴠〠਻†映牯椨瑮挠㴠〠※⁣‼慭䍸湥整獲※⭣⤫ †੻†††湩⁴散瑮牥㴠瀠慥䥫摮捩獥捛㭝搠畯汢⁥散瑮牥潖⁬‽数歡慖畬獥捛㭝 ††映牯椨瑮樠㴠〠※⁪‼畮䉭湩㭳樠⬫਩†††⁻潤扵敬搠獩⁴‽樨ⴠ挠湥整⥲⼠猠杩慭※汣獵整䉲湩孳嵪⬠‽散瑮牥潖⁬‪慍桴硅⡰〭㔮⨠搠獩⁴‪楤瑳㬩素 †੽†椠瑮瘠潰䥣硤㴠〠※潤扵敬瘠潰䵣硡㴠挠畬瑳牥楂獮せ㭝 †潦⡲湩⁴⁪‽㬱樠㰠渠浵楂獮※⭪⤫椠⡦汣獵整䉲湩孳嵪㸠瘠潰䵣硡 ⁻灶捯慍⁸‽汣獵整䉲湩孳嵪※灶捯摉⁸‽㭪素 †牰癥偖䍏㴠猠獥楳湯潌⁷‫瘨潰䥣硤⬠〠㔮 ‪楢卮穩㭥ਊ†搠畯汢⁥汣獵整呲瑯污㴠〠਻†映牯椨瑮樠㴠〠※⁪‼畮䉭湩㭳樠⬫ 汣獵整呲瑯污⬠‽汣獵整䉲湩孳嵪਻†搠畯汢⁥慴杲瑥潖畬敭㴠挠畬瑳牥潔慴⁬‪䔨瑸慖畬䅥敲偡瑣⼠ㄠ〰〮㬩 †潤扵敬愠捣浵汵瑡摥㴠挠畬瑳牥楂獮癛潰䥣硤㭝 †湩⁴潬㴠瘠潰䥣硤‬楨㴠瘠潰䥣硤਻†眠楨敬愨捣浵汵瑡摥㰠琠牡敧噴汯浵⁥☦⠠潬㸠〠簠⁼楨㰠渠浵楂獮ⴠㄠ⤩ †੻†††潤扵敬攠灸湡䱤⁯‽氨⁯‾⤰㼠挠畬瑳牥楂獮汛ⵯ崱㨠〠਻†††潤扵敬攠灸湡䡤⁩‽栨⁩‼畮䉭湩⵳⤱㼠挠畬瑳牥楂獮桛⭩崱㨠〠਻†††晩攨灸湡䱤⁯㴾攠灸湡䡤⁩☦氠⁯‾⤰笠氠ⵯ㬭愠捣浵汵瑡摥⬠‽汣獵整䉲湩孳潬㭝素 ††攠獬⁥晩栨⁩‼畮䉭湩⵳⤱笠栠⭩㬫愠捣浵汵瑡摥⬠‽汣獵整䉲湩孳楨㭝素 ††攠獬⁥⁻潬ⴭ※捡畣畭慬整⁤㴫挠畬瑳牥楂獮汛嵯※੽†素 †牰癥噖䱁㴠猠獥楳湯潌⁷‫潬⨠戠湩楓敺਻†瀠敲噶䅖⁈‽敳獳潩䱮睯⬠⠠楨⬠ㄠ ‪楢卮穩㭥紊⼊⬯ⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭਫ
+//+------------------------------------------------------------------+
+//|                                SqVolumeProfileCustomHours.mq5    |
+//|                           Copyright (c) 2026, StrategyQuant s.r.o. |
+//|                                     http://www.strategyquant.com |
+//+------------------------------------------------------------------+
+#property copyright   "Copyright (c) 2026, StrategyQuant s.r.o."
+#property link        "http://www.strategyquant.com"
+#property version     "2.00"
+#property description "Volume Profile Custom Hours - mirrors Java VolumeProfileCustomHours"
+
+#include "../Include/SqVPDisplay.mqh"
+#property indicator_chart_window
+#property indicator_buffers 29
+#property indicator_plots   29
+
+#property indicator_label1  "POC"
+#property indicator_type1   DRAW_LINE
+#property indicator_color1  clrYellow
+#property indicator_width1  2
+
+#property indicator_label2  "VAH"
+#property indicator_type2   DRAW_LINE
+#property indicator_color2  clrGreen
+#property indicator_width2  1
+
+#property indicator_label3  "VAL"
+#property indicator_type3   DRAW_LINE
+#property indicator_color3  clrGreen
+#property indicator_width3  1
+
+#property indicator_label4  "IBH"
+#property indicator_type4   DRAW_LINE
+#property indicator_color4  clrDodgerBlue
+#property indicator_style4  STYLE_DASH
+#property indicator_width4  1
+
+#property indicator_label5  "IBL"
+#property indicator_type5   DRAW_LINE
+#property indicator_color5  clrDodgerBlue
+#property indicator_style5  STYLE_DASH
+#property indicator_width5  1
+
+#property indicator_label6  "HVN1"
+#property indicator_type6   DRAW_LINE
+#property indicator_color6  clrPurple
+#property indicator_width6  1
+
+#property indicator_label7  "HVN2"
+#property indicator_type7   DRAW_LINE
+#property indicator_color7  clrPurple
+#property indicator_width7  1
+
+#property indicator_label8  "HVN3"
+#property indicator_type8   DRAW_LINE
+#property indicator_color8  clrPurple
+#property indicator_width8  1
+
+#property indicator_label9  "HVN4"
+#property indicator_type9   DRAW_LINE
+#property indicator_color9  clrPurple
+#property indicator_width9  1
+
+#property indicator_label10 "HVN5"
+#property indicator_type10  DRAW_LINE
+#property indicator_color10 clrPurple
+#property indicator_width10 1
+
+#property indicator_label11 "LVN1"
+#property indicator_type11  DRAW_LINE
+#property indicator_color11 clrOrange
+#property indicator_width11 1
+
+#property indicator_label12 "LVN2"
+#property indicator_type12  DRAW_LINE
+#property indicator_color12 clrOrange
+#property indicator_width12 1
+
+#property indicator_label13 "LVN3"
+#property indicator_type13  DRAW_LINE
+#property indicator_color13 clrOrange
+#property indicator_width13 1
+
+#property indicator_label14 "LVN4"
+#property indicator_type14  DRAW_LINE
+#property indicator_color14 clrOrange
+#property indicator_width14 1
+
+#property indicator_label15 "LVN5"
+#property indicator_type15  DRAW_LINE
+#property indicator_color15 clrOrange
+#property indicator_width15 1
+
+#property indicator_label16 "VPOC"
+#property indicator_type16  DRAW_LINE
+#property indicator_color16 clrAqua
+#property indicator_width16 1
+
+#property indicator_label17 "VAH"
+#property indicator_type17  DRAW_LINE
+#property indicator_color17 clrGreen
+#property indicator_width17 1
+
+#property indicator_label18 "VAL"
+#property indicator_type18  DRAW_LINE
+#property indicator_color18 clrGreen
+#property indicator_width18 1
+
+#property indicator_label19 "BullPOC"
+#property indicator_type19  DRAW_NONE
+
+#property indicator_label20 "BearPOC"
+#property indicator_type20  DRAW_NONE
+
+#property indicator_label21 "TotalVolume"
+#property indicator_type21  DRAW_NONE
+#property indicator_color21 clrGray
+
+#property indicator_label22 "TotalBullVolume"
+#property indicator_type22  DRAW_NONE
+#property indicator_color22 clrGreen
+
+#property indicator_label23 "TotalBearVolume"
+#property indicator_type23  DRAW_NONE
+#property indicator_color23 clrRed
+
+//--- Buffer 23: Delta (TotalBullVolume - TotalBearVolume)
+#property indicator_label24 "Delta"
+#property indicator_type24  DRAW_NONE
+
+//--- Buffer 24: DeltaPOC (POC shift vs previous session)
+#property indicator_label25 "DeltaPOC"
+#property indicator_type25  DRAW_NONE
+
+//--- Buffer 25: DeltaVA (VA midpoint shift vs previous session)
+#property indicator_label26 "DeltaVA"
+#property indicator_type26  DRAW_NONE
+
+//--- Buffer 26: ProfileRange (session high - session low)
+#property indicator_label27 "ProfileRange"
+#property indicator_type27  DRAW_NONE
+
+//--- Buffer 27: POCPctUp (POC distance from top of profile as %)
+#property indicator_label28 "POCPctUp"
+#property indicator_type28  DRAW_NONE
+
+//--- Buffer 28: POCPctDown (POC distance from bottom of profile as %)
+#property indicator_label29 "POCPctDown"
+#property indicator_type29  DRAW_NONE
+
+//--- Input parameters
+input int    InpSessionStartHours    = 8;      // Session start hour (0-23)
+input int    InpSessionStartMinutes  = 0;      // Session start minutes (0-59)
+input int    InpSessionEndHours      = 16;     // Session end hour (0-23)
+input int    InpSessionEndMinutes    = 0;      // Session end minutes (0-59)
+input int    InpSessionMode          = 1;      // 1=Previous, 2=Actual
+input int    InpProfileRows          = 150;    // Price bins (Range-Based mode)
+input int    InpBinSizeMode          = 2;      // 1=Range-Based, 2=Fixed Tick Size
+input int    InpTicksPerBin          = 3;      // Ticks per bin (Fixed mode)
+input double InpValueAreaPct         = 70.0;   // Value Area %
+input int    InpHvnCount             = 5;      // HVN nodes (1-10)
+input int    InpHvnThresholdPct      = 20;     // Min % for HVN
+input int    InpLvnThresholdPct      = 40;     // Max % for LVN
+input bool   InpEnableLVN            = false;  // Enable LVN detection
+input bool   InpEnableVCP            = false;  // Enable Volume Cluster Profile
+input double InpClusterSpread        = 6.0;    // VCP Gaussian sigma
+input int    InpMaxClusterCenters    = 2;      // VCP max cluster peaks
+input int    InpIBMinutes            = 0;      // IB override in minutes (0 = 60min default)
+input double InpTickSizeOverride     = 0;      // Tick size override from SQX (0 = auto-detect via SYMBOL_TRADE_TICK_SIZE)
+
+//--- Display parameters (visual profile on chart)
+input bool   InpShowProfile          = true;   // Show visual profile on chart
+input bool   InpShowVAShading        = true;   // Show Value Area shading
+input bool   InpShowIBBox            = true;   // Show Initial Balance box
+input bool   InpShowLevelLabels      = true;   // Show level labels (POC, VAH, ...)
+input bool   InpShowStats            = false;  // Show session statistics panel
+input int    InpMaxDisplaySess       = 15;     // Max sessions to display (1-50)
+
+//--- Output buffers
+double POCBuffer[], VAHBuffer[], VALBuffer[], IBHBuffer[], IBLBuffer[];
+double HVN1Buffer[], HVN2Buffer[], HVN3Buffer[], HVN4Buffer[], HVN5Buffer[];
+double LVN1Buffer[], LVN2Buffer[], LVN3Buffer[], LVN4Buffer[], LVN5Buffer[];
+double VPOCBuffer[], VVAHBuffer[], VVALBuffer[];
+double BullPOCBuffer[], BearPOCBuffer[];
+double TotalVolumeBuffer[], TotalBullVolumeBuffer[], TotalBearVolumeBuffer[];
+double DeltaBuffer[], DeltaPOCBuffer[], DeltaVABuffer[], ProfileRangeBuffer[], POCPctUpBuffer[], POCPctDownBuffer[];
+
+#define MAX_BINS 2000
+double volumeBins[], bullVolumeBins[], bearVolumeBins[], clusterBins[];
+
+datetime currentSessionStart = 0, currentSessionEnd = 0;
+datetime prevSessionStart = 0, prevSessionEnd = 0;
+
+double prevPOC = 0, prevVAH = 0, prevVAL = 0;
+double prevIBH = 0, prevIBL = 0;
+double prevHVN[5], prevLVN[5];
+double prevVPOC = 0, prevVVAH = 0, prevVVAL = 0;
+double prevBullPOC = 0, prevBearPOC = 0;
+double prevTotalVolume = 0, prevTotalBullVolume = 0, prevTotalBearVolume = 0;
+double prevDelta = 0, prevDeltaPOC = 0, prevDeltaVA = 0, prevProfileRange = 0, prevPOCPctUp = 0, prevPOCPctDown = 0;
+
+//--- Previous-session tracking for DeltaPOC / DeltaVA
+double prevPrevPOC = 0, prevPrevVAMid = 0;
+
+int ExtProfileRows;
+double ExtValueAreaPct;
+int lastNumBins = 0;
+
+//--- Display tracking
+double lastSessionHigh = 0;
+double lastSessionLow  = 0;
+
+//+------------------------------------------------------------------+
+int OnInit()
+{
+   ExtProfileRows  = (int)MathMax(10, MathMin(500, InpProfileRows));
+   ExtValueAreaPct = MathMax(30.0, MathMin(95.0, InpValueAreaPct));
+
+   ArrayResize(volumeBins, MAX_BINS);
+   ArrayResize(bullVolumeBins, MAX_BINS);
+   ArrayResize(bearVolumeBins, MAX_BINS);
+   ArrayResize(clusterBins, MAX_BINS);
+   ArrayInitialize(volumeBins, 0.0);
+   ArrayInitialize(bullVolumeBins, 0.0);
+   ArrayInitialize(bearVolumeBins, 0.0);
+   ArrayInitialize(clusterBins, 0.0);
+
+   SetIndexBuffer(0,  POCBuffer,  INDICATOR_DATA);
+   SetIndexBuffer(1,  VAHBuffer,  INDICATOR_DATA);
+   SetIndexBuffer(2,  VALBuffer,  INDICATOR_DATA);
+   SetIndexBuffer(3,  IBHBuffer,  INDICATOR_DATA);
+   SetIndexBuffer(4,  IBLBuffer,  INDICATOR_DATA);
+   SetIndexBuffer(5,  HVN1Buffer, INDICATOR_DATA);
+   SetIndexBuffer(6,  HVN2Buffer, INDICATOR_DATA);
+   SetIndexBuffer(7,  HVN3Buffer, INDICATOR_DATA);
+   SetIndexBuffer(8,  HVN4Buffer, INDICATOR_DATA);
+   SetIndexBuffer(9,  HVN5Buffer, INDICATOR_DATA);
+   SetIndexBuffer(10, LVN1Buffer, INDICATOR_DATA);
+   SetIndexBuffer(11, LVN2Buffer, INDICATOR_DATA);
+   SetIndexBuffer(12, LVN3Buffer, INDICATOR_DATA);
+   SetIndexBuffer(13, LVN4Buffer, INDICATOR_DATA);
+   SetIndexBuffer(14, LVN5Buffer, INDICATOR_DATA);
+   SetIndexBuffer(15, VPOCBuffer, INDICATOR_DATA);
+   SetIndexBuffer(16, VVAHBuffer, INDICATOR_DATA);
+   SetIndexBuffer(17, VVALBuffer, INDICATOR_DATA);
+   SetIndexBuffer(18, BullPOCBuffer, INDICATOR_DATA);
+   SetIndexBuffer(19, BearPOCBuffer, INDICATOR_DATA);
+   SetIndexBuffer(20, TotalVolumeBuffer, INDICATOR_DATA);
+   SetIndexBuffer(21, TotalBullVolumeBuffer, INDICATOR_DATA);
+   SetIndexBuffer(22, TotalBearVolumeBuffer, INDICATOR_DATA);
+   SetIndexBuffer(23, DeltaBuffer, INDICATOR_DATA);
+   SetIndexBuffer(24, DeltaPOCBuffer, INDICATOR_DATA);
+   SetIndexBuffer(25, DeltaVABuffer, INDICATOR_DATA);
+   SetIndexBuffer(26, ProfileRangeBuffer, INDICATOR_DATA);
+   SetIndexBuffer(27, POCPctUpBuffer, INDICATOR_DATA);
+   SetIndexBuffer(28, POCPctDownBuffer, INDICATOR_DATA);
+
+   ArraySetAsSeries(POCBuffer, true);  ArraySetAsSeries(VAHBuffer, true);
+   ArraySetAsSeries(VALBuffer, true);  ArraySetAsSeries(IBHBuffer, true);
+   ArraySetAsSeries(IBLBuffer, true);
+   ArraySetAsSeries(HVN1Buffer, true); ArraySetAsSeries(HVN2Buffer, true);
+   ArraySetAsSeries(HVN3Buffer, true); ArraySetAsSeries(HVN4Buffer, true);
+   ArraySetAsSeries(HVN5Buffer, true);
+   ArraySetAsSeries(LVN1Buffer, true); ArraySetAsSeries(LVN2Buffer, true);
+   ArraySetAsSeries(LVN3Buffer, true); ArraySetAsSeries(LVN4Buffer, true);
+   ArraySetAsSeries(LVN5Buffer, true);
+   ArraySetAsSeries(VPOCBuffer, true); ArraySetAsSeries(VVAHBuffer, true);
+   ArraySetAsSeries(VVALBuffer, true);
+   ArraySetAsSeries(BullPOCBuffer, true); ArraySetAsSeries(BearPOCBuffer, true);
+   ArraySetAsSeries(TotalVolumeBuffer, true);
+   ArraySetAsSeries(TotalBullVolumeBuffer, true);
+   ArraySetAsSeries(TotalBearVolumeBuffer, true);
+   ArraySetAsSeries(DeltaBuffer, true);
+   ArraySetAsSeries(DeltaPOCBuffer, true);
+   ArraySetAsSeries(DeltaVABuffer, true);
+   ArraySetAsSeries(ProfileRangeBuffer, true);
+   ArraySetAsSeries(POCPctUpBuffer, true);
+   ArraySetAsSeries(POCPctDownBuffer, true);
+
+   // 0 = level not known yet (or no level found): not drawn, but CopyBuffer still returns 0 like the Java snippet
+   for(int ev = 0; ev <= 17; ev++) PlotIndexSetDouble(ev, PLOT_EMPTY_VALUE, 0.0);
+
+   IndicatorSetInteger(INDICATOR_DIGITS, _Digits);
+
+   string binDesc = (InpBinSizeMode == 2) ? ("F" + IntegerToString(InpTicksPerBin)) : IntegerToString(ExtProfileRows);
+   IndicatorSetString(INDICATOR_SHORTNAME,
+      "VPCH(" + IntegerToString(InpSessionStartHours) + ":" + IntegerToString(InpSessionStartMinutes) +
+      "-" + IntegerToString(InpSessionEndHours) + ":" + IntegerToString(InpSessionEndMinutes) +
+      "," + binDesc + "," + DoubleToString(ExtValueAreaPct, 0) + ")");
+
+   ResetSessionState();
+
+   // Initialize visual display
+   if(InpShowProfile)
+   {
+      string prefix = "VPCH" + IntegerToString(ChartID()) + "_" + IntegerToString(InpSessionStartHours*100+InpSessionEndHours) + "_";
+      VPDisplayInit(prefix, MathMin(VP_MAX_HIST, MathMax(1, InpMaxDisplaySess)));
+      g_vpShowStats = InpShowStats;
+   }
+   return(INIT_SUCCEEDED);
+}
+
+//+------------------------------------------------------------------+
+void OnDeinit(const int reason)
+{
+   if(InpShowProfile)
+      VPDisplayDeinit();
+}
+
+//+------------------------------------------------------------------+
+void OnChartEvent(const int id, const long &lparam, const double &dparam, const string &sparam)
+{
+   if(InpShowProfile)
+      VPDisplayOnChartEvent(id, lparam, dparam, sparam);
+}
+
+//+------------------------------------------------------------------+
+void ResetSessionState()
+{
+   currentSessionStart = 0; currentSessionEnd = 0;
+   prevSessionStart = 0; prevSessionEnd = 0;
+   prevPOC = 0; prevVAH = 0; prevVAL = 0;
+   prevIBH = 0; prevIBL = 0;
+   ArrayInitialize(prevHVN, 0.0); ArrayInitialize(prevLVN, 0.0);
+   prevVPOC = 0; prevVVAH = 0; prevVVAL = 0;
+   prevBullPOC = 0; prevBearPOC = 0;
+   prevTotalVolume = 0; prevTotalBullVolume = 0; prevTotalBearVolume = 0;
+   prevDelta = 0; prevDeltaPOC = 0; prevDeltaVA = 0;
+   prevProfileRange = 0; prevPOCPctUp = 0; prevPOCPctDown = 0;
+   prevPrevPOC = 0; prevPrevVAMid = 0;
+}
+
+//+------------------------------------------------------------------+
+bool IsSunday(datetime t)
+{
+   MqlDateTime dt; TimeToStruct(t, dt);
+   return (dt.day_of_week == 0);
+}
+
+//+------------------------------------------------------------------+
+int GetIBPeriodSeconds()
+{
+   if(InpIBMinutes > 0) return InpIBMinutes * 60;
+   return 3600; // 60 minutes default
+}
+
+//+------------------------------------------------------------------+
+void CalculateSessionBoundaries(datetime curTime)
+{
+   MqlDateTime dt; TimeToStruct(curTime, dt);
+   dt.hour = 0; dt.min = 0; dt.sec = 0;
+   datetime dayStart = StructToTime(dt);
+
+   int startMins = InpSessionStartHours * 60 + InpSessionStartMinutes;
+   int endMins   = InpSessionEndHours * 60 + InpSessionEndMinutes;
+
+   MqlDateTime stDt; TimeToStruct(dayStart, stDt);
+   stDt.hour = InpSessionStartHours; stDt.min = InpSessionStartMinutes;
+   datetime sessionStartToday = StructToTime(stDt);
+
+   datetime sessionEndToday;
+   if(endMins > startMins)
+   {
+      MqlDateTime edDt; TimeToStruct(dayStart, edDt);
+      edDt.hour = InpSessionEndHours; edDt.min = InpSessionEndMinutes;
+      sessionEndToday = StructToTime(edDt);
+   }
+   else
+   {
+      MqlDateTime edDt; TimeToStruct(dayStart + 86400, edDt);
+      edDt.hour = InpSessionEndHours; edDt.min = InpSessionEndMinutes;
+      sessionEndToday = StructToTime(edDt);
+   }
+
+   if(curTime < sessionStartToday)
+   {
+      sessionStartToday -= 86400;
+      sessionEndToday   -= 86400;
+   }
+   if(curTime >= sessionEndToday)
+   {
+      sessionStartToday += 86400;
+      sessionEndToday   += 86400;
+   }
+
+   currentSessionStart = sessionStartToday;
+   currentSessionEnd   = sessionEndToday;
+
+   if(IsSunday(currentSessionStart))
+   {
+      currentSessionStart -= 2 * 86400;
+      currentSessionEnd   -= 2 * 86400;
+   }
+}
+
+//+------------------------------------------------------------------+
+int OnCalculate(const int rates_total, const int prev_calculated,
+                const datetime &time[], const double &open[],
+                const double &high[], const double &low[],
+                const double &close[], const long &tick_volume[],
+                const long &volume[], const int &spread[])
+{
+   if(rates_total < 2) return(0);
+
+   ArraySetAsSeries(time, true);  ArraySetAsSeries(open, true);
+   ArraySetAsSeries(high, true);  ArraySetAsSeries(low, true);
+   ArraySetAsSeries(close, true); ArraySetAsSeries(tick_volume, true);
+   ArraySetAsSeries(volume, true);
+
+   int startBar;
+   if(prev_calculated == 0) { ResetSessionState(); startBar = rates_total - 1; }
+   else { startBar = rates_total - prev_calculated; if(startBar < 0) startBar = 0; }
+
+   bool actualMode = (InpSessionMode == 2);
+
+   for(int i = startBar; i >= 0 && !IsStopped(); i--)
+   {
+      datetime barTime = time[i];
+
+      if(!actualMode)
+      {
+         if(currentSessionEnd == 0 || barTime >= currentSessionEnd)
+         {
+            prevSessionStart = currentSessionStart;
+            prevSessionEnd = currentSessionEnd;
+            CalculateSessionBoundaries(barTime);
+
+            if(prevSessionStart > 0 && IsSunday(prevSessionStart))
+            {
+               MqlDateTime sd; TimeToStruct(prevSessionStart, sd);
+               sd.hour = 0; sd.min = 0; sd.sec = 0;
+               prevSessionStart = StructToTime(sd) - 2 * 86400;
+               prevSessionEnd   = prevSessionStart + 86400;
+            }
+
+            if(prevSessionStart > 0 && prevSessionEnd > 0)
+               CalculateVolumeProfile(i, time, open, high, low, close, volume, tick_volume, rates_total);
+         }
+      }
+      else
+      {
+         if(currentSessionEnd == 0 || barTime >= currentSessionEnd)
+            CalculateSessionBoundaries(barTime);
+         prevSessionStart = currentSessionStart;
+         prevSessionEnd = (datetime)MathMin((double)currentSessionEnd, (double)barTime);
+         if(prevSessionStart > 0 && prevSessionEnd > prevSessionStart)
+            CalculateVolumeProfile(i, time, open, high, low, close, volume, tick_volume, rates_total);
+      }
+
+      POCBuffer[i] = prevPOC; VAHBuffer[i] = prevVAH; VALBuffer[i] = prevVAL;
+      IBHBuffer[i] = prevIBH; IBLBuffer[i] = prevIBL;
+      HVN1Buffer[i] = prevHVN[0]; HVN2Buffer[i] = prevHVN[1]; HVN3Buffer[i] = prevHVN[2];
+      HVN4Buffer[i] = prevHVN[3]; HVN5Buffer[i] = prevHVN[4];
+      LVN1Buffer[i] = prevLVN[0]; LVN2Buffer[i] = prevLVN[1]; LVN3Buffer[i] = prevLVN[2];
+      LVN4Buffer[i] = prevLVN[3]; LVN5Buffer[i] = prevLVN[4];
+      VPOCBuffer[i] = prevVPOC; VVAHBuffer[i] = prevVVAH; VVALBuffer[i] = prevVVAL;
+      BullPOCBuffer[i] = prevBullPOC; BearPOCBuffer[i] = prevBearPOC;
+      TotalVolumeBuffer[i] = prevTotalVolume;
+      TotalBullVolumeBuffer[i] = prevTotalBullVolume;
+      TotalBearVolumeBuffer[i] = prevTotalBearVolume;
+      DeltaBuffer[i] = prevDelta;
+      DeltaPOCBuffer[i] = prevDeltaPOC;
+      DeltaVABuffer[i] = prevDeltaVA;
+      ProfileRangeBuffer[i] = prevProfileRange;
+      POCPctUpBuffer[i] = prevPOCPctUp;
+      POCPctDownBuffer[i] = prevPOCPctDown;
+   }
+   return(rates_total);
+}
+
+//+------------------------------------------------------------------+
+void CalculateVolumeProfile(int currentBar, const datetime &time[],
+                            const double &open[], const double &high[],
+                            const double &low[], const double &close[],
+                            const long &volume[], const long &tick_volume[],
+                            int totalBars)
+{
+   double sessionHigh = -DBL_MAX, sessionLow = DBL_MAX;
+   int barsInSession = 0;
+   datetime ibEndTime = prevSessionStart + GetIBPeriodSeconds();
+   double ibHigh = -DBL_MAX, ibLow = DBL_MAX;
+
+   for(int i = currentBar; i < totalBars; i++)
+   {
+      datetime barTime = time[i];
+      if(barTime < prevSessionStart) break;
+      if(barTime >= prevSessionStart && barTime < prevSessionEnd)
+      {
+         if(IsSunday(barTime)) continue;
+         double hi = high[i], lo = low[i];
+         if(hi > sessionHigh) sessionHigh = hi;
+         if(lo < sessionLow)  sessionLow  = lo;
+         barsInSession++;
+         if(barTime < ibEndTime) { if(hi > ibHigh) ibHigh = hi; if(lo < ibLow) ibLow = lo; }
+      }
+   }
+
+   if(barsInSession == 0 || sessionHigh <= sessionLow) return;
+   if(ibHigh > ibLow) { prevIBH = ibHigh; prevIBL = ibLow; }
+
+   // Store session extents for display
+   lastSessionHigh = sessionHigh;
+   lastSessionLow  = sessionLow;
+
+   double range = sessionHigh - sessionLow;
+   int numBins; double binSize;
+   if(InpBinSizeMode == 2)
+   {
+      double effectiveTickSize = (InpTickSizeOverride > 0)
+                                 ? InpTickSizeOverride
+                                 : SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
+      binSize = InpTicksPerBin * effectiveTickSize;
+      numBins = (int)MathCeil(range / binSize);
+      numBins = (int)MathMax(1, MathMin(numBins, MAX_BINS));
+   }
+   else { numBins = ExtProfileRows; binSize = range / numBins; }
+   lastNumBins = numBins;
+
+   for(int j = 0; j < numBins; j++) { volumeBins[j] = 0; bullVolumeBins[j] = 0; bearVolumeBins[j] = 0; }
+
+   double totalVolume = 0, totalBullVolume = 0, totalBearVolume = 0;
+   for(int i = currentBar; i < totalBars; i++)
+   {
+      datetime barTime = time[i];
+      if(barTime < prevSessionStart) break;
+      if(barTime >= prevSessionStart && barTime < prevSessionEnd)
+      {
+         if(IsSunday(barTime)) continue;
+         double cl = close[i], op = open[i], hi = high[i], lo = low[i];
+         long v = volume[i] > 0 ? volume[i] : tick_volume[i];
+         double barVol = (double)v;
+         int vBinHigh = (int)MathMax(0, MathMin(numBins-1, (int)((hi - sessionLow) / binSize)));
+         int vBinLow  = (int)MathMax(0, MathMin(numBins-1, (int)((lo - sessionLow) / binSize)));
+         double perBin = barVol / (double)(vBinHigh - vBinLow + 1);
+         bool isBull = (cl >= op);
+         for(int b = vBinLow; b <= vBinHigh; b++)
+         {
+            volumeBins[b] += perBin;
+            if(isBull) bullVolumeBins[b] += perBin; else bearVolumeBins[b] += perBin;
+         }
+         totalVolume += barVol;
+         if(isBull) totalBullVolume += barVol; else totalBearVolume += barVol;
+      }
+   }
+
+   if(totalVolume == 0) return;
+
+   int pocIndex = 0; double maxVolume = volumeBins[0];
+   for(int j = 1; j < numBins; j++)
+      if(volumeBins[j] > maxVolume) { maxVolume = volumeBins[j]; pocIndex = j; }
+   prevPOC = sessionLow + (pocIndex + 0.5) * binSize;
+
+   CalculateValueArea(pocIndex, totalVolume, binSize, sessionLow, numBins);
+   FindHVNs(pocIndex, binSize, sessionLow, numBins);
+   if(InpEnableLVN) FindLVNs(pocIndex, binSize, sessionLow, numBins);
+   else ArrayInitialize(prevLVN, 0.0);
+
+   if(InpEnableVCP) ApplyClusterEnhancement(numBins, binSize, sessionLow, totalVolume);
+   else { prevVPOC = prevPOC; prevVVAH = prevVAH; prevVVAL = prevVAL; }
+
+   int bullPocIdx = 0; double bullMax = bullVolumeBins[0];
+   int bearPocIdx = 0; double bearMax = bearVolumeBins[0];
+   for(int j = 1; j < numBins; j++)
+   {
+      if(bullVolumeBins[j] > bullMax) { bullMax = bullVolumeBins[j]; bullPocIdx = j; }
+      if(bearVolumeBins[j] > bearMax) { bearMax = bearVolumeBins[j]; bearPocIdx = j; }
+   }
+   prevBullPOC = (bullMax > 0) ? sessionLow + (bullPocIdx + 0.5) * binSize : 0;
+   prevBearPOC = (bearMax > 0) ? sessionLow + (bearPocIdx + 0.5) * binSize : 0;
+   prevTotalVolume = totalVolume;
+   prevTotalBullVolume = totalBullVolume;
+   prevTotalBearVolume = totalBearVolume;
+
+   //--- Derived series (matches Java VolumeProfileIndicatorChart lines 546-560) ---
+   prevDelta = totalBullVolume - totalBearVolume;  // net buying pressure
+   double newVAMid = (prevVAH + prevVAL) / 2.0;
+   prevDeltaPOC = (prevPrevPOC != 0) ? prevPOC - prevPrevPOC : 0;      // POC shift vs previous session
+   prevDeltaVA  = (prevPrevVAMid != 0) ? newVAMid - prevPrevVAMid : 0; // VA midpoint shift
+   prevProfileRange = sessionHigh - sessionLow;
+   if(prevProfileRange > 0)
+   {
+      prevPOCPctUp   = (sessionHigh - prevPOC) / prevProfileRange * 100.0;  // POC distance from top (%)
+      prevPOCPctDown = (prevPOC - sessionLow)  / prevProfileRange * 100.0;  // POC distance from bottom (%)
+   }
+   else
+   {
+      prevPOCPctUp   = 0;
+      prevPOCPctDown = 0;
+   }
+   prevPrevPOC   = prevPOC;
+   prevPrevVAMid = newVAMid;
+
+   //--- Push to visual display ---
+   if(InpShowProfile)
+   {
+      if(InpEnableVCP)
+         VPDisplayPushSession(
+            prevSessionStart, prevSessionEnd,
+            lastSessionHigh, lastSessionLow,
+            prevPOC, prevVAH, prevVAL,
+            prevIBH, prevIBL,
+            prevHVN, prevLVN,
+            lastNumBins,
+            clusterBins, bullVolumeBins, bearVolumeBins,
+            InpMaxDisplaySess);
+      else
+         VPDisplayPushSession(
+            prevSessionStart, prevSessionEnd,
+            lastSessionHigh, lastSessionLow,
+            prevPOC, prevVAH, prevVAL,
+            prevIBH, prevIBL,
+            prevHVN, prevLVN,
+            lastNumBins,
+            volumeBins, bullVolumeBins, bearVolumeBins,
+            InpMaxDisplaySess);
+   }
+}
+
+//+------------------------------------------------------------------+
+void CalculateValueArea(int pocIndex, double totalVolume, double binSize, double sessionLow, int numBins)
+{
+   double targetVolume = totalVolume * (ExtValueAreaPct / 100.0);
+   double accumulatedVolume = volumeBins[pocIndex];
+   int upperIndex = pocIndex, lowerIndex = pocIndex;
+   while(accumulatedVolume < targetVolume)
+   {
+      bool canGoUp = (upperIndex + 1) < numBins;
+      bool canGoDown = (lowerIndex - 1) >= 0;
+      if(!canGoUp && !canGoDown) break;
+      double volumeAbove = canGoUp ? volumeBins[upperIndex + 1] : -1;
+      double volumeBelow = canGoDown ? volumeBins[lowerIndex - 1] : -1;
+      if(volumeAbove >= volumeBelow) { upperIndex++; accumulatedVolume += volumeBins[upperIndex]; }
+      else { lowerIndex--; accumulatedVolume += volumeBins[lowerIndex]; }
+   }
+   prevVAL = sessionLow + lowerIndex * binSize;
+   prevVAH = sessionLow + (upperIndex + 1) * binSize;
+}
+
+//+------------------------------------------------------------------+
+void FindHVNs(int pocIndex, double binSize, double sessionLow, int numBins)
+{
+   ArrayInitialize(prevHVN, 0.0);
+   double maxVol = 0;
+   for(int j = 0; j < numBins; j++) if(volumeBins[j] > maxVol) maxVol = volumeBins[j];
+   if(maxVol <= 0) return;
+   double threshold = maxVol * InpHvnThresholdPct / 100.0;
+   int maxNodes = (int)MathMin(InpHvnCount, 5);
+   int candidateIdx[]; double candidateVol[];
+   ArrayResize(candidateIdx, numBins); ArrayResize(candidateVol, numBins);
+   int candidateCount = 0;
+   for(int j = 0; j < numBins; j++)
+   {
+      if(j == pocIndex) continue;
+      if(volumeBins[j] < threshold) continue;
+      double left = (j > 0) ? volumeBins[j-1] : -1;
+      double right = (j < numBins-1) ? volumeBins[j+1] : -1;
+      if(volumeBins[j] > left && volumeBins[j] > right)
+      { candidateIdx[candidateCount] = j; candidateVol[candidateCount] = volumeBins[j]; candidateCount++; }
+   }
+   for(int a = 0; a < candidateCount - 1; a++)
+   {
+      int best = a;
+      for(int b = a+1; b < candidateCount; b++) if(candidateVol[b] > candidateVol[best]) best = b;
+      if(best != a)
+      { double tmpV = candidateVol[a]; candidateVol[a] = candidateVol[best]; candidateVol[best] = tmpV;
+        int tmpI = candidateIdx[a]; candidateIdx[a] = candidateIdx[best]; candidateIdx[best] = tmpI; }
+   }
+   int accepted[]; ArrayResize(accepted, maxNodes); int acceptedCount = 0;
+   for(int c = 0; c < candidateCount && acceptedCount < maxNodes; c++)
+   {
+      int idx = candidateIdx[c]; double vol = candidateVol[c]; bool ok = true;
+      for(int k = 0; k < acceptedCount; k++)
+      {
+         int prevIdx = accepted[k];
+         int rangeStart = (int)MathMin(idx, prevIdx) + 1;
+         int rangeEnd = (int)MathMax(idx, prevIdx);
+         double minBetween = DBL_MAX;
+         for(int m = rangeStart; m < rangeEnd; m++) if(volumeBins[m] < minBetween) minBetween = volumeBins[m];
+         double smallerPeak = MathMin(vol, volumeBins[prevIdx]);
+         if(minBetween >= smallerPeak * 0.5) { ok = false; break; }
+      }
+      if(ok) { accepted[acceptedCount] = idx; prevHVN[acceptedCount] = sessionLow + (idx + 0.5) * binSize; acceptedCount++; }
+   }
+}
+
+//+------------------------------------------------------------------+
+void FindLVNs(int pocIndex, double binSize, double sessionLow, int numBins)
+{
+   ArrayInitialize(prevLVN, 0.0);
+   double maxVol = 0;
+   for(int j = 0; j < numBins; j++) if(volumeBins[j] > maxVol) maxVol = volumeBins[j];
+   if(maxVol <= 0) return;
+   double threshold = maxVol * InpLvnThresholdPct / 100.0;
+   int maxNodes = (int)MathMin(InpHvnCount, 5);
+   int candidateIdx[]; double candidateVol[];
+   ArrayResize(candidateIdx, numBins); ArrayResize(candidateVol, numBins);
+   int candidateCount = 0;
+   for(int j = 1; j < numBins - 1; j++)
+   {
+      if(volumeBins[j] > threshold) continue;
+      if(volumeBins[j] < volumeBins[j-1] && volumeBins[j] < volumeBins[j+1])
+      { candidateIdx[candidateCount] = j; candidateVol[candidateCount] = volumeBins[j]; candidateCount++; }
+   }
+   for(int a = 0; a < candidateCount - 1; a++)
+   {
+      int best = a;
+      for(int b = a+1; b < candidateCount; b++) if(candidateVol[b] < candidateVol[best]) best = b;
+      if(best != a)
+      { double tmpV = candidateVol[a]; candidateVol[a] = candidateVol[best]; candidateVol[best] = tmpV;
+        int tmpI = candidateIdx[a]; candidateIdx[a] = candidateIdx[best]; candidateIdx[best] = tmpI; }
+   }
+   int count = (int)MathMin(maxNodes, candidateCount);
+   for(int n = 0; n < count; n++) prevLVN[n] = sessionLow + (candidateIdx[n] + 0.5) * binSize;
+}
+
+//+------------------------------------------------------------------+
+void ApplyClusterEnhancement(int numBins, double binSize, double sessionLow, double totalVolume)
+{
+   double avg = totalVolume / MathMax(1, numBins);
+   int peakIndices[]; double peakValues[];
+   ArrayResize(peakIndices, numBins); ArrayResize(peakValues, numBins);
+   int peakCount = 0;
+   for(int j = 0; j < numBins; j++)
+   {
+      bool leftOk = (j == 0) || (volumeBins[j] >= volumeBins[j-1]);
+      bool rightOk = (j == numBins-1) || (volumeBins[j] >= volumeBins[j+1]);
+      if(leftOk && rightOk && volumeBins[j] > avg)
+      { peakIndices[peakCount] = j; peakValues[peakCount] = volumeBins[j]; peakCount++; }
+   }
+   int maxCenters = (int)MathMin(InpMaxClusterCenters, peakCount);
+   if(maxCenters == 0) { prevVPOC = prevPOC; prevVVAH = prevVAH; prevVVAL = prevVAL; return; }
+   for(int a = 0; a < maxCenters; a++)
+   {
+      int bestIdx = a;
+      for(int b = a+1; b < peakCount; b++) if(peakValues[b] > peakValues[bestIdx]) bestIdx = b;
+      if(bestIdx != a)
+      { int tmpI = peakIndices[a]; peakIndices[a] = peakIndices[bestIdx]; peakIndices[bestIdx] = tmpI;
+        double tmpV = peakValues[a]; peakValues[a] = peakValues[bestIdx]; peakValues[bestIdx] = tmpV; }
+   }
+   double sigma = InpClusterSpread;
+   for(int j = 0; j < numBins; j++) clusterBins[j] = 0;
+   for(int c = 0; c < maxCenters; c++)
+   {
+      int center = peakIndices[c]; double centerVol = peakValues[c];
+      for(int j = 0; j < numBins; j++)
+      { double dist = (j - center) / sigma; clusterBins[j] += centerVol * MathExp(-0.5 * dist * dist); }
+   }
+   int vpocIdx = 0; double vpocMax = clusterBins[0];
+   for(int j = 1; j < numBins; j++) if(clusterBins[j] > vpocMax) { vpocMax = clusterBins[j]; vpocIdx = j; }
+   prevVPOC = sessionLow + (vpocIdx + 0.5) * binSize;
+
+   double clusterTotal = 0;
+   for(int j = 0; j < numBins; j++) clusterTotal += clusterBins[j];
+   double targetVolume = clusterTotal * (ExtValueAreaPct / 100.0);
+   double accumulated = clusterBins[vpocIdx];
+   int lo = vpocIdx, hi = vpocIdx;
+   while(accumulated < targetVolume && (lo > 0 || hi < numBins - 1))
+   {
+      double expandLo = (lo > 0) ? clusterBins[lo-1] : 0;
+      double expandHi = (hi < numBins-1) ? clusterBins[hi+1] : 0;
+      if(expandLo >= expandHi && lo > 0) { lo--; accumulated += clusterBins[lo]; }
+      else if(hi < numBins-1) { hi++; accumulated += clusterBins[hi]; }
+      else { lo--; accumulated += clusterBins[lo]; }
+   }
+   prevVVAL = sessionLow + lo * binSize;
+   prevVVAH = sessionLow + (hi + 1) * binSize;
+}
+//+------------------------------------------------------------------+

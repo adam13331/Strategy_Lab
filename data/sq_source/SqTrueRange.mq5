@@ -20,7 +20,7 @@ double    ExtTRBuffer[];
 //+------------------------------------------------------------------+
 //| Custom indicator initialization function                         |
 //+------------------------------------------------------------------+
-void OnInit()
+int OnInit()
   {
 //--- indicator buffers mapping
    SetIndexBuffer(0,ExtTRBuffer,INDICATOR_DATA);
@@ -32,7 +32,8 @@ void OnInit()
    IndicatorSetString(INDICATOR_SHORTNAME,short_name);
    PlotIndexSetString(0,PLOT_LABEL,short_name);
 //--- initialization done
-  }
+     return(INIT_SUCCEEDED);
+}
 //+------------------------------------------------------------------+
 //| Average True Range                                               |
 //+------------------------------------------------------------------+

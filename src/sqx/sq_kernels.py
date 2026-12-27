@@ -64,6 +64,22 @@ def sma_full(values: np.ndarray, period: int) -> np.ndarray:
 
 
 @njit(cache=True, nogil=True)
+def sma_mt5(values: np.ndarray, period: int) -> np.ndarray:
+    """Built-in iMA (SimpleMAOnBuffer): recursive rolling average."""
+    n = values.shape[0]
+    out = np.full(n, np.nan, dtype=F)
+    if period <= 0 or n < period:
+        return out
+    s = 0.0
+    for i in range(period):
+        s += values[i]
+    out[period - 1] = s / period
+    for i in range(period, n):
+        out[i] = out[i - 1] + (values[i] - values[i - period]) / period
+    return out
+
+
+@njit(cache=True, nogil=True)
 def roll_max_partial(values: np.ndarray, period: int) -> np.ndarray:
     """MQL5 Highest(): window ``[i-period+1, i]`` clipped at 0."""
     n = values.shape[0]
@@ -182,7 +198,7 @@ def cci(value: np.ndarray, period: int) -> np.ndarray:
     if period <= 0:
         return out
     mul = 0.015 / period
-    for i in range(period - 1, n):
+    for i in range(period, n):
         total = 0.0
         for a in range(i - period + 1, i + 1):
             total += value[a]
@@ -223,43 +239,43 @@ def bbwidth(value: np.ndarray, period: int, deviations: float) -> np.ndarray:
 
 @njit(cache=True, nogil=True)
 def ulcer(close: np.ndarray, period: int, ui_mode: int) -> np.ndarray:
-    """SqUlcerIndex: mean of the MA over a window, then sqrt of mean squared pct."""
+    """SqUlcerIndex: percent drawdown vs rolling max/min of close, RMS over window."""
     n = close.shape[0]
     out = np.full(n, np.nan, dtype=F)
     if period <= 0 or n == 0:
         return out
-    ma = sma_full(close, period)
-    pct = np.zeros(n, dtype=F)
     tiny = np.finfo(np.float64).tiny
-    for i in range(period - 1, n):
-        ok = True
-        for a in range(i - period + 1, i + 1):
-            if not np.isfinite(ma[a]):
-                ok = False
-                break
-        if not ok:
-            continue
+    pct = np.zeros(n, dtype=F)
+    for i in range(period, n):
+        # rolling max/min of close over [i-period+1, i]
+        best_max = close[i - period + 1]
+        best_min = close[i - period + 1]
+        for a in range(i - period + 2, i + 1):
+            if close[a] > best_max:
+                best_max = close[a]
+            if close[a] < best_min:
+                best_min = close[a]
         if ui_mode == 2:
-            best = ma[i - period + 1]
-            for a in range(i - period + 2, i + 1):
-                if ma[a] < best:
-                    best = ma[a]
-            ref = 1.0 / best
-            pr = 1.0 / ma[i]
+            mx = best_min
+            if mx != 0.0:
+                mx = 1.0 / mx
+            pr = close[i]
+            if pr != 0.0:
+                pr = 1.0 / pr
         else:
-            best = ma[i - period + 1]
-            for a in range(i - period + 2, i + 1):
-                if ma[a] > best:
-                    best = ma[a]
-            ref = best
-            pr = ma[i]
-        ref = ref if ref != 0 else tiny
-        pct[i] = ((pr - ref) / ref) ** 2
-    for i in range(2 * period - 2, n):
+            mx = best_max
+            pr = close[i]
+        denom = mx if mx != 0.0 else tiny
+        diff = (pr - mx) / denom
+        pdv = diff * diff
+        pct[i] = pdv
+    for i in range(period, n):
         total = 0.0
         for a in range(i - period + 1, i + 1):
             total += pct[a]
-        out[i] = np.sqrt(total / period) * 100.0
+        val = np.sqrt(total / period) * 100.0
+        # NormalizeDouble(..., 4)
+        out[i] = round(val * 10000.0) / 10000.0
     return out
 
 
@@ -365,20 +381,25 @@ def atr_sqx(h: np.ndarray, l: np.ndarray, c: np.ndarray, period: int) -> np.ndar
 
 @njit(cache=True, nogil=True)
 def atr_mt5(h: np.ndarray, l: np.ndarray, c: np.ndarray, period: int) -> np.ndarray:
-    """MetaTrader's built-in ATR: seeded with TR[0], Wilder thereafter."""
+    """MetaTrader's built-in ATR (iATR): simple moving average of the last
+    ``period`` true ranges.  Bars before ``period`` are NaN."""
     n = c.shape[0]
     out = np.full(n, np.nan, dtype=F)
     if n == 0:
         return out
-    out[0] = h[0] - l[0]
+    period = max(1, int(period))
+    tr = np.empty(n, dtype=F)
+    tr[0] = h[0] - l[0]
     for i in range(1, n):
         d1 = abs(l[i] - c[i - 1])
         d2 = h[i] - l[i]
         d3 = abs(h[i] - c[i - 1])
-        tr = d1 if d1 > d2 else d2
-        if d3 > tr:
-            tr = d3
-        out[i] = out[i - 1] + (tr - out[i - 1]) / period
+        t = d1 if d1 > d2 else d2
+        if d3 > t:
+            t = d3
+        tr[i] = t
+    for i in range(period - 1, n):
+        out[i] = tr[i - period + 1:i + 1].mean()
     return out
 
 
@@ -837,62 +858,64 @@ def fractal(h: np.ndarray, l: np.ndarray, bars: int) -> tuple:
 
 @njit(cache=True, nogil=True)
 def hull(price: np.ndarray, full_period: int, half: int, sqrt_period: int) -> np.ndarray:
-    """Hull MA from SqHullMovingAverage: 2*WMA(n/2) - WMA(n), then WMA(sqrt n)."""
+    """SqHullMovingAverage CHull, including its ring-buffer weighted sums."""
     n = price.shape[0]
-    diff = np.zeros(n, dtype=F)
-    w1 = 0.0
-    w2 = 0.0
-    for i in range(full_period + 1):
-        if i >= n:
-            break
-        if i >= half - 1:
-            total = 0.0
-            wsum = 0.0
-            for k in range(half):
-                w = k + 1.0
-                total += price[i - k] * w
-                wsum += w
-            w1 = total / wsum
-        if i >= full_period - 1:
-            total = 0.0
-            wsum = 0.0
-            for k in range(full_period):
-                w = k + 1.0
-                total += price[i - k] * w
-                wsum += w
-            w2 = total / wsum
-        diff[i] = 2.0 * w1 - w2
-    # then WMA(sqrt_period) of diff, over the remaining bars
-    out = np.full(n, np.nan, dtype=F)
-    for i in range(full_period + 1, n):
-        if i >= half - 1:
-            total = 0.0
-            wsum = 0.0
-            for k in range(half):
-                w = k + 1.0
-                total += price[i - k] * w
-                wsum += w
-            w1 = total / wsum
-        if i >= full_period - 1:
-            total = 0.0
-            wsum = 0.0
-            for k in range(full_period):
-                w = k + 1.0
-                total += price[i - k] * w
-                wsum += w
-            w2 = total / wsum
-        diff[i] = 2.0 * w1 - w2
-        if i >= sqrt_period - 1:
-            total = 0.0
-            wsum = 0.0
-            for k in range(sqrt_period):
-                w = k + 1.0
-                total += diff[i - k] * w
-                wsum += w
-            out[i] = total / wsum
-    for i in range(full_period + 1, min(n, full_period + sqrt_period)):
-        v = diff[i]
-        out[i] = v if i >= sqrt_period - 1 else np.nan
+    out = np.zeros(n, dtype=F)
+    if n == 0:
+        return out
+    full = max(1, full_period)
+    half = max(1, half)
+    sqrtp = max(1, sqrt_period)
+    cap = max(full, sqrtp) + 2
+    val = np.zeros(cap, dtype=F)
+    val3 = np.zeros(cap, dtype=F)
+    ws1 = ls1 = ws2 = ls2 = ws3 = ls3 = 0.0
+    wt1 = wt2 = wt3 = 0.0
+    for i in range(n):
+        v = price[i]
+        val[i % cap] = v
+        if i > full:
+            old1 = ls1
+            ws1 = ws1 + v * half - old1
+            ls1 = old1 + v - val[(i - half) % cap]
+            old2 = ls2
+            ws2 = ws2 + v * full - old2
+            ls2 = old2 + v - val[(i - full) % cap]
+        else:
+            ws1 = ws2 = ls1 = ls2 = wt1 = wt2 = 0.0
+            w1 = half
+            w2 = full
+            kk = 0
+            while w2 > 0 and i >= kk:
+                vv = val[(i - kk) % cap]
+                if w1 > 0:
+                    ws1 += vv * w1
+                    ls1 += vv
+                    wt1 += w1
+                ws2 += vv * w2
+                ls2 += vv
+                wt2 += w2
+                kk += 1
+                w1 -= 1
+                w2 -= 1
+        v3 = 2.0 * ws1 / wt1 - ws2 / wt2 if wt1 > 0 and wt2 > 0 else 0.0
+        val3[i % cap] = v3
+        if i > sqrtp:
+            old3 = ls3
+            ws3 = ws3 + v3 * sqrtp - old3
+            ls3 = old3 + v3 - val3[(i - sqrtp) % cap]
+        else:
+            ws3 = ls3 = wt3 = 0.0
+            w3 = sqrtp
+            kk = 0
+            while w3 > 0 and i >= kk:
+                vv = val3[(i - kk) % cap]
+                ws3 += vv * w3
+                ls3 += vv
+                wt3 += w3
+                kk += 1
+                w3 -= 1
+        out[i] = ws3 / wt3 if wt3 != 0 else 0.0
     return out
 
 
@@ -984,9 +1007,13 @@ def ichimoku(h: np.ndarray, l: np.ndarray, c: np.ndarray, tenkan: int,
             a -= 1
         span_b[i] = (hi + lo) / 2.0
         span_a[i] = (tk[i] + kj[i]) / 2.0
-        # Chikou: MQL5 plots close[i] Kijun bars back; causal here.
-        if i >= kijun:
-            tick[i] = c[i - kijun]
+        # Chikou: MQL5 look-ahead by InpKijun, padded with the last close.
+        if i + kijun < n:
+            tick[i] = c[i + kijun]
+        else:
+            tick[i] = c[n - 1]
+    # Senkou spans stay unshifted (raw data buffer values); the MT5 plot
+    # PLOT_SHIFT is only a display offset handled by the parity dump EA.
     for i in range(min(n, tenkan - 1)):
         tk[i] = np.nan
     for i in range(min(n, kijun - 1)):
@@ -1568,9 +1595,13 @@ def session_ohlc(o, h, l, c, sid, days_ago, price_type):
     cur_l = 0.0
     cur_c = 0.0
     back = days_ago
+    last = np.nan
     for i in range(n):
         s = sid[i]
         if s < 0:
+            # MQL5 writes the last session value on every bar, including
+            # bars outside the session window.
+            out[i] = last
             continue
         if s != cur_id:
             if cur_id != -2:
@@ -1607,4 +1638,1379 @@ def session_ohlc(o, h, l, c, sid, days_ago, price_type):
             out[i] = rc
         else:
             out[i] = ro
+        last = out[i]
+    return out
+
+# =================================================== literal MT5 session ports
+# The profile / range indicators below reproduce the MQL5 OnCalculate state
+# machines bar for bar (session boundaries, Sunday shifts, IB windows, ...).
+_INF = 1.7976931348623157e308
+
+
+@njit(cache=True, nogil=True)
+def _day_start(t):
+    return (t // 86400) * 86400
+
+
+@njit(cache=True, nogil=True)
+def _is_sunday(t):
+    # day_of_week 0 = Sunday; 1970-01-01 was a Thursday.
+    return (((t // 86400) + 4) % 7) == 0
+
+
+@njit(cache=True, nogil=True)
+def _bsearch_left(t, v):
+    lo = 0
+    hi = t.shape[0]
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if t[mid] < v:
+            lo = mid + 1
+        else:
+            hi = mid
+    return lo
+
+
+@njit(cache=True, nogil=True)
+def _civil_from_days(z):
+    z = z + 719468
+    era = (z if z >= 0 else z - 146096) // 146097
+    doe = z - era * 146097
+    yoe = (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365
+    y = yoe + era * 400
+    doy = doe - (365 * yoe + yoe // 4 - yoe // 100)
+    mp = (5 * doy + 2) // 153
+    d = doy - (153 * mp + 2) // 5 + 1
+    m = mp + 3 if mp < 10 else mp - 9
+    y = y + (1 if m <= 2 else 0)
+    return y, m, d
+
+
+@njit(cache=True, nogil=True)
+def _days_from_civil(y, m, d):
+    y = y - 1 if m <= 2 else y
+    era = (y if y >= 0 else y - 399) // 400
+    yoe = y - era * 400
+    doy = (153 * (m + (-3 if m > 2 else 9)) + 2) // 5 + d - 1
+    doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+    return era * 146097 + doe - 719468
+
+
+@njit(cache=True, nogil=True)
+def _sift_down(ci, cv, start, count, ascending):
+    root = start
+    while 2 * root + 1 < count:
+        child = 2 * root + 1
+        if child + 1 < count:
+            if ascending:
+                right_first = cv[child + 1] < cv[child]
+            else:
+                right_first = cv[child + 1] > cv[child]
+            if right_first:
+                child += 1
+        if ascending:
+            swap = cv[root] > cv[child]
+        else:
+            swap = cv[root] < cv[child]
+        if swap:
+            tv = cv[root]
+            cv[root] = cv[child]
+            cv[child] = tv
+            ti = ci[root]
+            ci[root] = ci[child]
+            ci[child] = ti
+            root = child
+        else:
+            return
+
+
+@njit(cache=True, nogil=True)
+def _sort_candidates(ci, cv, count, ascending):
+    if count < 2:
+        return
+    start = count // 2 - 1
+    while start >= 0:
+        _sift_down(ci, cv, start, count, ascending)
+        start -= 1
+    end = count - 1
+    while end > 0:
+        tv = cv[end]
+        cv[end] = cv[0]
+        cv[0] = tv
+        ti = ci[end]
+        ci[end] = ci[0]
+        ci[0] = ti
+        _sift_down(ci, cv, 0, end, ascending)
+        end -= 1
+
+
+@njit(cache=True, nogil=True)
+def _select_sort(ci, cv, count, ascending):
+    for a in range(count - 1):
+        best = a
+        for b in range(a + 1, count):
+            if ascending:
+                if cv[b] < cv[best]:
+                    best = b
+            else:
+                if cv[b] > cv[best]:
+                    best = b
+        if best != a:
+            tv = cv[a]
+            cv[a] = cv[best]
+            cv[best] = tv
+            ti = ci[a]
+            ci[a] = ci[best]
+            ci[best] = ti
+
+
+@njit(cache=True, nogil=True)
+def _vp_block(h, l, o, c, vol, t, lo, hi, rows, bin_mode, ticks_per_bin, tick,
+              va_pct, hvn_count, hvn_thr, lvn_thr, enable_lvn, ib_seconds,
+              start_time, use_diff, hvn_valley, out):
+    """One SqVolumeProfile-family session over chrono bars [lo, hi).
+
+    out[0..28] buffer values (24/25 left 0), out[29] IB high, out[30] IB low,
+    out[31] IB valid flag, out[32] session high, out[33] session low,
+    out[34] profile valid flag.
+    """
+    maxb = 2000
+    for q in range(35):
+        out[q] = 0.0
+    session_high = -_INF
+    session_low = _INF
+    ib_high = -_INF
+    ib_low = _INF
+    cnt = 0
+    ib_end = start_time + ib_seconds
+    for j in range(lo, hi):
+        if _is_sunday(t[j]):
+            continue
+        hj = h[j]
+        lj = l[j]
+        if hj > session_high:
+            session_high = hj
+        if lj < session_low:
+            session_low = lj
+        cnt += 1
+        if t[j] < ib_end:
+            if hj > ib_high:
+                ib_high = hj
+            if lj < ib_low:
+                ib_low = lj
+    if cnt == 0 or session_high <= session_low:
+        return
+    if ib_high > ib_low:
+        out[29] = ib_high
+        out[30] = ib_low
+        out[31] = 1.0
+    out[32] = session_high
+    out[33] = session_low
+    out[34] = 1.0
+
+    rng = session_high - session_low
+    if bin_mode == 2:
+        bin_size = ticks_per_bin * tick
+        if bin_size <= 0.0:
+            return
+        num_bins = int(np.ceil(rng / bin_size))
+        if num_bins < 1:
+            num_bins = 1
+        if num_bins > maxb:
+            num_bins = maxb
+        scaled = bin_size * 1000.0
+    else:
+        num_bins = rows
+        if num_bins < 1:
+            num_bins = 1
+        if num_bins > maxb:
+            num_bins = maxb
+        bin_size = rng / num_bins
+        scaled = bin_size * 1000.0
+
+    vb = np.zeros(maxb)
+    bb = np.zeros(maxb)
+    sb = np.zeros(maxb)
+    dt = np.zeros(maxb + 1)
+    db = np.zeros(maxb + 1)
+    ds = np.zeros(maxb + 1)
+    total = 0.0
+    tot_bull = 0.0
+    tot_bear = 0.0
+
+    # newest -> oldest, like the MQL5 series loop
+    for j in range(hi - 1, lo - 1, -1):
+        if _is_sunday(t[j]):
+            continue
+        v = vol[j]
+        if v < 0.0:
+            v = 0.0
+        cl = c[j]
+        op = o[j]
+        hj = h[j]
+        lj = l[j]
+        if use_diff:
+            bhi = int(((hj - session_low) * 1000.0) / scaled)
+            blo = int(((lj - session_low) * 1000.0) / scaled)
+        else:
+            bhi = int((hj - session_low) / bin_size)
+            blo = int((lj - session_low) / bin_size)
+        if bhi < 0:
+            bhi = 0
+        if bhi > num_bins - 1:
+            bhi = num_bins - 1
+        if blo < 0:
+            blo = 0
+        if blo > num_bins - 1:
+            blo = num_bins - 1
+        per = v / (bhi - blo + 1)
+        is_bull = cl >= op
+        if use_diff:
+            dt[blo] += per
+            if bhi + 1 <= num_bins:
+                dt[bhi + 1] -= per
+            if is_bull:
+                db[blo] += per
+                if bhi + 1 <= num_bins:
+                    db[bhi + 1] -= per
+            else:
+                ds[blo] += per
+                if bhi + 1 <= num_bins:
+                    ds[bhi + 1] -= per
+        else:
+            for b in range(blo, bhi + 1):
+                vb[b] += per
+                if is_bull:
+                    bb[b] += per
+                else:
+                    sb[b] += per
+        total += v
+        if is_bull:
+            tot_bull += v
+        else:
+            tot_bear += v
+
+    if use_diff:
+        rt = 0.0
+        rb = 0.0
+        rs = 0.0
+        for j in range(num_bins):
+            rt += dt[j]
+            rb += db[j]
+            rs += ds[j]
+            vb[j] = rt
+            bb[j] = rb
+            sb[j] = rs
+    if total == 0.0:
+        return
+
+    poc_idx = 0
+    maxv = vb[0]
+    for j in range(1, num_bins):
+        if vb[j] > maxv:
+            maxv = vb[j]
+            poc_idx = j
+    poc = session_low + (poc_idx + 0.5) * bin_size
+
+    target = total * (va_pct / 100.0)
+    acc = vb[poc_idx]
+    up = poc_idx
+    dn = poc_idx
+    while acc < target:
+        can_up = up + 1 < num_bins
+        can_dn = dn - 1 >= 0
+        if (not can_up) and (not can_dn):
+            break
+        va = vb[up + 1] if can_up else -1.0
+        vd = vb[dn - 1] if can_dn else -1.0
+        if va >= vd:
+            up += 1
+            acc += vb[up]
+        else:
+            dn -= 1
+            acc += vb[dn]
+    vah = session_low + (up + 1) * bin_size
+    val = session_low + dn * bin_size
+
+    # HVN
+    hvn = np.zeros(5)
+    lvn = np.zeros(5)
+    maxvol = 0.0
+    for j in range(num_bins):
+        if vb[j] > maxvol:
+            maxvol = vb[j]
+    mn = hvn_count
+    if mn > 5:
+        mn = 5
+    if mn < 1:
+        mn = 1
+    if maxvol > 0.0:
+        thr = maxvol * hvn_thr / 100.0
+        ci = np.empty(maxb, dtype=np.int64)
+        cv = np.empty(maxb)
+        m = 0
+        for j in range(num_bins):
+            if j == poc_idx:
+                continue
+            if vb[j] < thr:
+                continue
+            left = vb[j - 1] if j > 0 else -1.0
+            right = vb[j + 1] if j < num_bins - 1 else -1.0
+            if vb[j] > left and vb[j] > right:
+                ci[m] = j
+                cv[m] = vb[j]
+                m += 1
+        if use_diff:
+            _sort_candidates(ci, cv, m, False)
+        else:
+            _select_sort(ci, cv, m, False)
+        accepted = np.empty(5, dtype=np.int64)
+        na = 0
+        for q in range(m):
+            if na >= mn:
+                break
+            idx = ci[q]
+            ok = True
+            if hvn_valley:
+                for p in range(na):
+                    pidx = accepted[p]
+                    r0 = min(idx, pidx) + 1
+                    r1 = max(idx, pidx)
+                    between = _INF
+                    for mm in range(r0, r1):
+                        if vb[mm] < between:
+                            between = vb[mm]
+                    smaller = min(cv[q], vb[pidx])
+                    if between >= smaller * 0.5:
+                        ok = False
+                        break
+            if ok:
+                accepted[na] = idx
+                hvn[na] = session_low + (idx + 0.5) * bin_size
+                na += 1
+
+        if enable_lvn:
+            lthr = maxvol * lvn_thr / 100.0
+            m = 0
+            for j in range(1, num_bins - 1):
+                if vb[j] > lthr:
+                    continue
+                if vb[j] < vb[j - 1] and vb[j] < vb[j + 1]:
+                    ci[m] = j
+                    cv[m] = vb[j]
+                    m += 1
+            if use_diff:
+                _sort_candidates(ci, cv, m, True)
+            else:
+                _select_sort(ci, cv, m, True)
+            lc = mn if mn < m else m
+            for q in range(lc):
+                lvn[q] = session_low + (ci[q] + 0.5) * bin_size
+
+    bull_idx = 0
+    bull_max = bb[0]
+    bear_idx = 0
+    bear_max = sb[0]
+    for j in range(1, num_bins):
+        if bb[j] > bull_max:
+            bull_max = bb[j]
+            bull_idx = j
+        if sb[j] > bear_max:
+            bear_max = sb[j]
+            bear_idx = j
+    bull_poc = session_low + (bull_idx + 0.5) * bin_size if bull_max > 0.0 else 0.0
+    bear_poc = session_low + (bear_idx + 0.5) * bin_size if bear_max > 0.0 else 0.0
+
+    out[0] = poc
+    out[1] = vah
+    out[2] = val
+    out[5] = hvn[0]
+    out[6] = hvn[1]
+    out[7] = hvn[2]
+    out[8] = hvn[3]
+    out[9] = hvn[4]
+    out[10] = lvn[0]
+    out[11] = lvn[1]
+    out[12] = lvn[2]
+    out[13] = lvn[3]
+    out[14] = lvn[4]
+    out[15] = poc
+    out[16] = vah
+    out[17] = val
+    out[18] = bull_poc
+    out[19] = bear_poc
+    out[20] = total
+    out[21] = tot_bull
+    out[22] = tot_bear
+    out[23] = tot_bull - tot_bear
+    out[26] = rng
+    if rng > 0.0:
+        out[27] = (session_high - poc) / rng * 100.0
+        out[28] = (poc - session_low) / rng * 100.0
+
+
+@njit(cache=True, nogil=True)
+def _vp_calc_bounds(cur_time, session_type):
+    """SqVolumeProfile CalculateSessionBoundaries."""
+    day_start = (cur_time // 86400) * 86400
+    base = 1
+    st = session_type
+    if st == 2 or st == 6:
+        base = 2
+    elif st == 3 or st == 7:
+        base = 3
+    elif st == 4 or st == 8:
+        base = 4
+    if base == 1:
+        cs = day_start
+        ce = day_start + 86400
+        if _is_sunday(cs):
+            cs -= 2 * 86400
+            ce = cs + 86400
+    elif base == 2:
+        dow = ((cur_time // 86400) + 4) % 7
+        dfm = 6 if dow == 0 else dow - 1
+        cs = day_start - dfm * 86400
+        ce = cs + 7 * 86400
+    elif base == 3:
+        y, m, d = _civil_from_days(day_start // 86400)
+        cs = _days_from_civil(y, m, 1) * 86400
+        m2 = m + 1
+        y2 = y
+        if m2 > 12:
+            m2 = 1
+            y2 += 1
+        ce = _days_from_civil(y2, m2, 1) * 86400
+    else:
+        y, m, d = _civil_from_days(day_start // 86400)
+        cs = _days_from_civil(y, 1, 1) * 86400
+        ce = _days_from_civil(y + 1, 1, 1) * 86400
+    return cs, ce
+
+
+@njit(cache=True, nogil=True)
+def _vp_ib_seconds(session_type, ib_minutes):
+    if ib_minutes > 0:
+        v = ib_minutes
+        if v > 1440:
+            v = 1440
+        if v < 1:
+            v = 1
+        return v * 60
+    st = session_type
+    if st == 2 or st == 6:
+        return 43200
+    if st == 3 or st == 7:
+        return 86400
+    if st == 4 or st == 8:
+        return 6 * 86400
+    return 3600
+
+
+@njit(cache=True, nogil=True)
+def vp_profile_mt5(t, h, l, o, c, vol, session_type, rows, bin_mode,
+                   ticks_per_bin, tick, va_pct, hvn_count, hvn_thr, lvn_thr,
+                   enable_lvn, ib_minutes):
+    """SqVolumeProfile (session types 1-8): 29 output buffers per bar."""
+    n = t.shape[0]
+    res = np.zeros((n, 29))
+    cur_s = 0
+    cur_e = 0
+    prev_ibh = 0.0
+    prev_ibl = 0.0
+    prev_prev_poc = 0.0
+    prev_prev_mid = 0.0
+    pv = np.zeros(29)
+    blk = np.zeros(35)
+    ib_secs = _vp_ib_seconds(session_type, ib_minutes)
+    actual = session_type >= 5
+    for i in range(n):
+        for _rep in range(2):
+            bt = t[i]
+            fired = False
+            ps = 0
+            pe = 0
+            if not actual:
+                if cur_e == 0 or bt >= cur_e:
+                    ps = cur_s
+                    pe = cur_e
+                    cur_s, cur_e = _vp_calc_bounds(bt, session_type)
+                    if ps > 0 and _is_sunday(ps):
+                        ps = _day_start(ps) - 2 * 86400
+                        pe = ps + 86400
+                    if ps > 0 and _is_sunday(ps):
+                        ps = _day_start(ps) - 2 * 86400
+                        pe = ps + 86400
+                    if ps > 0 and pe > 0:
+                        fired = True
+            else:
+                if cur_e == 0 or bt >= cur_e:
+                    cur_s, cur_e = _vp_calc_bounds(bt, session_type)
+                ps = cur_s
+                pe = cur_e if cur_e < bt else bt
+                if ps > 0 and pe > ps:
+                    fired = True
+            if fired:
+                lo = _bsearch_left(t, ps)
+                hi = _bsearch_left(t, pe)
+                if hi > i + 1:
+                    hi = i + 1
+                if hi > lo:
+                    _vp_block(h, l, o, c, vol, t, lo, hi, rows, bin_mode,
+                              ticks_per_bin, tick, va_pct, hvn_count, hvn_thr,
+                              lvn_thr, enable_lvn, ib_secs, ps, True, True, blk)
+                    if blk[34] > 0.5:
+                        if blk[31] > 0.5:
+                            prev_ibh = blk[29]
+                            prev_ibl = blk[30]
+                        poc = blk[0]
+                        vah = blk[1]
+                        val = blk[2]
+                        new_mid = (vah + val) / 2.0
+                        dpoc = poc - prev_prev_poc if prev_prev_poc != 0.0 else 0.0
+                        dva = new_mid - prev_prev_mid if prev_prev_mid != 0.0 else 0.0
+                        prev_prev_poc = poc
+                        prev_prev_mid = new_mid
+                        for q in range(29):
+                            pv[q] = blk[q]
+                        pv[3] = prev_ibh
+                        pv[4] = prev_ibl
+                        pv[24] = dpoc
+                        pv[25] = dva
+            for q in range(29):
+                res[i, q] = pv[q]
+    return res
+
+
+@njit(cache=True, nogil=True)
+def _vp_window_bounds(ct, sh, sm, eh, em):
+    """Custom-hours session window (same as SqVolumeProfileCustomHours)."""
+    ds = (ct // 86400) * 86400
+    start_m = sh * 60 + sm
+    end_m = eh * 60 + em
+    ss = ds + sh * 3600 + sm * 60
+    if end_m > start_m:
+        se = ds + eh * 3600 + em * 60
+    else:
+        se = ds + 86400 + eh * 3600 + em * 60
+    if ct < ss:
+        ss -= 86400
+        se -= 86400
+    if ct >= se:
+        ss += 86400
+        se += 86400
+    if _is_sunday(ss):
+        ss -= 2 * 86400
+        se -= 2 * 86400
+    return ss, se
+
+
+@njit(cache=True, nogil=True)
+def vp_custom_hours_mt5(t, h, l, o, c, vol, sh, sm, eh, em, session_mode, rows,
+                        bin_mode, ticks_per_bin, tick, va_pct, hvn_count,
+                        hvn_thr, lvn_thr, enable_lvn, ib_minutes):
+    """SqVolumeProfileCustomHours: 29 output buffers per bar."""
+    n = t.shape[0]
+    res = np.zeros((n, 29))
+    cur_s = 0
+    cur_e = 0
+    prev_ibh = 0.0
+    prev_ibl = 0.0
+    prev_prev_poc = 0.0
+    prev_prev_mid = 0.0
+    pv = np.zeros(29)
+    blk = np.zeros(35)
+    ib_secs = ib_minutes * 60 if ib_minutes > 0 else 3600
+    actual = session_mode == 2
+    for i in range(n):
+        bt = t[i]
+        fired = False
+        ps = 0
+        pe = 0
+        if not actual:
+            if cur_e == 0 or bt >= cur_e:
+                ps = cur_s
+                pe = cur_e
+                cur_s, cur_e = _vp_window_bounds(bt, sh, sm, eh, em)
+                if ps > 0 and _is_sunday(ps):
+                    ps = _day_start(ps) - 2 * 86400
+                    pe = ps + 86400
+                if ps > 0 and pe > 0:
+                    fired = True
+        else:
+            if cur_e == 0 or bt >= cur_e:
+                cur_s, cur_e = _vp_window_bounds(bt, sh, sm, eh, em)
+            ps = cur_s
+            pe = cur_e if cur_e < bt else bt
+            if ps > 0 and pe > ps:
+                fired = True
+        if fired:
+            lo = _bsearch_left(t, ps)
+            hi = _bsearch_left(t, pe)
+            if hi > i + 1:
+                hi = i + 1
+            if hi > lo:
+                _vp_block(h, l, o, c, vol, t, lo, hi, rows, bin_mode,
+                          ticks_per_bin, tick, va_pct, hvn_count, hvn_thr,
+                          lvn_thr, enable_lvn, ib_secs, ps, False, True, blk)
+                if blk[34] > 0.5:
+                    if blk[31] > 0.5:
+                        prev_ibh = blk[29]
+                        prev_ibl = blk[30]
+                    poc = blk[0]
+                    vah = blk[1]
+                    val = blk[2]
+                    new_mid = (vah + val) / 2.0
+                    dpoc = poc - prev_prev_poc if prev_prev_poc != 0.0 else 0.0
+                    dva = new_mid - prev_prev_mid if prev_prev_mid != 0.0 else 0.0
+                    prev_prev_poc = poc
+                    prev_prev_mid = new_mid
+                    for q in range(29):
+                        pv[q] = blk[q]
+                    pv[3] = prev_ibh
+                    pv[4] = prev_ibl
+                    pv[24] = dpoc
+                    pv[25] = dva
+        for q in range(29):
+            res[i, q] = pv[q]
+    return res
+
+
+@njit(cache=True, nogil=True)
+def vp_multi_session_mt5(t, h, l, o, c, vol, enabled, sh, sm, eh, em,
+                         session_mode, rows, bin_mode, ticks_per_bin, tick,
+                         va_pct, hvn_count, hvn_thr, lvn_thr, enable_lvn,
+                         ib_minutes):
+    """SqVolumeProfileMultiSession: 41 output buffers per bar."""
+    n = t.shape[0]
+    res = np.zeros((n, 41))
+    cur_ss = np.zeros(4, dtype=np.int64)
+    cur_se = np.zeros(4, dtype=np.int64)
+    prv_ss = np.zeros(4, dtype=np.int64)
+    prv_se = np.zeros(4, dtype=np.int64)
+    state = np.zeros((4, 29))
+    ibh = np.zeros(4)
+    ibl = np.zeros(4)
+    prev_prev_poc = 0.0
+    prev_prev_mid = 0.0
+    blk = np.zeros(35)
+    ib_secs = ib_minutes * 60 if ib_minutes > 0 else 3600
+    actual = session_mode == 2
+    for i in range(n):
+        ct = t[i]
+        for s in range(4):
+            if enabled[s] == 0:
+                continue
+            fired = False
+            ps = 0
+            pe = 0
+            if not actual:
+                if cur_se[s] == 0 or ct >= cur_se[s]:
+                    prv_ss[s] = cur_ss[s]
+                    prv_se[s] = cur_se[s]
+                    cs, ce = _vp_window_bounds(ct, sh[s], sm[s], eh[s], em[s])
+                    cur_ss[s] = cs
+                    cur_se[s] = ce
+                    if prv_ss[s] > 0 and _is_sunday(prv_ss[s]):
+                        p = _day_start(prv_ss[s]) - 2 * 86400
+                        prv_ss[s] = p
+                        prv_se[s] = p + 86400
+                    if prv_ss[s] > 0 and prv_se[s] > 0:
+                        fired = True
+            else:
+                if cur_se[s] == 0 or ct >= cur_se[s]:
+                    cs, ce = _vp_window_bounds(ct, sh[s], sm[s], eh[s], em[s])
+                    cur_ss[s] = cs
+                    cur_se[s] = ce
+                prv_ss[s] = cur_ss[s]
+                prv_se[s] = cur_se[s] if cur_se[s] < ct else ct
+                if prv_ss[s] > 0 and prv_se[s] > prv_ss[s]:
+                    fired = True
+            if fired:
+                ps = prv_ss[s]
+                pe = prv_se[s]
+                lo = _bsearch_left(t, ps)
+                hi = _bsearch_left(t, pe)
+                if hi > i + 1:
+                    hi = i + 1
+                if hi > lo:
+                    _vp_block(h, l, o, c, vol, t, lo, hi, rows, bin_mode,
+                              ticks_per_bin, tick, va_pct, hvn_count, hvn_thr,
+                              lvn_thr, enable_lvn, ib_secs, ps, False, False,
+                              blk)
+                    if blk[34] > 0.5:
+                        if blk[31] > 0.5:
+                            ibh[s] = blk[29]
+                            ibl[s] = blk[30]
+                        poc = blk[0]
+                        vah = blk[1]
+                        val = blk[2]
+                        va_mid = (vah + val) / 2.0
+                        dpoc = poc - prev_prev_poc if prev_prev_poc != 0.0 else 0.0
+                        dva = va_mid - prev_prev_mid if prev_prev_mid != 0.0 else 0.0
+                        prev_prev_poc = poc
+                        prev_prev_mid = va_mid
+                        for q in range(29):
+                            state[s, q] = blk[q]
+                        state[s, 3] = ibh[s]
+                        state[s, 4] = ibl[s]
+                        state[s, 24] = dpoc
+                        state[s, 25] = dva
+        first = -1
+        for s in range(4):
+            if enabled[s] != 0:
+                first = s
+                break
+        if first >= 0:
+            for q in range(29):
+                res[i, q] = state[first, q]
+        for s in range(4):
+            for q in range(3):
+                res[i, 29 + s * 3 + q] = state[s, q]
+    return res
+
+
+@njit(cache=True, nogil=True)
+def _popcnt64(v):
+    n = 0
+    while v != 0:
+        n += v & 1
+        v >>= 1
+    return n
+
+
+@njit(cache=True, nogil=True)
+def _tpo_shape_mt5(counts, tpo_low, tpo_high, poc_idx):
+    if tpo_low < 0 or tpo_high < 0 or tpo_high <= tpo_low:
+        return 5
+    active = tpo_high - tpo_low + 1
+    if active < 3:
+        return 5
+    rel = float(poc_idx - tpo_low) / float(active - 1)
+    third_low = tpo_low + active // 4
+    third_high = tpo_high - active // 4
+    in_valley = False
+    v_start = -1
+    v_end = -1
+    for b in range(third_low, third_high + 1):
+        if counts[b] <= 1:
+            if not in_valley:
+                v_start = b
+                in_valley = True
+            v_end = b
+        else:
+            if in_valley and (v_end - v_start + 1) >= 2:
+                below = 0
+                above = 0
+                for bb in range(tpo_low, v_start):
+                    below += counts[bb]
+                for ab in range(v_end + 1, tpo_high + 1):
+                    above += counts[ab]
+                if below >= 3 and above >= 3:
+                    return 4
+            in_valley = False
+    if in_valley and (v_end - v_start + 1) >= 2:
+        below = 0
+        above = 0
+        for bb in range(tpo_low, v_start):
+            below += counts[bb]
+        for ab in range(v_end + 1, tpo_high + 1):
+            above += counts[ab]
+        if below >= 3 and above >= 3:
+            return 4
+    if rel > 0.66:
+        third = active // 3
+        bottom = 0.0
+        top = 0.0
+        for b in range(tpo_low, tpo_low + third):
+            bottom += counts[b]
+        for b in range(tpo_high - third + 1, tpo_high + 1):
+            top += counts[b]
+        den = third if third > 1 else 1
+        if top / den > bottom / den * 1.5:
+            return 1
+    if rel < 0.33:
+        third = active // 3
+        bottom = 0.0
+        top = 0.0
+        for b in range(tpo_high - third + 1, tpo_high + 1):
+            top += counts[b]
+        for b in range(tpo_low, tpo_low + third):
+            bottom += counts[b]
+        den = third if third > 1 else 1
+        if bottom / den > top / den * 1.5:
+            return 2
+    if rel >= 0.33 and rel <= 0.66:
+        mid = tpo_low + active // 2
+        bottom = 0
+        top = 0
+        for b in range(tpo_low, mid):
+            bottom += counts[b]
+        for b in range(mid, tpo_high + 1):
+            top += counts[b]
+        den = max(1, max(bottom, top))
+        if float(min(bottom, top)) / float(den) > 0.6:
+            return 3
+    return 5
+
+
+@njit(cache=True, nogil=True)
+def _tpo_block_mt5(h, l, t, lo, hi, rows, bin_mode, ticks_per_bin, tick, va_pct,
+                   bracket_secs, start_time, end_time, ib_seconds, out):
+    """One SqTPOProfile session over chrono bars [lo, hi).
+
+    out[0..12] = poc, vah, val, poorH, poorL, excH, excL, single, buy, sell,
+    shape, ledge_up, ledge_down; out[13..15] = IB high/low/valid;
+    out[16] = valid.
+    """
+    maxb = 2000
+    for q in range(17):
+        out[q] = 0.0
+    sh = -_INF
+    sl = _INF
+    ib_h = -_INF
+    ib_l = _INF
+    cnt = 0
+    ib_end = start_time + ib_seconds
+    for j in range(lo, hi):
+        if _is_sunday(t[j]):
+            continue
+        hj = h[j]
+        lj = l[j]
+        if hj > sh:
+            sh = hj
+        if lj < sl:
+            sl = lj
+        cnt += 1
+        if t[j] < ib_end:
+            if hj > ib_h:
+                ib_h = hj
+            if lj < ib_l:
+                ib_l = lj
+    if cnt == 0 or sh <= sl:
+        return
+    if ib_h > ib_l:
+        out[13] = ib_h
+        out[14] = ib_l
+        out[15] = 1.0
+    rng = sh - sl
+    if bin_mode == 2:
+        bin_size = ticks_per_bin * tick
+        if bin_size <= 0.0:
+            return
+        num_bins = int(np.ceil(rng / bin_size))
+        if num_bins < 1:
+            num_bins = 1
+        if num_bins > maxb:
+            num_bins = maxb
+    else:
+        num_bins = rows
+        if num_bins < 1:
+            num_bins = 1
+        if num_bins > maxb:
+            num_bins = maxb
+        bin_size = rng / num_bins
+
+    bsecs = bracket_secs if bracket_secs > 0 else 1
+    masks = np.zeros(maxb, dtype=np.int64)
+    next_bar_time = end_time
+    for j in range(hi - 1, lo - 1, -1):
+        if _is_sunday(t[j]):
+            continue
+        bt = t[j]
+        bar_end = next_bar_time if next_bar_time < end_time else end_time
+        sb = int((bt - start_time) // bsecs)
+        eff_end = bar_end - 1 if bar_end > bt else bt
+        eb = int((eff_end - start_time) // bsecs)
+        if sb < 0:
+            sb = 0
+        if sb > 61:
+            sb = 61
+        if eb < 0:
+            eb = 0
+        if eb > 61:
+            eb = 61
+        bits = 0
+        for bk in range(sb, eb + 1):
+            bits |= 1 << bk
+        lob = int((l[j] - sl) / bin_size)
+        hib = int((h[j] - sl) / bin_size)
+        if lob < 0:
+            lob = 0
+        if lob > num_bins - 1:
+            lob = num_bins - 1
+        if hib < 0:
+            hib = 0
+        if hib > num_bins - 1:
+            hib = num_bins - 1
+        if hib < lob:
+            tmp = hib
+            hib = lob
+            lob = tmp
+        for b in range(lob, hib + 1):
+            masks[b] |= bits
+        next_bar_time = bt
+
+    counts = np.zeros(maxb, dtype=np.int64)
+    total = 0
+    single = 0
+    tpo_low = -1
+    tpo_high = -1
+    for b in range(num_bins):
+        c = _popcnt64(masks[b])
+        counts[b] = c
+        total += c
+        if c > 0:
+            if tpo_low == -1:
+                tpo_low = b
+            tpo_high = b
+            if c == 1:
+                single += 1
+    out[7] = float(single)
+    if tpo_high >= 0:
+        out[5] = 1.0 if counts[tpo_high] == 1 else 0.0
+        out[3] = 1.0 if counts[tpo_high] >= 2 else 0.0
+    if tpo_low >= 0:
+        out[6] = 1.0 if counts[tpo_low] == 1 else 0.0
+        out[4] = 1.0 if counts[tpo_low] >= 2 else 0.0
+    buy = 0
+    if tpo_low >= 0:
+        for bt2 in range(tpo_low, tpo_high + 1):
+            if counts[bt2] == 1:
+                buy += 1
+            else:
+                break
+    out[8] = float(buy)
+    sell = 0
+    if tpo_high >= 0:
+        for st2 in range(tpo_high, tpo_low - 1, -1):
+            if counts[st2] == 1:
+                sell += 1
+            else:
+                break
+    out[9] = float(sell)
+    if total <= 0:
+        out[0] = 0.0
+        out[1] = 0.0
+        out[2] = 0.0
+        out[10] = 5.0
+        out[11] = 0.0
+        out[12] = 0.0
+        out[16] = 1.0
+        return
+    poc_idx = 0
+    max_cnt = counts[0]
+    for j in range(1, num_bins):
+        if counts[j] > max_cnt:
+            max_cnt = counts[j]
+            poc_idx = j
+    poc = sl + (poc_idx + 0.5) * bin_size
+    target = total * (va_pct / 100.0)
+    acc = counts[poc_idx]
+    up = poc_idx
+    dn = poc_idx
+    while acc < target:
+        can_up = up + 1 < num_bins
+        can_dn = dn - 1 >= 0
+        if (not can_up) and (not can_dn):
+            break
+        va = counts[up + 1] if can_up else -1
+        vd = counts[dn - 1] if can_dn else -1
+        if va >= vd:
+            up += 1
+            acc += counts[up]
+        else:
+            dn -= 1
+            acc += counts[dn]
+    vah = sl + (up + 1) * bin_size
+    val = sl + dn * bin_size
+    shape = _tpo_shape_mt5(counts, tpo_low, tpo_high, poc_idx)
+    ledge_up = 0.0
+    ledge_down = 0.0
+    if tpo_low >= 0 and tpo_high > tpo_low:
+        active = tpo_high - tpo_low + 1
+        mid_bin = tpo_low + active // 2
+        up_len = 0
+        up_bin = -1
+        dn_len = 0
+        dn_bin = -1
+        run_start = tpo_low
+        for lb in range(tpo_low + 1, tpo_high + 1):
+            if counts[lb] == counts[run_start] and counts[lb] > 0:
+                run_len = lb - run_start + 1
+                if lb >= mid_bin and run_len > up_len and run_len >= 3:
+                    up_len = run_len
+                    up_bin = lb
+                if run_start <= mid_bin and run_len > dn_len and run_len >= 3:
+                    dn_len = run_len
+                    dn_bin = run_start
+            else:
+                run_start = lb
+        if up_bin >= 0:
+            ledge_up = sl + (up_bin + 0.5) * bin_size
+        if dn_bin >= 0:
+            ledge_down = sl + (dn_bin + 0.5) * bin_size
+    out[0] = poc
+    out[1] = vah
+    out[2] = val
+    out[10] = float(shape)
+    out[11] = ledge_up
+    out[12] = ledge_down
+    out[16] = 1.0
+
+
+@njit(cache=True, nogil=True)
+def _tpo_calc_bounds(cur_time, session_type, use_custom, sh, sm, eh, em):
+    """SqTPOProfile CalculateSessionBoundaries."""
+    day_start = (cur_time // 86400) * 86400
+    base = 1
+    st = session_type
+    if st == 1 or st == 6:
+        base = 0
+    elif st == 2 or st == 7:
+        base = 1
+    elif st == 3 or st == 8:
+        base = 2
+    elif st == 4 or st == 9:
+        base = 3
+    elif st == 5 or st == 10:
+        base = 4
+    if base == 0:
+        cs = (cur_time // 3600) * 3600
+        ce = cs + 3600
+    elif base == 1:
+        if use_custom:
+            s2 = day_start + sh * 3600 + sm * 60
+            e2 = day_start + eh * 3600 + em * 60
+            if e2 <= s2:
+                e2 += 86400
+            if cur_time < s2:
+                s2 -= 86400
+                e2 -= 86400
+            cs = s2
+            ce = e2
+        else:
+            cs = day_start
+            ce = day_start + 86400
+            if _is_sunday(cs):
+                cs -= 2 * 86400
+                ce = cs + 86400
+    elif base == 2:
+        dow = ((cur_time // 86400) + 4) % 7
+        dfm = 6 if dow == 0 else dow - 1
+        cs = day_start - dfm * 86400
+        ce = cs + 7 * 86400
+    elif base == 3:
+        y, m, d = _civil_from_days(day_start // 86400)
+        cs = _days_from_civil(y, m, 1) * 86400
+        m2 = m + 1
+        y2 = y
+        if m2 > 12:
+            m2 = 1
+            y2 += 1
+        ce = _days_from_civil(y2, m2, 1) * 86400
+    else:
+        y, m, d = _civil_from_days(day_start // 86400)
+        cs = _days_from_civil(y, 1, 1) * 86400
+        ce = _days_from_civil(y + 1, 1, 1) * 86400
+    return cs, ce
+
+
+@njit(cache=True, nogil=True)
+def tpo_profile_mt5(t, h, l, session_type, rows, bin_mode, ticks_per_bin, tick,
+                    va_pct, use_custom, sh, sm, eh, em, bracket_secs, ib_seconds):
+    """SqTPOProfile: 15 output buffers per bar (IB NaN until first valid IB)."""
+    n = t.shape[0]
+    res = np.zeros((n, 15))
+    cur_s = 0
+    cur_e = 0
+    prev_ibh = 0.0
+    prev_ibl = 0.0
+    pv = np.zeros(13)
+    pv[10] = 5.0
+    blk = np.zeros(17)
+    actual = session_type >= 6
+    for i in range(n):
+        bt = t[i]
+        fired = False
+        ps = 0
+        pe = 0
+        if not actual:
+            if cur_e == 0 or bt >= cur_e:
+                ps = cur_s
+                pe = cur_e
+                cur_s, cur_e = _tpo_calc_bounds(bt, session_type, use_custom,
+                                                sh, sm, eh, em)
+                if ps > 0 and _is_sunday(ps):
+                    ps = _day_start(ps) - 2 * 86400
+                    pe = ps + 86400
+                    if _is_sunday(ps):
+                        ps -= 2 * 86400
+                        pe = ps + 86400
+                if ps > 0 and pe > 0:
+                    fired = True
+        else:
+            if cur_e == 0 or bt >= cur_e:
+                cur_s, cur_e = _tpo_calc_bounds(bt, session_type, use_custom,
+                                                sh, sm, eh, em)
+            ps = cur_s
+            pe = cur_e if cur_e < bt else bt
+            if ps > 0 and pe > ps:
+                fired = True
+        if fired:
+            lo = _bsearch_left(t, ps)
+            hi = _bsearch_left(t, pe)
+            if hi > i + 1:
+                hi = i + 1
+            if hi > lo:
+                _tpo_block_mt5(h, l, t, lo, hi, rows, bin_mode, ticks_per_bin,
+                               tick, va_pct, bracket_secs, ps, pe, ib_seconds,
+                               blk)
+                if blk[16] > 0.5:
+                    if blk[15] > 0.5:
+                        prev_ibh = blk[13]
+                        prev_ibl = blk[14]
+                    for q in range(13):
+                        pv[q] = blk[q]
+        for q in range(13):
+            res[i, q] = pv[q]
+        res[i, 13] = prev_ibh if prev_ibh != 0.0 else np.nan
+        res[i, 14] = prev_ibl if prev_ibl != 0.0 else np.nan
+    return res
+
+
+@njit(cache=True, nogil=True)
+def range_in_range(t, vals, from_min, to_min, use_max):
+    """Literal SqHighestInRange / SqLowestInRange state machine."""
+    n = t.shape[0]
+    out = np.zeros(n)
+    if n == 0:
+        return out
+    inf = 1879048191.0
+    day0 = _day_start(t[0])
+    ns = day0 + from_min * 60
+    ne = day0 + to_min * 60
+    if ne < ns:
+        ne += 86400
+    last_val = 0.0
+    last_usable = 0.0
+    cur_val = 0.0 if use_max else inf
+    for i in range(1, n):
+        ti = t[i]
+        if ti >= ne:
+            d = _day_start(ti)
+            ns = d + from_min * 60
+            ne = d + to_min * 60
+            last_val = cur_val
+            cur_val = 0.0 if use_max else inf
+            if ne <= ti:
+                if ne < ns:
+                    ne += 86400
+                else:
+                    ns += 86400
+                    ne += 86400
+            if ns <= ti:
+                cur_val = vals[i]
+        elif ti >= ns:
+            if use_max:
+                if vals[i] > cur_val:
+                    cur_val = vals[i]
+            else:
+                if vals[i] < cur_val:
+                    cur_val = vals[i]
+        else:
+            cur_val = 0.0 if use_max else inf
+        if use_max:
+            if last_val > 0.0:
+                last_usable = last_val
+                out[i] = last_val
+            else:
+                out[i] = last_usable
+        else:
+            if last_val < inf:
+                last_usable = last_val
+                out[i] = last_val
+            else:
+                out[i] = last_usable
+    return out
+
+
+@njit(cache=True, nogil=True)
+def _pivot_tod(x):
+    return (x % 86400) // 60
+
+
+@njit(cache=True, nogil=True)
+def _pivot_check(T, a, clock, is_closing, n):
+    # a: series index in an array of n bars; chrono j = n - 1 - a
+    if a >= n - 1 or a < 1:
+        return False
+    j = n - 1 - a
+    prev_time = _pivot_tod(clock[j + 1])
+    cur_time = _pivot_tod(clock[j])
+    next_time = _pivot_tod(clock[j - 1])
+    if cur_time == T:
+        return True
+    day = clock[j] // 86400
+    if clock[j - 1] // 86400 != day:
+        next_time -= 1440
+    if clock[j + 1] // 86400 != day:
+        if prev_time > T and cur_time > T:
+            return True
+        prev_time += 1440
+    if prev_time > T and next_time < T:
+        if is_closing:
+            return cur_time < T
+        return True
+    return False
+
+
+@njit(cache=True, nogil=True)
+def _pivot_find(T, starting, prev_found, clock, is_closing, n, minbars):
+    how_many = min(n - 1, minbars * 3)
+    if 0 <= starting < n and _pivot_check(T, starting, clock, is_closing, n):
+        return starting
+    if 0 <= prev_found < how_many and _pivot_check(T, prev_found, clock, is_closing, n):
+        return prev_found
+    if (0 <= prev_found + 1 < n and prev_found < how_many
+            and _pivot_check(T, prev_found + 1, clock, is_closing, n)):
+        return prev_found + 1
+    start = starting + 1
+    if start < 0:
+        start = 0
+    for a in range(start, how_many):
+        if a >= n - 1:
+            break
+        if _pivot_check(T, a, clock, is_closing, n):
+            return a
+    return how_many + 1
+
+
+@njit(cache=True, nogil=True)
+def pivots_mt5(h, l, c, clock, start_min, days_to_plot, preload_bars):
+    """Literal SqPivots including the MT5 tester call sequence.
+
+    The tester calls OnCalculate first on ``preload_bars`` preloaded bars
+    (prev_calculated = 0) and then once on the full series with
+    prev_calculated = preload_bars, so the global ``PreviousClosingBar`` /
+    ``PreviousClosingTime`` state evolves in two phases.  ``preload_bars = 0``
+    gives a single pass over the series.
+    """
+    n = len(clock)
+    out = np.zeros((7, n), dtype=np.float64)
+    if n == 0:
+        return out
+    if n > 1:
+        period_min = int(round((clock[1] - clock[0]) / 60.0))
+        if period_min < 1:
+            period_min = 1
+    else:
+        period_min = 1
+    sc = start_min
+    while sc % period_min != 0:
+        sc += 1
+    if sc >= 1440:
+        sc -= 1440
+    close_min = sc - period_min
+    if close_min < 0:
+        close_min += 1440
+    minbars = 1440 // period_min
+    pc = 1
+    pct = np.int64(0)
+    hi = 0.0
+    lo = 0.0
+    cl = 0.0
+    P = 0.0
+    R1 = 0.0
+    S1 = 0.0
+    R2 = 0.0
+    S2 = 0.0
+    R3 = 0.0
+    S3 = 0.0
+
+    N0 = preload_bars
+    if N0 > n:
+        N0 = n
+    if N0 > 0:
+        NA = N0
+        limit = NA - minbars
+        for i in range(limit, -1, -1):
+            if (i < (days_to_plot + 1) * minbars) or days_to_plot == 0:
+                pc = _pivot_find(close_min, i + 1, pc, clock, True, NA, minbars)
+                if pc < 0:
+                    pc = 0
+                if pc >= NA:
+                    pc = NA - 1
+                if pct != clock[NA - 1 - pc]:
+                    pct = clock[NA - 1 - pc]
+                    po = _pivot_find(sc, pc + 1, 1000000, clock, False, NA, minbars)
+                    if po >= NA:
+                        po = NA - 1
+                    hi = h[NA - 1 - pc]
+                    lo = l[NA - 1 - pc]
+                    cl = c[NA - 1 - pc]
+                    s = pc
+                    while s < po + 1 and s < NA:
+                        hv = h[NA - 1 - s]
+                        lv = l[NA - 1 - s]
+                        if hv > hi:
+                            hi = hv
+                        if lv < lo:
+                            lo = lv
+                        s += 1
+                P = (hi + lo + cl) / 3.0
+                R1 = 2.0 * P - lo
+                S1 = 2.0 * P - hi
+                R2 = P + (hi - lo)
+                S2 = P - (hi - lo)
+                R3 = P + 2.0 * (hi - lo)
+                S3 = P - 2.0 * (hi - lo)
+            out[0, NA - 1 - i] = P
+            out[1, NA - 1 - i] = R1
+            out[2, NA - 1 - i] = R2
+            out[3, NA - 1 - i] = R3
+            out[4, NA - 1 - i] = S1
+            out[5, NA - 1 - i] = S2
+            out[6, NA - 1 - i] = S3
+
+    start = N0
+    limit = n - (start if (start + 1) > minbars else minbars)
+    for i in range(limit, -1, -1):
+        if (i < (days_to_plot + 1) * minbars) or days_to_plot == 0:
+            pc = _pivot_find(close_min, i + 1, pc, clock, True, n, minbars)
+            if pc < 0:
+                pc = 0
+            if pc >= n:
+                pc = n - 1
+            if pct != clock[n - 1 - pc]:
+                pct = clock[n - 1 - pc]
+                po = _pivot_find(sc, pc + 1, 1000000, clock, False, n, minbars)
+                if po >= n:
+                    po = n - 1
+                hi = h[n - 1 - pc]
+                lo = l[n - 1 - pc]
+                cl = c[n - 1 - pc]
+                s = pc
+                while s < po + 1 and s < n:
+                    hv = h[n - 1 - s]
+                    lv = l[n - 1 - s]
+                    if hv > hi:
+                        hi = hv
+                    if lv < lo:
+                        lo = lv
+                    s += 1
+            P = (hi + lo + cl) / 3.0
+            R1 = 2.0 * P - lo
+            S1 = 2.0 * P - hi
+            R2 = P + (hi - lo)
+            S2 = P - (hi - lo)
+            R3 = P + 2.0 * (hi - lo)
+            S3 = P - 2.0 * (hi - lo)
+        out[0, n - 1 - i] = P
+        out[1, n - 1 - i] = R1
+        out[2, n - 1 - i] = R2
+        out[3, n - 1 - i] = R3
+        out[4, n - 1 - i] = S1
+        out[5, n - 1 - i] = S2
+        out[6, n - 1 - i] = S3
     return out

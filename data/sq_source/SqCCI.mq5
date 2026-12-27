@@ -28,7 +28,7 @@ double     ExtCCIBuffer[];
 //+------------------------------------------------------------------+
 //| Custom indicator initialization function                         |
 //+------------------------------------------------------------------+
-void OnInit()
+int OnInit()
   {
 //--- check for input value of period
    if(InpCCIPeriod<=0)
@@ -65,7 +65,8 @@ void OnInit()
 //--- number of digits of indicator value
    IndicatorSetInteger(INDICATOR_DIGITS,2);
 //---- OnInit done
-  }
+     return(INIT_SUCCEEDED);
+}
 //+------------------------------------------------------------------+
 //| Custom indicator iteration function                              |
 //+------------------------------------------------------------------+

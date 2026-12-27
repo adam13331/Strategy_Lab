@@ -9,8 +9,9 @@ from typing import Any
 import duckdb
 import numpy as np
 
+from .bars import BARS
 from .instruments import infer
-from .settings import RAW_DIR, m1_path, tf_path
+from .settings import RAW_DIR, m1_path
 from .store import store
 
 SYMBOL_RE = re.compile(r"^([A-Za-z0-9._]{3,20})-")
@@ -68,8 +69,24 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def _csv_format(path: Path) -> str:
+    """Detect 'ohlc' or 'qdm_tick' format from the first line."""
+    txt = path.read_text(errors="ignore")
+    first = txt.splitlines()[0] if txt else ""
+    parts = first.split(",")
+    if len(parts) >= 5 and "Open" in first:
+        return "ohlc"
+    if len(parts) >= 3 and "bid" in first.lower():
+        return "qdm_tick"
+    return "ohlc"
+
+
 def import_csv(path: str | Path, symbol: str | None = None) -> dict[str, Any]:
     """Import a Date,Time,OHLCV CSV into a normalized M1 Parquet file."""
+    path = Path(path).expanduser()
+    fmt = _csv_format(path)
+    if fmt == "qdm_tick":
+        raise NotImplementedError("QDM tick import needs engine spread-series support; see engine.py")
     path = Path(path).expanduser()
     if not path.is_absolute():
         candidate = RAW_DIR / path
@@ -79,10 +96,31 @@ def import_csv(path: str | Path, symbol: str | None = None) -> dict[str, Any]:
     sym = detect_symbol(path, symbol)
     out = m1_path(sym)
     out.parent.mkdir(parents=True, exist_ok=True)
-
     con = duckdb.connect()
     src = str(path).replace("'", "''")
     tmp = str(out.with_suffix(".tmp.parquet")).replace("'", "''")
+
+    with path.open("r", encoding="utf-8-sig", errors="ignore") as fh:
+        header = [h.strip().strip('"') for h in fh.readline().strip().split(",")]
+    double_cols = {"Open", "High", "Low", "Close", "Volume",
+                   "Spread", "Slippage", "SpreadPoints", "SlippagePoints"}
+    col_defs = []
+    for name in header:
+        kind = "DOUBLE" if name in double_cols else "VARCHAR"
+        col_defs.append(f"'{name.replace(chr(39), chr(39) * 2)}':'{kind}'")
+    extra_select = []
+    if "Spread" in header:
+        extra_select.append("coalesce(spread, 0) AS spread")
+    if "Slippage" in header:
+        extra_select.append("coalesce(slippage, 0) AS slippage")
+    extra_raw = ""
+    if "Spread" in header:
+        extra_raw += ", CAST(Spread AS DOUBLE) AS spread"
+    if "Slippage" in header:
+        extra_raw += ", CAST(Slippage AS DOUBLE) AS slippage"
+    base_select = "ts, open, high, low, close, coalesce(volume, 0) AS volume"
+    if extra_select:
+        base_select += ", " + ", ".join(extra_select)
 
     con.execute(
         f"""
@@ -92,12 +130,9 @@ def import_csv(path: str | Path, symbol: str | None = None) -> dict[str, Any]:
                CAST(High AS DOUBLE)  AS high,
                CAST(Low AS DOUBLE)   AS low,
                CAST(Close AS DOUBLE) AS close,
-               CAST(Volume AS DOUBLE) AS volume
+               CAST(Volume AS DOUBLE) AS volume{extra_raw}
         FROM read_csv('{src}', header=true,
-            columns={{
-                'Date':'VARCHAR','Time':'VARCHAR','Open':'DOUBLE',
-                'High':'DOUBLE','Low':'DOUBLE','Close':'DOUBLE','Volume':'DOUBLE'
-            }})
+            columns={{{', '.join(col_defs)}}})
         WHERE Date IS NOT NULL AND Time IS NOT NULL
         """
     )
@@ -109,8 +144,8 @@ def import_csv(path: str | Path, symbol: str | None = None) -> dict[str, Any]:
            OR low > least(open, close)"""
     ).fetchone()[0]
     con.execute(
-        """CREATE TEMP TABLE clean AS
-           SELECT ts, open, high, low, close, coalesce(volume, 0) AS volume
+        f"""CREATE TEMP TABLE clean AS
+           SELECT {base_select}
            FROM (SELECT *, row_number() OVER (PARTITION BY ts ORDER BY ts) AS rn
                  FROM raw
                  WHERE ts IS NOT NULL AND open IS NOT NULL AND high IS NOT NULL
@@ -125,12 +160,11 @@ def import_csv(path: str | Path, symbol: str | None = None) -> dict[str, Any]:
     con.execute(f"COPY clean TO '{tmp}' (FORMAT PARQUET, COMPRESSION ZSTD)")
     con.close()
 
-    # Atomic-ish replace
-    if out.exists():
-        out.unlink()
-    Path(tmp).replace(out)
-
-    quality = quality_report(out)
+    # The bar backend takes ownership of the validated file: parquet moves it
+    # into place, arctic loads it and drops the temporary copy.
+    out.parent.mkdir(parents=True, exist_ok=True)
+    quality = quality_report(Path(tmp))
+    location = BARS.ingest(sym, "M1", Path(tmp))
     quality["source_rows"] = int(rows)
     quality["invalid_rows"] = int(bad)
     quality["duplicate_rows"] = int(dupes)
@@ -150,10 +184,12 @@ def import_csv(path: str | Path, symbol: str | None = None) -> dict[str, Any]:
         sym, **{k: v for k, v in infer(sym).items() if k != "symbol"})
     # old resamples are now stale
     for tf in ("M5", "M15", "M30", "H1", "H4", "D1", "W1", "MN1"):
-        p = tf_path(sym, tf)
-        if p.exists():
-            p.unlink()
-    return {"symbol": sym, "path": str(out), **quality}
+        BARS.remove(sym, tf)
+    try:
+        store.mark_revalidation_needed(sym, "New M1 data imported")
+    except Exception:  # noqa: BLE001 - marking is advisory, import still succeeds
+        pass
+    return {"symbol": sym, "path": location, **quality}
 
 
 def quality_report(path: Path) -> dict[str, Any]:
@@ -207,17 +243,16 @@ def resample(symbol: str, timeframes: list[str], anchor: str = "UTC") -> list[di
 
     from .settings import TF_PANDAS
 
-    src = m1_path(symbol)
-    if not src.exists():
+    if not BARS.exists(symbol, "M1"):
         raise FileNotFoundError(f"No M1 data for {symbol}. Import a CSV first.")
-    df = pd.read_parquet(src)
+    df = BARS.read(symbol, "M1")
     df["ts"] = pd.to_datetime(df["ts"])
     df = df.set_index("ts").sort_index()
     out = []
     for tf in timeframes:
         tf = tf.upper()
         if tf == "M1":
-            path = src
+            path = BARS.location(symbol, "M1")
             rows = len(df)
             start, end = df.index[0], df.index[-1]
         else:
@@ -235,9 +270,7 @@ def resample(symbol: str, timeframes: list[str], anchor: str = "UTC") -> list[di
                 if agg.index[-1] + dur > df.index[-1] + pd.Timedelta(minutes=1):
                     agg = agg.iloc[:-1]
             agg = agg.reset_index()
-            path = tf_path(symbol, tf)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            agg.to_parquet(path, index=False, compression="zstd")
+            path = BARS.write(symbol, tf, agg)
             rows = len(agg)
             start, end = (agg["ts"].iloc[0], agg["ts"].iloc[-1]) if rows else (None, None)
         store.set_bar_cache(symbol, tf, anchor, int(rows), start, end, str(path))

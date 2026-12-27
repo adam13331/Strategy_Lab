@@ -131,6 +131,10 @@ def _sq_supertrend(df: pd.DataFrame, st_mode: int = 1, atr_period: int = 24,
     if n == 0 or int(st_mode) != 1:
         return {"line": _nan(n)}
     atr = _atr_mt5(df, max(2, int(atr_period)))
+    # The MQL5 source reads the ATR through getIndicatorValue(), which applies
+    # NormalizeDouble(value, 6).
+    atr = np.array([round(float(v), 6) if np.isfinite(v) else np.nan
+                    for v in atr], dtype=np.float64)
     return {"line": _k.supertrend(_high(df), _low(df), _close(df), atr,
                                   max(1, int(atr_period)), float(atr_mult))}
 
@@ -138,8 +142,8 @@ def _sq_supertrend(df: pd.DataFrame, st_mode: int = 1, atr_period: int = 24,
 def _sq_gann_hilo(df: pd.DataFrame, period: int = 10, **_):
     h, l, c = _high(df), _low(df), _close(df)
     period = max(2, int(period))
-    ma_high = _sma_series(h, period)
-    ma_low = _sma_series(l, period)
+    ma_high = _k.sma_mt5(np.ascontiguousarray(h), period)
+    ma_low = _k.sma_mt5(np.ascontiguousarray(l), period)
     return {"line": _k.gann_hilo_line(h, l, c, ma_high, ma_low, period)}
 
 
@@ -342,30 +346,20 @@ def _period_keys(t: Array, kind: int) -> Array:
     return day
 
 
-def _sq_pivots(df: pd.DataFrame, start_hour=8, start_minute=20, ts=None, **_):
-    """Floor pivots from the previous session that starts at HH:MM."""
-    n = len(df)
-    h, l, c = _high(df), _low(df), _close(df)
-    t = _epoch(df, ts)
-    offset = (int(start_hour) * 60 + int(start_minute)) * 60
-    runs = _runs((t - offset) // _SECONDS_PER_DAY)
-    keys = ["p", "r1", "r2", "r3", "s1", "s2", "s3"]
-    out = {k: np.zeros(n, dtype=np.float64) for k in keys}
-    for r in range(1, len(runs)):
-        s, e = runs[r]
-        ps, pe = runs[r - 1]
-        ph = float(np.max(h[ps:pe]))
-        pl = float(np.min(l[ps:pe]))
-        pc = float(c[pe - 1])
-        p = (ph + pl + pc) / 3.0
-        out["p"][s:e] = p
-        out["r1"][s:e] = 2 * p - pl
-        out["s1"][s:e] = 2 * p - ph
-        out["r2"][s:e] = p + (ph - pl)
-        out["s2"][s:e] = p - (ph - pl)
-        out["r3"][s:e] = p + 2 * (ph - pl)
-        out["s3"][s:e] = p - 2 * (ph - pl)
-    return out
+def _sq_pivots(df: pd.DataFrame, start_hour=8, start_minute=20,
+               days_to_plot=0, preload_bars=116, ts=None, **_):
+    """Literal SqPivots, including the MT5 tester two-phase call.
+
+    MT5's tester first calls OnCalculate on the preloaded bars and then once
+    on the full series (prev_calculated = preload_bars); the persistent
+    ``PreviousClosingBar`` / ``PreviousClosingTime`` / ``PreviousHigh`` state
+    carries over, which is what the MT5 dump shows.  ``preload_bars=0`` runs
+    a single pass over the series.
+    """
+    res = _k.pivots_mt5(_high(df), _low(df), _close(df), _epoch(df, ts),
+                        int(start_hour) * 60 + int(start_minute),
+                        int(days_to_plot), int(preload_bars))
+    return {key: res[i] for i, key in enumerate(("p", "r1", "r2", "r3", "s1", "s2", "s3"))}
 
 
 def _sq_fibo(df: pd.DataFrame, fibo_range=1, x=0, fibo_level=61.8,
@@ -464,25 +458,19 @@ def _sq_anchored_vwap(df: pd.DataFrame, session_type=1, std_dev_mult=1.0,
 
 def _range_extremes(t: Array, from_time: str, to_time: str,
                     values: Array, use_max: bool) -> Array:
-    """Extreme of the most recently *completed* daily HH:MM window."""
+    """Literal SqHighestInRange / SqLowestInRange state machine.
+
+    The MT5 source compares ``window_start`` with ``window_end``; with equal
+    times (the defaults ``00:00``-``00:00``) the window never accumulates and
+    the buffer stays at its last usable value (0).
+    """
     def minutes(text: str) -> int:
         hh, _, mm = str(text).partition(":")
         return int(hh or 0) * 60 + int(mm or 0)
 
-    starts, ends = _session_windows(t, minutes(from_time), minutes(to_time))
-    out = np.zeros(len(t), dtype=np.float64)
-    edge = np.zeros(len(ends), dtype=np.float64)
-    for w, (s, e) in enumerate(zip(starts, ends)):
-        lo = int(np.searchsorted(t, s, side="left"))
-        hi = int(np.searchsorted(t, e, side="left"))
-        edge[w] = (float(values[lo:hi].max()) if use_max else float(values[lo:hi].min())) \
-            if hi > lo else np.nan
-    done = np.searchsorted(ends, t, side="right") - 1
-    has = done >= 0
-    picked = edge[np.where(has, done, 0)]
-    has &= ~np.isnan(picked)
-    out[has] = picked[has]
-    return out
+    return _k.range_in_range(np.ascontiguousarray(t, dtype=np.int64),
+                             np.ascontiguousarray(values, dtype=np.float64),
+                             minutes(from_time), minutes(to_time), bool(use_max))
 
 
 def _sq_highest_in_range(df: pd.DataFrame, time_from="00:00", time_to="00:00",
@@ -584,7 +572,14 @@ def _fill_profile_series(t: Array, groups: list[Array], a: int, h: Array, l: Arr
 
 
 def _profile_groups(t: Array, kind: int) -> list[Array]:
-    return [np.arange(s, e) for s, e in _runs(_period_keys(t, kind))]
+    groups = [np.arange(s, e) for s, e in _runs(_period_keys(t, kind))]
+    out = []
+    for g in groups:
+        keep = [int(b) for b in g
+                if pd.Timestamp(int(t[b]), unit="s", tz="UTC").dayofweek != 6]
+        if keep:
+            out.append(np.asarray(keep, dtype=np.int64))
+    return out
 
 
 def _sq_volume_profile(df: pd.DataFrame, session_type=1, profile_rows=150,
@@ -597,19 +592,13 @@ def _sq_volume_profile(df: pd.DataFrame, session_type=1, profile_rows=150,
                        show_va_shading=1, show_ib_box=1, show_level_labels=1,
                        show_stats=0, max_display_sess=15, ts=None, **_):
     """SqVolumeProfile: previous day/week/month/year volume profile levels."""
-    global _PROFILE_CLOCK
-    t = _epoch(df, ts)
-    _PROFILE_CLOCK = t
-    n = len(df)
-    kind = {2: 2, 3: 3, 4: 4}.get(int(session_type), 1)
-    groups = _profile_groups(t, kind)
-    ib_default = {1: 3600, 2: 43200, 3: 86400, 4: 6 * 86400}[kind]
-    return _fill_profile_series(
-        t, groups, n, _high(df), _low(df), _open(df), _close(df), _volume(df),
-        int(profile_rows), int(bin_size_mode), int(ticks_per_bin),
-        _tick_size(df, tick_size_override), float(value_area_pct), int(hvn_count),
-        float(hvn_threshold_pct), float(lvn_threshold_pct), bool(enable_lvn),
-        ib_default, int(ib_minutes))
+    res = _k.vp_profile_mt5(
+        _epoch(df, ts), _high(df), _low(df), _open(df), _close(df), _volume(df),
+        int(session_type), int(profile_rows), int(bin_size_mode),
+        int(ticks_per_bin), _tick_size(df, tick_size_override),
+        float(value_area_pct), int(hvn_count), float(hvn_threshold_pct),
+        float(lvn_threshold_pct), bool(enable_lvn), int(ib_minutes))
+    return {key: res[:, i] for i, key in enumerate(_PROFILE_KEYS)}
 
 
 def _hour_windows(t: Array, start_min: int, end_min: int) -> list[Array]:
@@ -637,17 +626,15 @@ def _sq_volume_profile_custom_hours(df: pd.DataFrame, session_start_hours=8,
                                     show_level_labels=1, show_stats=0,
                                     max_display_sess=15, ts=None, **_):
     """SqVolumeProfileCustomHours: profile of the previous HH:MM window."""
-    global _PROFILE_CLOCK
-    t = _epoch(df, ts)
-    _PROFILE_CLOCK = t
-    groups = _hour_windows(t, int(session_start_hours) * 60 + int(session_start_minutes),
-                           int(session_end_hours) * 60 + int(session_end_minutes))
-    return _fill_profile_series(
-        t, groups, len(df), _high(df), _low(df), _open(df), _close(df), _volume(df),
+    res = _k.vp_custom_hours_mt5(
+        _epoch(df, ts), _high(df), _low(df), _open(df), _close(df), _volume(df),
+        int(session_start_hours), int(session_start_minutes),
+        int(session_end_hours), int(session_end_minutes), int(session_mode),
         int(profile_rows), int(bin_size_mode), int(ticks_per_bin),
-        _tick_size(df, tick_size_override), float(value_area_pct), int(hvn_count),
-        float(hvn_threshold_pct), float(lvn_threshold_pct), bool(enable_lvn),
-        3600, int(ib_minutes))
+        _tick_size(df, tick_size_override), float(value_area_pct),
+        int(hvn_count), float(hvn_threshold_pct), float(lvn_threshold_pct),
+        bool(enable_lvn), int(ib_minutes))
+    return {key: res[:, i] for i, key in enumerate(_PROFILE_KEYS)}
 
 
 _SESSION_NAMES = ["london", "new_york", "sydney", "tokyo"]
@@ -668,61 +655,27 @@ def _sq_volume_profile_multi_session(
         show_ib_box=1, show_level_labels=1, show_stats=0, max_display_sess=15,
         ts=None, **_):
     """SqVolumeProfileMultiSession: previous day plus London/NY/Sydney/Tokyo."""
-    global _PROFILE_CLOCK
-    t = _epoch(df, ts)
-    _PROFILE_CLOCK = t
-    n = len(df)
-    h, l, o, c, vol = _high(df), _low(df), _open(df), _close(df), _volume(df)
-    tick = _tick_size(df, tick_size_override)
-    day_groups = _profile_groups(t, 1)
-    out = _fill_profile_series(
-        t, day_groups, n, h, l, o, c, vol, int(profile_rows), int(bin_size_mode),
-        int(ticks_per_bin), tick, float(value_area_pct), int(hvn_count),
-        float(hvn_threshold_pct), float(lvn_threshold_pct), bool(enable_lvn),
-        3600, int(ib_minutes))
-
-    specs = {
-        "london": (enable_london, london_start_hour, london_start_min, london_end_hour, london_end_min),
-        "new_york": (enable_new_york, new_york_start_hour, new_york_start_min, new_york_end_hour, new_york_end_min),
-        "sydney": (enable_sydney, sydney_start_hour, sydney_start_min, sydney_end_hour, sydney_end_min),
-        "tokyo": (enable_tokyo, tokyo_start_hour, tokyo_start_min, tokyo_end_hour, tokyo_end_min),
-    }
-    days = [int(i) for i in np.unique(t // _SECONDS_PER_DAY)]
-    day_bars: dict[int, list[int]] = {}
-    for i, d in enumerate(t // _SECONDS_PER_DAY):
-        day_bars.setdefault(int(d), []).append(i)
-    for name, (enabled, sh, sm, eh, em) in specs.items():
-        out[f"{name}_poc"] = np.zeros(n)
-        out[f"{name}_vah"] = np.zeros(n)
-        out[f"{name}_val"] = np.zeros(n)
-        if not enabled:
-            continue
-        smin = int(sh) * 60 + int(sm)
-        emin = int(eh) * 60 + int(em)
-        for day in days:
-            start = day * _SECONDS_PER_DAY + smin * 60
-            end = day * _SECONDS_PER_DAY + emin * 60
-            if emin <= smin:
-                end += _SECONDS_PER_DAY
-            lo_idx = int(np.searchsorted(t, start, side="left"))
-            hi_idx = int(np.searchsorted(t, end, side="left"))
-            bars = np.arange(lo_idx, hi_idx, dtype=np.int64)
-            if len(bars) == 0:
-                continue
-            block = _profile_block(h, l, o, c, vol, bars, int(profile_rows),
-                                   int(bin_size_mode), int(ticks_per_bin), tick,
-                                   float(value_area_pct), int(hvn_count),
-                                   float(hvn_threshold_pct), float(lvn_threshold_pct),
-                                   bool(enable_lvn), float(start), float(end), 3600)
-            if block is None:
-                continue
-            nxt = day_bars.get(day + 1)
-            if not nxt:
-                continue
-            stop = nxt[-1] + 1
-            out[f"{name}_poc"][nxt[0]:stop] = block["poc"]
-            out[f"{name}_vah"][nxt[0]:stop] = block["vah"]
-            out[f"{name}_val"][nxt[0]:stop] = block["val"]
+    en = np.array([int(bool(enable_london)), int(bool(enable_new_york)),
+                   int(bool(enable_sydney)), int(bool(enable_tokyo))],
+                  dtype=np.int64)
+    sh = np.array([london_start_hour, new_york_start_hour, sydney_start_hour,
+                   tokyo_start_hour], dtype=np.int64)
+    sm = np.array([london_start_min, new_york_start_min, sydney_start_min,
+                   tokyo_start_min], dtype=np.int64)
+    eh = np.array([london_end_hour, new_york_end_hour, sydney_end_hour,
+                   tokyo_end_hour], dtype=np.int64)
+    em = np.array([london_end_min, new_york_end_min, sydney_end_min,
+                   tokyo_end_min], dtype=np.int64)
+    res = _k.vp_multi_session_mt5(
+        _epoch(df, ts), _high(df), _low(df), _open(df), _close(df), _volume(df),
+        en, sh, sm, eh, em, int(session_mode), int(profile_rows),
+        int(bin_size_mode), int(ticks_per_bin), _tick_size(df, tick_size_override),
+        float(value_area_pct), int(hvn_count), float(hvn_threshold_pct),
+        float(lvn_threshold_pct), bool(enable_lvn), int(ib_minutes))
+    out = {key: res[:, i] for i, key in enumerate(_PROFILE_KEYS)}
+    for s, name in enumerate(_SESSION_NAMES):
+        for q, suffix in enumerate(("poc", "vah", "val")):
+            out[f"{name}_{suffix}"] = res[:, 29 + s * 3 + q]
     return out
 
 
@@ -754,42 +707,29 @@ def _sq_tpo_profile(df: pd.DataFrame, session_type=2, profile_rows=50,
                     bracket_min_monthly=720, bracket_min_yearly=720,
                     tick_size_override=0.0, max_display_sess=15, ts=None, **_):
     """SqTPOProfile: previous session's TPO distribution levels."""
-    global _PROFILE_CLOCK
-    t = _epoch(df, ts)
-    _PROFILE_CLOCK = t
-    n = len(df)
-    h, l = _high(df), _low(df)
     kind = int(session_type)
-    if int(use_custom_hours):
-        groups = _hour_windows(t, int(start_hour) * 60 + int(start_minute),
-                               int(end_hour) * 60 + int(end_minute))
-        bracket_secs = int(bracket_min_daily) * 60
-        ib_default = 3600
+    if kind in (1, 6):
+        bracket_secs = 60
+        ib_secs = 900
+    elif kind in (3, 8):
+        bracket_secs = int(bracket_min_weekly) * 60
+        ib_secs = 43200
+    elif kind in (4, 9):
+        bracket_secs = int(bracket_min_monthly) * 60
+        ib_secs = 86400
+    elif kind in (5, 10):
+        bracket_secs = int(bracket_min_yearly) * 60
+        ib_secs = 518400
     else:
-        groups = _profile_groups(t, {1: 1, 3: 2, 4: 3, 5: 4}.get(kind, 1))
-        bracket_secs = {1: bracket_min_daily, 3: bracket_min_weekly,
-                        4: bracket_min_monthly, 5: bracket_min_yearly}.get(kind, bracket_min_daily) * 60
-        ib_default = {1: 3600, 3: 43200, 4: 86400, 5: 6 * 86400}.get(kind, 3600)
-
-    out = {k: np.zeros(n, dtype=np.float64) for k in _TPO_KEYS}
-    blocks: list[dict[str, float] | None] = []
-    tick = _tick_size(df, tick_size_override)
-    for bars in groups:
-        start = float(t[bars[0]])
-        end = float(t[bars[-1]]) + 1.0
-        blocks.append(_tpo_block(h, l, bars, int(profile_rows), int(bin_size_mode),
-                                 int(ticks_per_bin), tick,
-                                 float(value_area_pct), int(bracket_secs), start, end,
-                                 ib_default))
-    for g in range(1, len(groups)):
-        block = blocks[g - 1]
-        if block is None:
-            continue
-        start = int(groups[g][0])
-        stop = int(groups[g + 1][0]) if g + 1 < len(groups) else n
-        for key in _TPO_KEYS:
-            out[key][start:stop] = block.get(key, 0.0)
-    return out
+        bracket_secs = int(bracket_min_daily) * 60
+        ib_secs = 3600
+    res = _k.tpo_profile_mt5(
+        _epoch(df, ts), _high(df), _low(df), kind, int(profile_rows),
+        int(bin_size_mode), int(ticks_per_bin), _tick_size(df, tick_size_override),
+        float(value_area_pct), int(bool(use_custom_hours)), int(start_hour),
+        int(start_minute), int(end_hour), int(end_minute), int(bracket_secs),
+        int(ib_secs))
+    return {key: res[:, i] for i, key in enumerate(_TPO_KEYS)}
 
 
 # ------------------------------------------------------------------- registry
@@ -1366,15 +1306,15 @@ def _sq_wpr(df: pd.DataFrame, period: int = 14, **_):
 
 
 def _sq_kama(df: pd.DataFrame, period: int = 10, fast: int = 2, slow: int = 30,
-             price: int = 2, **_):
-    """SqKAMA: Kaufman adaptive MA (MQL5 default applied price is open)."""
+             price: int = 1, **_):
+    """SqKAMA: Kaufman adaptive MA on close, as the MQL5 source computes it."""
     return {"value": _k.kama(_price(df, price), int(period), int(fast), int(slow))}
 
 
 def _sq_ichimoku(df: pd.DataFrame, tenkan: int = 9, kijun: int = 26,
                  senkou: int = 52, **_):
-    """SqIchimoku. Senkou spans are unshifted and Chikou is causal, so a spec can
-    never read a future bar (the EA still calls the stock iCustom)."""
+    """SqIchimoku. Senkou spans are unshifted; Chikou matches the MT5 source
+    (close Kijun bars ahead, padded with the last close near the live edge)."""
     tk, kj, sa, sb, ch = _k.ichimoku(_high(df), _low(df), _close(df),
                                      int(tenkan), int(kijun), int(senkou))
     return {"tenkan": tk, "kijun": kj, "span_a": sa, "span_b": sb,
@@ -1404,13 +1344,13 @@ _spec(
     params=[("period", "AMA period", 10, 3, 50, 1, True, None),
             ("fast", "Fast EMA", 2, 1, 10, 1, True, None),
             ("slow", "Slow EMA", 30, 5, 60, 1, True, None),
-            ("price", _PRICE_LABEL, 2, 1, 7, 1, True, None)],
+            ("price", _PRICE_LABEL, 1, 1, 7, 1, True, None)],
     outputs=[("value", "KAMA", "price")],
     warmup=60, volume=False, fn=_sq_kama,
 )
 _spec(
     id="SqIchimoku", label="SQX Ichimoku", category="Trend",
-    description="Ichimoku Kinko Hyo; Senkou spans unshifted and Chikou causal (no look-ahead).",
+    description="Ichimoku Kinko Hyo; Senkou spans unshifted; Chikou as in the MT5 indicator.",
     params=[("tenkan", "Tenkan-sen", 9, 2, 20, 1, True, None),
             ("kijun", "Kijun-sen", 26, 5, 60, 1, True, None),
             ("senkou", "Senkou span B", 52, 10, 120, 1, True, None)],

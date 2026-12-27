@@ -22,7 +22,7 @@ double ExtColorBuffer[];
 //+------------------------------------------------------------------+
 //| Custom indicator initialization function                         |
 //+------------------------------------------------------------------+
-void OnInit()
+int OnInit()
   {
 //--- indicator buffers mapping
    SetIndexBuffer(0,ExtOBuffer,INDICATOR_DATA);
@@ -37,7 +37,8 @@ void OnInit()
 //--- sets drawing line empty value
    PlotIndexSetDouble(0,PLOT_EMPTY_VALUE,0.0);
 //--- initialization done
-  }
+     return(INIT_SUCCEEDED);
+}
 //+------------------------------------------------------------------+
 //| Heiken Ashi                                                      |
 //+------------------------------------------------------------------+

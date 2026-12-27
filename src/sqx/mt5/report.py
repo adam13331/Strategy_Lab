@@ -75,6 +75,26 @@ def _row_value(rows: list[list[str]], labels: list[str]) -> str | None:
     return None
 
 
+REPORT_LABELS: dict[str, list[str]] = {
+    "trades": ["total trades", "total trade"],
+    "sharpe": ["sharpe ratio", "sharpe"],
+    "net_profit": ["total net profit", "net profit"],
+    "deposit": ["initial deposit", "deposit"],
+    "equity_dd": ["equity drawdown maximal", "max equity drawdown"],
+    "balance_dd": ["balance drawdown maximal", "max balance drawdown"],
+    "profit_factor": ["profit factor"],
+    "bars": ["bars"],
+}
+
+
+def report_bars(path: Path) -> int | None:
+    """Bar count of a tester report, independent of the terminal language."""
+    rows = _html_rows(_read_text(path))
+    txt = _row_value(rows, REPORT_LABELS["bars"])
+    nums = _numbers(txt)
+    return int(nums[0]) if nums else None
+
+
 def _to_float(raw: str) -> float:
     """Parse a report number, accepting space/comma thousands and comma decimals."""
     raw = raw.replace(" ", "").replace("\u00a0", "")
@@ -193,8 +213,8 @@ def compare_with_sqx(raw_path: str, bank_id: str, strategy_id: str,
     window as the tester run.  Comparing a full-history MT5 run against stored
     OOS-only metrics (the old behaviour) made correct EAs look wrong.
     """
-    from .parity import equity_metrics, window_trade_count
-    from .settings import bank_dir
+    from ..parity import equity_metrics, window_trade_count
+    from ..settings import bank_dir
 
     chk = check_terminal(raw_path)
     if not chk["mql5"]["ok"]:

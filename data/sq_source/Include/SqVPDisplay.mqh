@@ -184,7 +184,7 @@ void VPDisplayPushSession(
    double ibh, double ibl,
    const double &hvn[], const double &lvn[],
    int numBins,
-   const double &volBins[], const double &bullBins[], const double &bearBins[],
+   const double &pVolBins[], const double &pBullBins[], const double &pBearBins[],
    int maxDisplay)
 {
    for(int i = g_vpSesCount - 1; i >= MathMax(0, g_vpSesCount - 8); i--)
@@ -193,7 +193,7 @@ void VPDisplayPushSession(
       {
          FillSessionData(g_vpSessions[i], sesStart, sesEnd, sessionHigh, sessionLow,
                          poc, vah, val, ibh, ibl, hvn, lvn, numBins,
-                         volBins, bullBins, bearBins, false);
+                         pVolBins, pBullBins, pBearBins, false);
          g_vpDirty = true;
          VPThrottledRender();
          return;
@@ -211,7 +211,7 @@ void VPDisplayPushSession(
    int idx = g_vpSesCount;
    FillSessionData(g_vpSessions[idx], sesStart, sesEnd, sessionHigh, sessionLow,
                    poc, vah, val, ibh, ibl, hvn, lvn, numBins,
-                   volBins, bullBins, bearBins, false);
+                   pVolBins, pBullBins, pBearBins, false);
    g_vpSesCount++;
 
    g_vpDirty = true;
@@ -269,7 +269,7 @@ void FillSessionData(VPDisplaySession &ses,
                      double ibh, double ibl,
                      const double &hvn[], const double &lvn[],
                      int numBins,
-                     const double &volBins[], const double &bullBinsA[], const double &bearBinsA[],
+                     const double &pVolBins[], const double &bullBinsA[], const double &bearBinsA[],
                      bool isTPO)
 {
    ses.sesStart    = sesStart;
@@ -298,10 +298,10 @@ void FillSessionData(VPDisplaySession &ses,
    ses.totalBearVolume = 0;
    for(int j = 0; j < numBins; j++)
    {
-      ses.volumeBins[j] = volBins[j];
+      ses.volumeBins[j] = pVolBins[j];
       ses.bullBins[j]   = bullBinsA[j];
       ses.bearBins[j]   = bearBinsA[j];
-      ses.totalVolume     += volBins[j];
+      ses.totalVolume     += pVolBins[j];
       ses.totalBullVolume += bullBinsA[j];
       ses.totalBearVolume += bearBinsA[j];
    }

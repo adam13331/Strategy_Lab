@@ -94,6 +94,7 @@ def _masked_context(ctx: Context, start_day: int, end_day: int) -> Context:
         tf_to_m1=ctx.tf_to_m1, m1_prev_tf=ctx.m1_prev_tf, m1_ts=ctx.m1_ts,
         m1_open=ctx.m1_open, m1_high=ctx.m1_high, m1_low=ctx.m1_low,
         m1_close=ctx.m1_close, m1_day_id=ctx.m1_day_id, day_ts=ctx.day_ts,
+        m1_spread=ctx.m1_spread,
         entry_ok=entry_ok, force_close=force_close,
         # No split inside the window: every trade belongs to one segment.
         split_idx=len(ctx.m1_ts), split_day=len(ctx.day_ts),

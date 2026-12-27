@@ -1,0 +1,1839 @@
+{
+  "symbols": [
+    "XAUUSD"
+  ],
+  "timeframe": "H1",
+  "direction": "both",
+  "opposite_signal": "ignore_or_reverse",
+  "stop_loss": {
+    "mode": "may",
+    "type": "atr",
+    "pips_min": 20,
+    "pips_max": 80,
+    "pips_step": 1,
+    "atr_period_min": 7,
+    "atr_period_max": 21,
+    "atr_period_step": 2,
+    "atr_mult_min": 1.5,
+    "atr_mult_max": 4.0,
+    "atr_mult_step": 0.25
+  },
+  "take_profit": {
+    "mode": "may",
+    "type": "fixed",
+    "pips_min": 20,
+    "pips_max": 80,
+    "pips_step": 1,
+    "atr_period_min": 7,
+    "atr_period_max": 21,
+    "atr_period_step": 2,
+    "atr_mult_min": 1.5,
+    "atr_mult_max": 4.0,
+    "atr_mult_step": 0.25
+  },
+  "orders": {
+    "types": [
+      "market"
+    ],
+    "max_orders": 2,
+    "distance_type": "atr",
+    "pips_min": 5.0,
+    "pips_max": 40.0,
+    "pips_step": 1.0,
+    "atr_period_min": 7,
+    "atr_period_max": 21,
+    "atr_period_step": 2,
+    "atr_mult_min": 0.25,
+    "atr_mult_max": 1.5,
+    "atr_mult_step": 0.25,
+    "expiry_bars_min": 1,
+    "expiry_bars_max": 60,
+    "expiry_bars_step": 1
+  },
+  "trailing": {
+    "mode": "none",
+    "atr_period_min": 7,
+    "atr_period_max": 21,
+    "atr_period_step": 2,
+    "atr_mult_min": 1.5,
+    "atr_mult_max": 4.0,
+    "atr_mult_step": 0.25
+  },
+  "rules": {
+    "entry": {
+      "min": 1,
+      "max": 3
+    },
+    "exit": {
+      "min": 0,
+      "max": 1
+    },
+    "entry_long": null,
+    "entry_short": null,
+    "exit_long": null,
+    "exit_short": null,
+    "max_shift": 1
+  },
+  "indicators": {
+    "SqADX": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "period": {
+          "min": 5.0,
+          "max": 40.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqAroon": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "period": {
+          "min": 3.0,
+          "max": 50.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "shift": {
+          "min": 0.0,
+          "max": 20.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqATR": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "period": {
+          "min": 2.0,
+          "max": 60.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqTrueRange": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {}
+    },
+    "SqBBWidthRatio": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "period": {
+          "min": 5.0,
+          "max": 80.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "deviations": {
+          "min": 1.0,
+          "max": 4.0,
+          "step": 0.25,
+          "mode": "random",
+          "value": null
+        },
+        "price": {
+          "min": 1.0,
+          "max": 7.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqKeltnerChannel": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "period": {
+          "min": 5.0,
+          "max": 80.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "mult": {
+          "min": 0.5,
+          "max": 5.0,
+          "step": 0.25,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqMTKeltnerChannel": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "period": {
+          "min": 5.0,
+          "max": 80.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "mult": {
+          "min": 0.5,
+          "max": 5.0,
+          "step": 0.25,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqBullsPower": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "period": {
+          "min": 3.0,
+          "max": 40.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "price": {
+          "min": 1.0,
+          "max": 7.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqBearsPower": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "period": {
+          "min": 3.0,
+          "max": 40.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "price": {
+          "min": 1.0,
+          "max": 7.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqCCI": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "period": {
+          "min": 3.0,
+          "max": 60.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "price": {
+          "min": 1.0,
+          "max": 7.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqStochastic": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "k": {
+          "min": 3.0,
+          "max": 40.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "d": {
+          "min": 1.0,
+          "max": 10.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "slowing": {
+          "min": 1.0,
+          "max": 10.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "ma_method": {
+          "min": 0.0,
+          "max": 3.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "applied_price": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqROC": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "period": {
+          "min": 1.0,
+          "max": 60.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqVortex": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "period": {
+          "min": 5.0,
+          "max": 60.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqEfficiencyRatio": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "period": {
+          "min": 2.0,
+          "max": 100.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqLinReg": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "period": {
+          "min": 3.0,
+          "max": 100.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "price": {
+          "min": 1.0,
+          "max": 7.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqParabolicSAR": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "step": {
+          "min": 0.01,
+          "max": 0.1,
+          "step": 0.01,
+          "mode": "random",
+          "value": null
+        },
+        "maximum": {
+          "min": 0.1,
+          "max": 0.5,
+          "step": 0.05,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqSuperTrend": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "st_mode": {
+          "min": 1.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "atr_period": {
+          "min": 2.0,
+          "max": 100.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "atr_mult": {
+          "min": 0.5,
+          "max": 8.0,
+          "step": 0.25,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqGannHiLo": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "period": {
+          "min": 2.0,
+          "max": 60.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqAvgVolume": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "period": {
+          "min": 2.0,
+          "max": 100.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqHeikenAshi": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {}
+    },
+    "SqFractal": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "bars": {
+          "min": 3.0,
+          "max": 11.0,
+          "step": 2.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqHighest": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "period": {
+          "min": 2.0,
+          "max": 200.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "price": {
+          "min": 1.0,
+          "max": 7.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqLowest": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "period": {
+          "min": 2.0,
+          "max": 200.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "price": {
+          "min": 1.0,
+          "max": 7.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqHighestIndex": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "period": {
+          "min": 2.0,
+          "max": 200.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "price": {
+          "min": 1.0,
+          "max": 7.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqLowestIndex": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "period": {
+          "min": 2.0,
+          "max": 200.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "price": {
+          "min": 1.0,
+          "max": 7.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqQQE": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "rsi_period": {
+          "min": 3.0,
+          "max": 60.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "sf": {
+          "min": 1.0,
+          "max": 20.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "wf": {
+          "min": 1.0,
+          "max": 10.0,
+          "step": 0.1,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqWaveTrend": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "channel": {
+          "min": 2.0,
+          "max": 40.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "average": {
+          "min": 2.0,
+          "max": 80.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqSchaffTrendCycle": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "schaff": {
+          "min": 2.0,
+          "max": 60.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "fast": {
+          "min": 2.0,
+          "max": 60.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "slow": {
+          "min": 5.0,
+          "max": 150.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqLaguerreRSI": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "gamma": {
+          "min": 0.1,
+          "max": 0.99,
+          "step": 0.05,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqReflex": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "period": {
+          "min": 3.0,
+          "max": 100.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqSRPercentRank": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "mode": {
+          "min": 1.0,
+          "max": 2.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "length": {
+          "min": 10.0,
+          "max": 300.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "atr_period": {
+          "min": 2.0,
+          "max": 60.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqUlcerIndex": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "ui_mode": {
+          "min": 1.0,
+          "max": 2.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "period": {
+          "min": 2.0,
+          "max": 120.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqPivots": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "start_hour": {
+          "min": 0.0,
+          "max": 23.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "start_minute": {
+          "min": 0.0,
+          "max": 59.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "days_to_plot": {
+          "min": 0.0,
+          "max": 120.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "support_color": {
+          "min": 0.0,
+          "max": 16777215.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "resistance_color": {
+          "min": 0.0,
+          "max": 16777215.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "pivot_color": {
+          "min": 0.0,
+          "max": 16777215.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "fontsize": {
+          "min": 1.0,
+          "max": 72.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "label_shift": {
+          "min": 0.0,
+          "max": 500.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqFibo": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "fibo_range": {
+          "min": 1.0,
+          "max": 10.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "x": {
+          "min": 1.0,
+          "max": 500.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "fibo_level": {
+          "min": 0.0,
+          "max": 100.0,
+          "step": 0.1,
+          "mode": "random",
+          "value": null
+        },
+        "custom_fibo_level": {
+          "min": 0.0,
+          "max": 100.0,
+          "step": 0.1,
+          "mode": "random",
+          "value": null
+        },
+        "start_date": {
+          "min": 0.0,
+          "max": 2147483647.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqSessionOHLC": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "price_type": {
+          "min": 1.0,
+          "max": 4.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "start_hours": {
+          "min": 0.0,
+          "max": 23.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "start_minutes": {
+          "min": 0.0,
+          "max": 59.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "end_hours": {
+          "min": 0.0,
+          "max": 23.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "end_minutes": {
+          "min": 0.0,
+          "max": 59.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "days_ago": {
+          "min": 0.0,
+          "max": 60.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqAnchoredVWAP": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "session_type": {
+          "min": 1.0,
+          "max": 3.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "std_dev_mult": {
+          "min": 0.1,
+          "max": 5.0,
+          "step": 0.1,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqHighestInRange": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {}
+    },
+    "SqLowestInRange": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {}
+    },
+    "SqVWAP": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "period": {
+          "min": 2.0,
+          "max": 200.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqVolumeProfile": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "session_type": {
+          "min": 1.0,
+          "max": 10.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "profile_rows": {
+          "min": 10.0,
+          "max": 500.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "bin_size_mode": {
+          "min": 1.0,
+          "max": 2.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "ticks_per_bin": {
+          "min": 1.0,
+          "max": 1000.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "value_area_pct": {
+          "min": 30.0,
+          "max": 95.0,
+          "step": 0.5,
+          "mode": "random",
+          "value": null
+        },
+        "hvn_count": {
+          "min": 1.0,
+          "max": 10.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "hvn_threshold_pct": {
+          "min": 10.0,
+          "max": 90.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "lvn_threshold_pct": {
+          "min": 10.0,
+          "max": 90.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "enable_lvn": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "enable_vcp": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "cluster_spread": {
+          "min": 0.5,
+          "max": 20.0,
+          "step": 0.5,
+          "mode": "random",
+          "value": null
+        },
+        "max_cluster_centers": {
+          "min": 1.0,
+          "max": 10.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "pivot_method": {
+          "min": 1.0,
+          "max": 3.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "pivot_pct": {
+          "min": 0.1,
+          "max": 10.0,
+          "step": 0.1,
+          "mode": "random",
+          "value": null
+        },
+        "pivot_ticks": {
+          "min": 1.0,
+          "max": 1000.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "pivot_atr_multiple": {
+          "min": 0.1,
+          "max": 10.0,
+          "step": 0.1,
+          "mode": "random",
+          "value": null
+        },
+        "pivot_atr_period": {
+          "min": 2.0,
+          "max": 100.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "ib_minutes": {
+          "min": 0.0,
+          "max": 1440.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "tick_size_override": {
+          "min": 0.0,
+          "max": 1000.0,
+          "step": 1e-05,
+          "mode": "random",
+          "value": null
+        },
+        "show_profile": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "show_va_shading": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "show_ib_box": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "show_level_labels": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "show_stats": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "max_display_sess": {
+          "min": 1.0,
+          "max": 50.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqVolumeProfileCustomHours": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "session_start_hours": {
+          "min": 0.0,
+          "max": 23.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "session_start_minutes": {
+          "min": 0.0,
+          "max": 59.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "session_end_hours": {
+          "min": 0.0,
+          "max": 23.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "session_end_minutes": {
+          "min": 0.0,
+          "max": 59.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "session_mode": {
+          "min": 1.0,
+          "max": 2.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "profile_rows": {
+          "min": 10.0,
+          "max": 500.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "bin_size_mode": {
+          "min": 1.0,
+          "max": 2.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "ticks_per_bin": {
+          "min": 1.0,
+          "max": 1000.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "value_area_pct": {
+          "min": 30.0,
+          "max": 95.0,
+          "step": 0.5,
+          "mode": "random",
+          "value": null
+        },
+        "hvn_count": {
+          "min": 1.0,
+          "max": 10.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "hvn_threshold_pct": {
+          "min": 10.0,
+          "max": 90.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "lvn_threshold_pct": {
+          "min": 10.0,
+          "max": 90.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "enable_lvn": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "enable_vcp": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "cluster_spread": {
+          "min": 0.5,
+          "max": 20.0,
+          "step": 0.5,
+          "mode": "random",
+          "value": null
+        },
+        "max_cluster_centers": {
+          "min": 1.0,
+          "max": 10.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "ib_minutes": {
+          "min": 0.0,
+          "max": 1440.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "tick_size_override": {
+          "min": 0.0,
+          "max": 1000.0,
+          "step": 1e-05,
+          "mode": "random",
+          "value": null
+        },
+        "show_profile": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "show_va_shading": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "show_ib_box": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "show_level_labels": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "show_stats": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "max_display_sess": {
+          "min": 1.0,
+          "max": 50.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqTPOProfile": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "session_type": {
+          "min": 2.0,
+          "max": 5.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "profile_rows": {
+          "min": 10.0,
+          "max": 500.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "bin_size_mode": {
+          "min": 1.0,
+          "max": 2.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "ticks_per_bin": {
+          "min": 1.0,
+          "max": 1000.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "value_area_pct": {
+          "min": 30.0,
+          "max": 95.0,
+          "step": 0.5,
+          "mode": "random",
+          "value": null
+        },
+        "use_custom_hours": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "start_hour": {
+          "min": 0.0,
+          "max": 23.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "start_minute": {
+          "min": 0.0,
+          "max": 59.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "end_hour": {
+          "min": 0.0,
+          "max": 23.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "end_minute": {
+          "min": 0.0,
+          "max": 59.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "show_profile": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "show_va_shading": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "show_ib_box": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "show_level_labels": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "bracket_min_daily": {
+          "min": 1.0,
+          "max": 720.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "bracket_min_weekly": {
+          "min": 1.0,
+          "max": 1440.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "bracket_min_monthly": {
+          "min": 1.0,
+          "max": 1440.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "bracket_min_yearly": {
+          "min": 1.0,
+          "max": 1440.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "tick_size_override": {
+          "min": 0.0,
+          "max": 1000.0,
+          "step": 1e-05,
+          "mode": "random",
+          "value": null
+        },
+        "max_display_sess": {
+          "min": 1.0,
+          "max": 50.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqVolumeProfileMultiSession": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "enable_london": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "london_start_hour": {
+          "min": 0.0,
+          "max": 23.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "london_start_min": {
+          "min": 0.0,
+          "max": 59.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "london_end_hour": {
+          "min": 0.0,
+          "max": 23.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "london_end_min": {
+          "min": 0.0,
+          "max": 59.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "enable_new_york": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "new_york_start_hour": {
+          "min": 0.0,
+          "max": 23.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "new_york_start_min": {
+          "min": 0.0,
+          "max": 59.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "new_york_end_hour": {
+          "min": 0.0,
+          "max": 23.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "new_york_end_min": {
+          "min": 0.0,
+          "max": 59.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "enable_sydney": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "sydney_start_hour": {
+          "min": 0.0,
+          "max": 23.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "sydney_start_min": {
+          "min": 0.0,
+          "max": 59.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "sydney_end_hour": {
+          "min": 0.0,
+          "max": 23.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "sydney_end_min": {
+          "min": 0.0,
+          "max": 59.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "enable_tokyo": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "tokyo_start_hour": {
+          "min": 0.0,
+          "max": 23.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "tokyo_start_min": {
+          "min": 0.0,
+          "max": 59.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "tokyo_end_hour": {
+          "min": 0.0,
+          "max": 23.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "tokyo_end_min": {
+          "min": 0.0,
+          "max": 59.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "session_mode": {
+          "min": 1.0,
+          "max": 2.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "profile_rows": {
+          "min": 10.0,
+          "max": 500.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "bin_size_mode": {
+          "min": 1.0,
+          "max": 2.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "ticks_per_bin": {
+          "min": 1.0,
+          "max": 1000.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "value_area_pct": {
+          "min": 30.0,
+          "max": 95.0,
+          "step": 0.5,
+          "mode": "random",
+          "value": null
+        },
+        "hvn_count": {
+          "min": 1.0,
+          "max": 10.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "hvn_threshold_pct": {
+          "min": 10.0,
+          "max": 90.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "lvn_threshold_pct": {
+          "min": 10.0,
+          "max": 90.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "enable_lvn": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "enable_vcp": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "cluster_spread": {
+          "min": 0.5,
+          "max": 20.0,
+          "step": 0.5,
+          "mode": "random",
+          "value": null
+        },
+        "max_cluster_centers": {
+          "min": 1.0,
+          "max": 10.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "ib_minutes": {
+          "min": 0.0,
+          "max": 1440.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "tick_size_override": {
+          "min": 0.0,
+          "max": 1000.0,
+          "step": 1e-05,
+          "mode": "random",
+          "value": null
+        },
+        "show_profile": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "show_va_shading": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "show_ib_box": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "show_level_labels": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "show_stats": {
+          "min": 0.0,
+          "max": 1.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "max_display_sess": {
+          "min": 1.0,
+          "max": 50.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqHullMovingAverage": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "period": {
+          "min": 5.0,
+          "max": 100.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "divisor": {
+          "min": 1.5,
+          "max": 4.0,
+          "step": 0.5,
+          "mode": "random",
+          "value": null
+        },
+        "price": {
+          "min": 1.0,
+          "max": 7.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqWPR": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "period": {
+          "min": 3.0,
+          "max": 40.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqKAMA": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "period": {
+          "min": 3.0,
+          "max": 50.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "fast": {
+          "min": 1.0,
+          "max": 10.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "slow": {
+          "min": 5.0,
+          "max": 60.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "price": {
+          "min": 1.0,
+          "max": 7.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    },
+    "SqIchimoku": {
+      "enabled": true,
+      "weight": 1.0,
+      "params": {
+        "tenkan": {
+          "min": 2.0,
+          "max": 20.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "kijun": {
+          "min": 5.0,
+          "max": 60.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        },
+        "senkou": {
+          "min": 10.0,
+          "max": 120.0,
+          "step": 1.0,
+          "mode": "random",
+          "value": null
+        }
+      }
+    }
+  },
+  "precision": "m1_ohlc",
+  "generation_precision": "m1_ohlc",
+  "fidelity": "m1_ohlc",
+  "generation_quality": "1min_ohlc",
+  "quality": "1min_ohlc",
+  "model": 1,
+  "generation_model": 1,
+  "backtest_quality": 1,
+  "modelling_quality": 1,
+  "session": {
+    "start_hour": 0,
+    "end_hour": 23,
+    "close_at_end": true,
+    "days": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  "risk": {
+    "sizing": "fixed_lot",
+    "fixed_lot": 0.1,
+    "risk_percent": 1.0,
+    "leverage": 30.0,
+    "balance": 10000.0,
+    "spread_pips": 0.3,
+    "commission_per_lot": 0.0,
+    "slippage_pips": 0.0
+  },
+  "acceptance": {
+    "is_gates": {
+      "min_trades": 20,
+      "min_sharpe": 0.1,
+      "max_stagnation_days": 1500,
+      "min_return_dd": 0.2,
+      "max_drawdown_pct": 100.0,
+      "min_profit_factor": 0.0,
+      "min_win_rate": 0.0
+    },
+    "oos_gates": {
+      "min_trades": 10,
+      "min_sharpe": 0.05,
+      "max_stagnation_days": 1700,
+      "min_return_dd": 0.1,
+      "max_drawdown_pct": 100.0,
+      "min_profit_factor": 0.0,
+      "min_win_rate": 0.0
+    },
+    "min_oos_is_net_return": 0.0,
+    "min_oos_is_sharpe": 0.0,
+    "min_oos_is_return_dd": 0.0,
+    "min_oos_is_profit_factor": 0.0,
+    "complexity_penalty": 0.02,
+    "diversification": {
+      "enabled": true,
+      "max_correlation": 0.9,
+      "min_trades": 20,
+      "near_duplicate": true,
+      "family_cap": 0,
+      "family_cap_pct": 0.0
+    }
+  },
+  "split": {
+    "purge_days": 2,
+    "oos_report_only": true,
+    "quick_checks": {
+      "enabled": true,
+      "start_bar": true,
+      "start_bar_offsets": 2,
+      "start_bar_min_shift_pct": 10.0,
+      "max_sharpe_drop_pct": 40.0,
+      "cost_multiplier": 2.0,
+      "cost_max_sharpe_drop_pct": 50.0,
+      "skip_trade_pct": 0.1,
+      "skip_max_net_drop_pct": 50.0
+    }
+  },
+  "oos_pct": 40,
+  "target_accepted": 200,
+  "seed": 42
+}

@@ -1,14 +1,16 @@
 import React from "react";
 import { fmt, pct } from "../../api";
-import { DataTable, Icon, Section } from "../../components";
+import { DataTable, Section } from "../../components";
 
-export type Mt5Strategy = {
+export type PermanentStrategy = {
   strategy_id: string;
+  archive_id?: string;
   name: string;
   symbol?: string | null;
   timeframe?: string | null;
   trades_count?: number;
   created_at?: string;
+  archived_at?: string;
   metrics: {
     trades?: number;
     net_return?: number;
@@ -26,58 +28,38 @@ export type Mt5Strategy = {
   };
 };
 
-export type UploadError = { file: string; error: string };
-
-/* Uploaded MT5 reports, one row per strategy. The table is the strategy bank
-   of this page: every uploaded report is an individual, selectable strategy. */
-export function Mt5Strategies({ rows, loading, selected, onToggle,
-  onSelectAll, onClear, onUpload, onDelete, uploading, uploadErrors }: {
-  rows: Mt5Strategy[];
+/* Permanent archived strategies, one row per strategy. These are frozen
+   records saved from a bank with "Save permanent record". */
+export function PermanentStrategies({ rows, loading, selected, onToggle,
+  onSelectAll, onClear, weights, onWeight }: {
+  rows: PermanentStrategy[];
   loading: boolean;
   selected: string[];
   onToggle: (id: string) => void;
   onSelectAll: () => void;
   onClear: () => void;
-  onUpload: (files: File[]) => void;
-  onDelete: (row: Mt5Strategy) => void;
-  uploading: boolean;
-  uploadErrors: UploadError[];
+  weights: Record<string, number>;
+  onWeight: (id: string, value: number) => void;
 }) {
   return (
-    <Section title="Strategies"
-      subtitle="Upload one MT5 backtest HTML report per strategy. Metrics, every deal and the daily equity curve are read straight from the report.">
+    <Section title="Permanent strategies"
+      subtitle="Strategies saved in permanent storage. Pick the ones to combine; edit a weight to add a Custom weights portfolio.">
       <div className="head-actions" style={{ marginBottom: 12 }}>
-        <label className="btn primary" style={{ cursor: uploading ? "default" : "pointer" }}>
-          <Icon name="upload" /> {uploading ? "Uploading…" : "Upload MT5 reports"}
-          <input type="file" multiple accept=".html,.htm" style={{ display: "none" }}
-            disabled={uploading}
-            onChange={(e) => {
-              const files = Array.from(e.target.files || []);
-              if (files.length) onUpload(files);
-              e.target.value = "";
-            }} />
-        </label>
         <button className="btn tiny" onClick={onSelectAll} disabled={!rows.length}>Select all</button>
         <button className="btn tiny" onClick={onClear} disabled={!rows.length}>Clear</button>
         <span className="muted small">{selected.length} of {rows.length} selected</span>
+        <span className="muted small">Weights are relative and are normalized on Compose.</span>
       </div>
 
-      {uploadErrors.length > 0 && (
-        <div className="error-box" style={{ marginBottom: 12 }}>
-          {uploadErrors.map((e, i) => (
-            <div key={`${e.file}-${i}`}><b>{e.file}</b>: {e.error}</div>
-          ))}
-        </div>
-      )}
-
-      <DataTable<Mt5Strategy>
+      <DataTable<PermanentStrategy>
         rows={rows}
         rowKey={(r) => r.strategy_id}
         loading={loading}
-        loadingText="Loading uploaded reports"
+        loadingText="Loading permanent strategies"
         empty={
           <div className="empty small">
-            No MT5 reports yet. Upload the HTML report of a backtest to add it as a strategy.
+            No permanent strategies yet. Open a bank, select a strategy, and press
+            "Save permanent record" to add it here.
           </div>
         }
         columns={[
@@ -94,7 +76,7 @@ export function Mt5Strategies({ rows, loading, selected, onToggle,
           { key: "timeframe", label: "TF",
             render: (r) => r.metrics.timeframe || r.timeframe || "—" },
           { key: "trades", label: "Trades", className: "mono",
-            render: (r) => fmt(r.metrics.trades, 0) },
+            render: (r) => fmt(r.metrics.trades ?? r.trades_count, 0) },
           { key: "net_return", label: "Net", className: "mono",
             render: (r) => pct(r.metrics.net_return) },
           { key: "max_dd", label: "Max DD", className: "mono",
@@ -105,10 +87,16 @@ export function Mt5Strategies({ rows, loading, selected, onToggle,
             render: (r) => fmt(r.metrics.return_dd) },
           { key: "months", label: "Months", className: "mono",
             render: (r) => fmt(r.metrics.months, 0) },
-          { key: "created_at", label: "Uploaded", className: "mono",
-            render: (r) => String(r.created_at || "").slice(0, 10) },
-          { key: "delete", label: "", render: (r) => (
-            <button className="btn tiny danger" onClick={() => onDelete(r)}>Delete</button>) },
+          { key: "weight", label: "Weight", className: "num", render: (r) => (
+            selected.includes(r.strategy_id) ? (
+              <input type="number" min={0} step={0.1}
+                style={{ width: 76 }} className="mono"
+                value={weights[r.strategy_id] ?? 1}
+                onClick={(e) => e.stopPropagation()}
+                onChange={(e) => onWeight(r.strategy_id, Number(e.target.value))} />
+            ) : <span className="muted">—</span>) },
+          { key: "archived_at", label: "Archived", className: "mono",
+            render: (r) => String(r.archived_at || r.created_at || "").slice(0, 10) },
         ]}
       />
     </Section>

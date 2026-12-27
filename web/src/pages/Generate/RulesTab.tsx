@@ -11,13 +11,17 @@ export function RulesTab({ config, upd }: { config: Config; upd: Upd }) {
     <>
       <Section title="Rule shape" subtitle="How many conditions a strategy may use and how positions exit.">
         <div className="form-grid">
-          <Field label="Max entry indicators">
-            <Num value={config.max_entry_indicators} min={1} max={6}
-              onChange={(v) => upd((c) => { c.max_entry_indicators = v; })} />
+          <Field label="Entry rules (min-max)">
+            <RangeRow min={config.rules.entry.min} max={config.rules.entry.max} step={1}
+              onChange={(v) => upd((c) => { c.rules.entry.min = v.min; c.rules.entry.max = v.max; })} />
           </Field>
-          <Field label="Max exit indicators">
-            <Num value={config.max_exit_indicators} min={0} max={6}
-              onChange={(v) => upd((c) => { c.max_exit_indicators = v; })} />
+          <Field label="Exit rules (min-max)">
+            <RangeRow min={config.rules.exit.min} max={config.rules.exit.max} step={1}
+              onChange={(v) => upd((c) => { c.rules.exit.min = v.min; c.rules.exit.max = v.max; })} />
+          </Field>
+          <Field label="Max condition shift">
+            <Num value={config.rules.max_shift} min={0} max={8}
+              onChange={(v) => upd((c) => { c.rules.max_shift = v; })} />
           </Field>
           <Field label="Opposite entry signal" className="span-2">
             <Seg value={config.opposite_signal}

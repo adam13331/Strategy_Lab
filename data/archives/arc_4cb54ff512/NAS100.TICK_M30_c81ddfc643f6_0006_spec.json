@@ -1,0 +1,200 @@
+{
+  "schema": 1,
+  "symbol": "NAS100.TICK",
+  "timeframe": "M30",
+  "direction": "both",
+  "entry": {
+    "long": [
+      {
+        "indicator": "SqLowestIndex",
+        "output": "value",
+        "operator": "ge",
+        "params": {
+          "period": 194,
+          "price": 2
+        },
+        "operand": {
+          "kind": "level",
+          "value": 3
+        },
+        "shift": 1
+      },
+      {
+        "indicator": "SqKeltnerChannel",
+        "output": "upper",
+        "operator": "lt",
+        "params": {
+          "period": 29,
+          "mult": 5.0
+        },
+        "operand": {
+          "kind": "price",
+          "value": null
+        },
+        "shift": 0
+      },
+      {
+        "indicator": "SqFractal",
+        "output": "up",
+        "operator": "le",
+        "params": {
+          "bars": 3
+        },
+        "operand": {
+          "kind": "series",
+          "series": "hl2",
+          "value": null
+        },
+        "shift": 1
+      }
+    ],
+    "short": [
+      {
+        "indicator": "SqMTKeltnerChannel",
+        "output": "lower",
+        "operator": "ge",
+        "params": {
+          "period": 65,
+          "mult": 4.25
+        },
+        "operand": {
+          "kind": "price",
+          "value": null
+        },
+        "shift": 0
+      },
+      {
+        "indicator": "SqBBWidthRatio",
+        "output": "value",
+        "operator": "cross_below",
+        "params": {
+          "period": 77,
+          "deviations": 2.5,
+          "price": 4
+        },
+        "operand": {
+          "kind": "level",
+          "value": 0.2
+        },
+        "shift": 0
+      },
+      {
+        "indicator": "SqAvgVolume",
+        "output": "volume",
+        "operator": "ge",
+        "params": {
+          "period": 82
+        },
+        "operand": {
+          "kind": "level",
+          "value": 0
+        },
+        "shift": 1
+      }
+    ]
+  },
+  "execution": {
+    "orders": [
+      {
+        "type": "market"
+      }
+    ],
+    "expiry_bars": 0,
+    "oco": true
+  },
+  "exit": {
+    "conditions_long": [
+      {
+        "indicator": "SqMTKeltnerChannel",
+        "output": "upper",
+        "operator": "le",
+        "params": {
+          "period": 5,
+          "mult": 2.75
+        },
+        "operand": {
+          "kind": "price",
+          "value": null
+        },
+        "shift": 1
+      },
+      {
+        "indicator": "SqWaveTrend",
+        "output": "wt1",
+        "operator": "cross_above",
+        "params": {
+          "channel": 8,
+          "average": 62
+        },
+        "operand": {
+          "kind": "level",
+          "value": 60
+        },
+        "shift": 0
+      }
+    ],
+    "conditions_short": [
+      {
+        "indicator": "SqReflex",
+        "output": "value",
+        "operator": "cross_below",
+        "params": {
+          "period": 67
+        },
+        "operand": {
+          "kind": "level",
+          "value": 0
+        },
+        "shift": 1
+      }
+    ],
+    "opposite_signal": "reverse",
+    "stop_loss": {
+      "mode": "stop_loss",
+      "type": "atr",
+      "atr_period": 7,
+      "atr_mult": 2.0
+    },
+    "take_profit": {
+      "mode": "take_profit",
+      "type": "atr",
+      "atr_period": 11,
+      "atr_mult": 2.5
+    },
+    "trailing": {
+      "mode": "none"
+    },
+    "max_bars_in_trade": 240,
+    "cooldown_bars": 24,
+    "close_at_session_end": false
+  },
+  "session": {
+    "start_hour": 0,
+    "end_hour": 21,
+    "close_at_end": false,
+    "days": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  "risk": {
+    "sizing": "fixed_lot",
+    "fixed_lot": 0.1,
+    "risk_percent": 1.0,
+    "lot_per_10k": 0.1,
+    "fixed_risk_money": 100.0,
+    "leverage": 100.0,
+    "balance": 100000.0,
+    "spread_pips": 0.0,
+    "commission_per_lot": 7.0,
+    "slippage_pips": 0.0
+  },
+  "meta": {
+    "seed_source": "run",
+    "generator": "1.0.0",
+    "precision": "m1_ohlc"
+  }
+}

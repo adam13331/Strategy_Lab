@@ -1,1 +1,151 @@
-⼯⴫ⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭ⬭⼊簯†††††††††††††††††††††††煓潌敷瑳湉慒杮⹥煭‵੼⼯⁼†††††††††††††††††䌠灯特杩瑨㈠㄰ⰹ匠牴瑡来兹慵瑮簠⼊簯††††††††††††††††††栠瑴㩰⼯睷⹷瑳慲整祧畱湡⹴潣⁭੼⼯⴫ⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭ⬭⌊牰灯牥祴挠灯特杩瑨†∠〲㤱‬瑓慲整祧畑湡≴⌊牰灯牥祴氠湩⁫†††∠瑨灴⼺眯睷献牴瑡来煹慵瑮挮浯ਢ瀣潲数瑲⁹敤捳楲瑰潩⁮匢䱱睯獥䥴剮湡敧ਢ⌊牰灯牥祴椠摮捩瑡牯扟晵敦獲ㄠ⌊牰灯牥祴椠摮捩瑡牯灟潬獴ㄠ⌊牰灯牥祴椠摮捩瑡牯江扡汥‱∠潌敷瑳椠⁮慲杮≥⌊牰灯牥祴椠摮捩瑡牯瑟灹ㅥ†剄坁䱟义੅瀣潲数瑲⁹湩楤慣潴彲潣潬ㅲ夠汥潬੷瀣潲数瑲⁹湩楤慣潴彲档牡彴楷摮睯ਊ搣晥湩⁥义⁆砰䘶䙆䙆䙆⌊敤楦敮䐠奁卟䍅乏卄㈠‴‪〶⨠㘠ਰ⼊⴯ⴭ椠灮瑵瀠牡浡瑥牥ੳ湩異⁴瑳楲杮吠浩䙥潲㵭〢㨰〰㬢ਠ湩異⁴瑳楲杮吠浩呥㵯〢㨰〰㬢⼊⴯ⴭ‭畢晦牥ੳ潤扵敬䔠瑸畂晦牥嵛਻⼯⴫ⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭ⬭⼊簯䌠獵潴⁭湩楤慣潴⁲湩瑩慩楬慺楴湯映湵瑣潩⁮††††††††††††੼⼯⴫ⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭ⬭ਊ慤整楴敭渠硥却慴瑲楔敭‬敮瑸湅呤浩㭥搊畯汢⁥慬瑳慖畬⁥‽㬰搊畯汢⁥慬瑳獕扡敬慖畬⁥‽㬰搊畯汢⁥潬敷瑳慖畬⁥‽㬰ਊ湩⁴湏湉瑩⤨ 笠⼊⴯ⴭ挠敨正映牯椠灮瑵瀠牡浡瑥牥ੳ†椠⡦瑓楲杮楆摮吨浩䙥潲Ɑ∠∺ ‼⤰੻†††牰湩晴∨湉潣牲捥⁴慶畬⁥潦⁲湩異⁴慶楲扡敬吠浩䙥潲⹭吠浩⁥畭瑳戠⁥湩映牯慭⁴䡈䴺≍‬楔敭牆浯㬩 ††爠瑥牵⡮义呉䙟䥁䕌⥄਻†素 † †晩匨牴湩䙧湩⡤楔敭潔‬㨢⤢㰠〠笩 ††瀠楲瑮⡦䤢据牯敲瑣瘠污敵映牯椠灮瑵瘠牡慩汢⁥楔敭潔‮楔敭洠獵⁴敢椠⁮潦浲瑡䠠㩈䵍Ⱒ吠浩呥⥯਻†††敲畴湲䤨䥎彔䅆䱉䑅㬩 †੽†ਠ⼯ⴭⴭ椠摮捩瑡牯戠晵敦獲 †敓䥴摮硥畂晦牥〨䔬瑸畂晦牥㬩 †牁慲卹瑥獁敓楲獥䔨瑸畂晦牥‬慦獬⥥਻⼯ⴭ‭湩楤慣潴⁲桳牯⁴慮敭 †瑳楲杮猠潨瑲湟浡㵥䰢睯獥䥴剮湡敧∨⬠吠浩䙥潲⁭‫ⴢ•‫楔敭潔⬠∠∩਻†䤠摮捩瑡牯敓却牴湩⡧义䥄䅃佔归䡓剏乔䵁ⱅ桳牯彴慮敭㬩⼊⴯ⴭ‭湥⁤景椠楮楴污穩瑡潩⁮畦据楴湯 †敲畴湲䤨䥎彔啓䍃䕅䕄⥄਻†੽⼯⴫ⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭ⬭⼊簯䌠獵潴⁭湩楤慣潴⁲瑩牥瑡潩⁮畦据楴湯†††††††††††††††੼⼯⴫ⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭ⬭椊瑮传䍮污畣慬整挨湯瑳椠瑮爠瑡獥瑟瑯污ਬ††††††††潣獮⁴湩⁴牰癥损污畣慬整Ɽ †††††††挠湯瑳搠瑡瑥浩⁥琦浩孥ⱝ †††††††挠湯瑳搠畯汢⁥漦数孮ⱝ †††††††挠湯瑳搠畯汢⁥栦杩孨ⱝ †††††††挠湯瑳搠畯汢⁥氦睯嵛ਬ††††††††潣獮⁴潤扵敬☠汣獯孥ⱝ †††††††挠湯瑳氠湯⁧琦捩彫潶畬敭嵛ਬ††††††††潣獮⁴潬杮☠潶畬敭嵛ਬ††††††††潣獮⁴湩⁴猦牰慥孤⥝ 笠 ਠ†牁慲卹瑥獁敓楲獥琨浩ⱥ映污敳㬩 䄠牲祡敓䅴即牥敩⡳灯湥‬慦獬⥥਻†牁慲卹瑥獁敓楲獥栨杩ⱨ映污敳㬩 䄠牲祡敓䅴即牥敩⡳潬ⱷ映污敳㬩 䄠牲祡敓䅴即牥敩⡳汣獯ⱥ映污敳㬩 䄠牲祡敓䅴即牥敩⡳楴正癟汯浵ⱥ映污敳㬩 䄠牲祡敓䅴即牥敩⡳潶畬敭‬慦獬⥥਻†牁慲卹瑥獁敓楲獥猨牰慥Ɽ映污敳㬩 ਠ⼯ⴭ‭敤整瑣猠慴瑲瀠獯瑩潩੮†椠瑮猠慴瑲湉敤㭸 † †晩瀨敲彶慣捬汵瑡摥㸠ㄠ 瑳牡䥴摮硥㴠瀠敲彶慣捬汵瑡摥ⴠㄠ਻†攠獬⁥੻†††煍䑬瑡呥浩⁥畣呲浩㭥 ††椠⡦吡浩呥卯牴捵⡴楴敭せⱝ挠牵楔敭⤩੻††††䄠敬瑲∨煓潌敷瑳湉慒杮⁥湩楤慣潴⁲牥潲⁲‭慃湮瑯氠慯⁤畣牲湥⁴楴敭⤢਻†††੽††† ††渠硥却慴瑲楔敭㴠匠牴湩呧呯浩⡥瑓楲杮潆浲瑡∨〥搴┮㈰⹤〥搲┠≳‬畣呲浩⹥敹牡‬畣呲浩⹥潭Ɱ挠牵楔敭搮祡‬楔敭牆浯⤩਻†††敮瑸湅呤浩⁥‽瑓楲杮潔楔敭匨牴湩䙧牯慭⡴┢㐰⹤〥搲┮㈰⁤猥Ⱒ挠牵楔敭礮慥Ⱳ挠牵楔敭洮湯‬畣呲浩⹥慤ⱹ吠浩呥⥯㬩 ††ਠ†††晩渨硥䕴摮楔敭㰠渠硥却慴瑲楔敭笩 ††††敮瑸湅呤浩⁥㴫䐠奁卟䍅乏卄਻†††੽††† ††猠慴瑲湉敤㵸㬱 ††䔠瑸畂晦牥せ㵝⸰㬰 †੽†ਠ⼯ⴭ‭慭湩挠捹敬 †潦⡲湩⁴㵩瑳牡䥴摮硥※㱩慲整彳潴慴⁬☦℠獉瑓灯数⡤㬩椠⬫笩 ††椠⡦楴敭楛⁝㴾渠硥䕴摮楔敭笩 ††††⼯楴敭爠湡敧椠⁳癯牥‬敳⁴敮⁷湩楤慣潴⁲慶畬⁥湡⁤敲慣捬汵瑡⁥瑳牡⽴湥⁤楴敭ੳ††††ਠ††††䴠汱慄整楔敭挠牵楔敭਻††††椠⡦吡浩呥卯牴捵⡴楴敭楛ⱝ挠牵楔敭⤩੻††††††汁牥⡴匢䱱睯獥䥴剮湡敧椠摮捩瑡牯攠牲牯ⴠ䌠湡潮⁴潬摡挠牵敲瑮琠浩≥㬩 ††††੽††††ਠ††††渠硥却慴瑲楔敭㴠匠牴湩呧呯浩⡥瑓楲杮潆浲瑡∨〥搴┮㈰⹤〥搲┠≳‬畣呲浩⹥敹牡‬畣呲浩⹥潭Ɱ挠牵楔敭搮祡‬楔敭牆浯⤩਻††††渠硥䕴摮楔敭㴠匠牴湩呧呯浩⡥瑓楲杮潆浲瑡∨〥搴┮㈰⹤〥搲┠≳‬畣呲浩⹥敹牡‬畣呲浩⹥潭Ɱ挠牵楔敭搮祡‬楔敭潔⤩਻††† ††††慬瑳慖畬⁥‽潬敷瑳慖畬㭥 ††††潬敷瑳慖畬⁥‽义㭆 †††† ††††晩渨硥䕴摮楔敭㰠‽楴敭楛⥝⁻††ਠ††††††晩渨硥䕴摮楔敭㰠渠硥却慴瑲楔敭笩 †††††††敮瑸湅呤浩⁥㴫䐠奁卟䍅乏卄਻††††††੽††††††汥敳笠 †††††††敮瑸瑓牡呴浩⁥㴫䐠奁卟䍅乏卄਻†††††††渠硥䕴摮楔敭⬠‽䅄彙䕓佃䑎㭓 †††††素 ††††⁽† ††††††† ††††晩渨硥却慴瑲楔敭㰠‽楴敭楛⥝੻††††††潬敷瑳慖畬⁥‽潬孷嵩਻††††素 ††素 ††攠獬⁥晩琨浩孥嵩㸠‽敮瑸瑓牡呴浩⥥੻††††氠睯獥噴污敵㴠䴠瑡䵨湩氨睯獥噴污敵‬潬孷嵩㬩 ††素 ††攠獬⁥੻††††氠睯獥噴污敵㴠䤠䙎਻†††੽††† ††⼠愯潶摩漠瑵異瑴湩⁧义⁆慶畬獥椠⁦桴牥⁥慷⁳⁡慧⁰湩搠瑡੡†††晩氨獡噴污敵㰠䤠䙎笩 ††††慬瑳獕扡敬慖畬⁥‽慬瑳慖畬㭥 ††††硅䉴晵敦孲嵩㴠氠獡噴污敵਻†††੽†††汥敳笠 ††††硅䉴晵敦孲嵩㴠氠獡啴慳汢噥污敵਻†††੽†素 †⼊⴯ⴭ‭湏慃捬汵瑡⁥潤敮‮敒畴湲渠睥瀠敲彶慣捬汵瑡摥ਮ†爠瑥牵⡮慲整彳潴慴⥬਻†੽⼯⴫ⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭⴭ⬭
+//+------------------------------------------------------------------+
+//|                                              SqLowestInRange.mq5 |
+//|                                    Copyright 2019, StrategyQuant |
+//|                                     http://www.strategyquant.com |
+//+------------------------------------------------------------------+
+#property copyright   "2019, StrategyQuant"
+#property link        "http://www.strategyquant.com"
+#property description "SqLowestInRange"
+
+#property indicator_buffers 1
+#property indicator_plots 1
+#property indicator_label1  "Lowest in range"
+#property indicator_type1  DRAW_LINE
+#property indicator_color1 Yellow
+#property indicator_chart_window
+
+#define INF 0x6FFFFFFF
+#define DAY_SECONDS 24 * 60 * 60
+
+//--- input parameters
+input string TimeFrom="00:00"; 
+input string TimeTo="00:00";
+//---- buffers
+double ExtBuffer[];
+//+------------------------------------------------------------------+
+//| Custom indicator initialization function                         |
+//+------------------------------------------------------------------+
+
+datetime nextStartTime, nextEndTime;
+double lastValue = 0;
+double lastUsableValue = 0;
+double lowestValue = 0;
+
+int OnInit()
+  {
+//--- check for input parameters
+   if(StringFind(TimeFrom, ":") < 0){
+      printf("Incorrect value for input variable TimeFrom. Time must be in format HH:MM", TimeFrom);
+      return(INIT_FAILED);
+   }
+   
+   if(StringFind(TimeTo, ":") < 0){
+      printf("Incorrect value for input variable TimeTo. Time must be in format HH:MM", TimeTo);
+      return(INIT_FAILED);
+   }
+   
+//---- indicator buffers
+   SetIndexBuffer(0,ExtBuffer);
+   ArraySetAsSeries(ExtBuffer, false);
+//--- indicator short name
+   string short_name="LowestInRange(" + TimeFrom + "-" + TimeTo + ")";
+   IndicatorSetString(INDICATOR_SHORTNAME,short_name);
+//---- end of initialization function
+   return(INIT_SUCCEEDED);
+  }
+//+------------------------------------------------------------------+
+//| Custom indicator iteration function                              |
+//+------------------------------------------------------------------+
+int OnCalculate(const int rates_total,
+                const int prev_calculated,
+                const datetime &time[],
+                const double &open[],
+                const double &high[],
+                const double &low[],
+                const double &close[],
+                const long &tick_volume[],
+                const long &volume[],
+                const int &spread[])
+  {
+  
+  ArraySetAsSeries(time, false);
+  ArraySetAsSeries(open, false);
+  ArraySetAsSeries(high, false);
+  ArraySetAsSeries(low, false);
+  ArraySetAsSeries(close, false);
+  ArraySetAsSeries(tick_volume, false);
+  ArraySetAsSeries(volume, false);
+  ArraySetAsSeries(spread, false);
+  
+//--- detect start position
+   int startIndex;
+   
+   if(prev_calculated > 1) startIndex = prev_calculated - 1;
+   else {
+      MqlDateTime curTime;
+      if(!TimeToStruct(time[0], curTime)){
+         Alert("SqLowestInRange indicator error - Cannot load current time");
+      }
+      
+      nextStartTime = StringToTime(StringFormat("%04d.%02d.%02d %s", curTime.year, curTime.mon, curTime.day, TimeFrom));
+      nextEndTime = StringToTime(StringFormat("%04d.%02d.%02d %s", curTime.year, curTime.mon, curTime.day, TimeTo));
+      
+      if(nextEndTime < nextStartTime){
+         nextEndTime += DAY_SECONDS;
+      }
+      
+      startIndex=1;
+      ExtBuffer[0]=0.0;
+   }
+   
+//--- main cycle
+   for(int i=startIndex; i<rates_total && !IsStopped(); i++){
+      if(time[i] >= nextEndTime){
+         //time range is over, set new indicator value and recalculate start/end times
+         
+         MqlDateTime curTime;
+         if(!TimeToStruct(time[i], curTime)){
+            Alert("SqLowestInRange indicator error - Cannot load current time");
+         }
+         
+         nextStartTime = StringToTime(StringFormat("%04d.%02d.%02d %s", curTime.year, curTime.mon, curTime.day, TimeFrom));
+         nextEndTime = StringToTime(StringFormat("%04d.%02d.%02d %s", curTime.year, curTime.mon, curTime.day, TimeTo));
+      
+         lastValue = lowestValue;
+         lowestValue = INF;
+         
+         if(nextEndTime <= time[i]){      
+            if(nextEndTime < nextStartTime){
+               nextEndTime += DAY_SECONDS;
+            }
+            else {
+               nextStartTime += DAY_SECONDS;
+               nextEndTime += DAY_SECONDS;
+            }
+         }   
+               
+         if(nextStartTime <= time[i]){
+            lowestValue = low[i];
+         }
+      }
+      else if(time[i] >= nextStartTime){
+         lowestValue = MathMin(lowestValue, low[i]);
+      }
+      else {
+         lowestValue = INF;
+      }
+      
+      //avoid outputting INF values if there was a gap in data
+      if(lastValue < INF){
+         lastUsableValue = lastValue;
+         ExtBuffer[i] = lastValue;
+      }
+      else {
+         ExtBuffer[i] = lastUsableValue;
+      }
+   }
+   
+//---- OnCalculate done. Return new prev_calculated.
+   return(rates_total);
+  }
+//+------------------------------------------------------------------+

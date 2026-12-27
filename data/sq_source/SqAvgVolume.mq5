@@ -23,7 +23,7 @@ double avgVol[];
 //+------------------------------------------------------------------+
 //| Custom indicator initialization function                         |
 //+------------------------------------------------------------------+
-void OnInit()
+int OnInit()
   {
    SetIndexBuffer(0,avgVol);
    PlotIndexSetString(0,PLOT_LABEL,"Average Volume("+IntegerToString(MAPeriod)+")");
@@ -32,7 +32,8 @@ void OnInit()
    PlotIndexSetString(1,PLOT_LABEL,"");
 
    IndicatorSetString(INDICATOR_SHORTNAME,"AvgVolume");
-  }
+     return(INIT_SUCCEEDED);
+}
 //+------------------------------------------------------------------+
 //| Custom indicator iteration function                              |
 //+------------------------------------------------------------------+

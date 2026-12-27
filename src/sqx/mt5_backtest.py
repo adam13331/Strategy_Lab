@@ -36,8 +36,9 @@ import numpy as np
 import pandas as pd
 
 from .instruments import base_symbol, infer
-from .mql5_ea import TF_ENUM, build_ea, sanitize_spec
+from .mql5_ea import TF_ENUM, build_ea, indicator_names, sanitize_spec
 from .parity import compare_trades, load_trade_journal
+from .bars import BARS
 from .settings import DATA_DIR, PARQUET_DIR
 from .store import store
 from .mt5 import sizing
@@ -45,7 +46,8 @@ from .mt5 import prefs
 from .mt5.compile import _file_stem, compile_ea, find_journal, journal_name
 from .mt5.launch import launch_tester
 from .mt5.paths import _needs_win_paths, _read_text, _wine_prefix
-from .mt5.report import parse_tester_report
+from .mt5.indicator_build import ensure_sq_indicators
+from .mt5.report import parse_tester_report, report_bars
 from .mt5.terminal import check_terminal
 
 # ENUM_TIMEFRAMES values, as the tester's .set file wants them.
@@ -59,12 +61,14 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "bank_id": "",
     "strategy_ids": [],
     "symbol": "",
+    "data_symbol": "",          # lab dataset symbol; empty = strategy symbol
     "model": 1,                     # 1 = 1 minute OHLC
     "from_date": "",
     "to_date": "",
     "deposit": 10000.0,
     "leverage": "1:30",
     "lots": 0.1,
+    "use_strategy_sizing": True,
     "spread_pips": 0.0,
     "slippage_pips": 0.0,
     "commission_per_lot": 0.0,
@@ -90,16 +94,17 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _tester_reason(terminal_path: str, since: float) -> str:
+def _tester_reason(data_dir: str, since: float) -> str:
     """Last useful error lines from the tester log, for failed starts.
 
     A tester that stops in OnInit (for example because a custom indicator
     cannot be loaded) writes an empty report and no journal; the log is the
-    only place that says why.
+    only place that says why.  ``data_dir`` is the terminal's data folder
+    (``mql5.parent``), which is where ``Tester/logs`` lives.
     """
-    if not terminal_path:
+    if not data_dir:
         return ""
-    log_dir = Path(terminal_path).parent / "Tester" / "logs"
+    log_dir = Path(data_dir) / "Tester" / "logs"
     try:
         logs = sorted(log_dir.glob("*.log"), key=lambda p: p.stat().st_mtime)
     except OSError:
@@ -113,19 +118,35 @@ def _tester_reason(terminal_path: str, since: float) -> str:
     except OSError:
         return ""
     text = _read_text(newest)
-    keys = ("cannot load", "critical error", "OnInit failed", "stopped because",
-            "indicator create error", "not enough", "invalid", "failed")
+    # Only real tester/EA failures: the terminal also logs harmless account or
+    # connectivity noise ("not synchronized with trade server", expired demo
+    # login) while an offline tester run still proceeds on cached history.
+    keys = ("cannot load custom indicator", "indicator create error",
+            "oninit critical error", "tester stopped because oninit failed",
+            "oninit failed", "array out of range", "zero divide",
+            "invalid pointer", "cannot open file")
     found: list[str] = []
+    day = newest.stem  # 20261223 (one log file per local day)
     for line in text.splitlines():
+        parts = line.split("\t")
+        # Ignore lines written before this launch: the log file already holds
+        # earlier runs' errors, which must not fail a fresh tester start.
+        if len(parts) > 2:
+            try:
+                stamp = f"{day} {parts[2].split('.')[0]}"
+                written = datetime.strptime(stamp, "%Y%m%d %H:%M:%S").timestamp()
+            except ValueError:
+                written = since
+            if written < since - 2:
+                continue
         low = line.lower()
-        if not any(k.lower() in low for k in keys):
+        if not any(k in low for k in keys):
             continue
         # Drop the log's tab-separated prefix ("AB\t2\t16:35:26\tCore 1\t").
-        parts = line.split("\t")
         message = parts[-1].strip() if parts else line.strip()
         if message and message not in found:
             found.append(message)
-    return " · ".join(found[-2:])
+    return " · ".join(found[-3:])
 
 
 def _report_complete(path: Path) -> bool:
@@ -138,13 +159,11 @@ def _report_complete(path: Path) -> bool:
     """
     if not path.is_file() or path.stat().st_size == 0:
         return False
-    match = re.search(r"Bars:\s*([\d,]+)", _read_text(path))
-    if not match:
-        return False
     try:
-        return int(match.group(1).replace(",", "")) > 0
-    except ValueError:
+        bars = report_bars(path)
+    except Exception:  # noqa: BLE001 - a placeholder report may be incomplete
         return False
+    return bool(bars and bars > 0)
 
 
 def _mt5_date(value: str, default: date) -> str:
@@ -180,9 +199,11 @@ def resolve_data_symbol(symbol: str, timeframe: str,
     loaded; otherwise a correct strategy looks like missing data.
     """
     tf = str(timeframe or "").upper()
-    root = Path(folder or PARQUET_DIR)
+    root = Path(folder) if folder else None
 
     def has(name: str) -> bool:
+        if root is None:  # ask whichever backend SQX_STORE selected
+            return BARS.exists(name, tf)
         file = "m1.parquet" if tf == "M1" else f"{tf.lower()}.parquet"
         return (root / name / file).is_file()
 
@@ -192,15 +213,23 @@ def resolve_data_symbol(symbol: str, timeframe: str,
 
     wanted = base_symbol(symbol)
     try:
-        names = sorted(p.name for p in root.iterdir() if p.is_dir())
+        if root is None:
+            names = sorted({str(s["symbol"]) for s in store.symbols()})
+        else:
+            names = sorted(p.name for p in root.iterdir() if p.is_dir())
     except OSError:
         names = []
     for name in names:
         if base_symbol(name) == wanted and has(name):
             return name
 
-    have = sorted({p.stem.upper() for p in (root / wanted).glob("*.parquet")}) \
-        if (root / wanted).is_dir() else []
+    if root is None:
+        have = sorted(t for t in ("M1", "M5", "M15", "M30", "H1", "H4", "D1",
+                                  "W1", "MN1")
+                      if BARS.exists(wanted, t))
+    else:
+        have = sorted({p.stem.upper() for p in (root / wanted).glob("*.parquet")}) \
+            if (root / wanted).is_dir() else []
     detail = (f"{wanted} has {', '.join(have)}" if have
               else f"the lab has {', '.join(names) or 'no symbols'}")
     raise FileNotFoundError(
@@ -226,7 +255,9 @@ def _reference_run(spec: dict[str, Any], symbol: str, timeframe: str,
     from .engine import IndicatorCache, execution_timeframe, load_context, run_backtest
     from .strategy import Session
 
-    key = (symbol, timeframe)
+    inst = _instrument(symbol)
+    hours_key = json.dumps(inst.get("market_hours"), sort_keys=True)
+    key = (symbol, timeframe, hours_key)
     with _CTX_LOCK:
         ctx = _CTX_CACHE.get(key)
     if ctx is None:
@@ -240,13 +271,30 @@ def _reference_run(spec: dict[str, Any], symbol: str, timeframe: str,
 
     run_spec = copy.deepcopy(spec)
     risk = run_spec.setdefault("risk", {})
-    risk["sizing"] = "fixed_lot"
-    risk["fixed_lot"] = float(settings.get("lots") or 0.1)
+    block = sizing.sizing_from_spec(spec)
+    if bool(settings.get("use_strategy_sizing", True)):
+        # Use the money management saved with the strategy (for example the
+        # risk % chosen in the Retester) on the reference side too.
+        risk["sizing"] = block["mode"]
+        risk["fixed_lot"] = block["fixed_lot"]
+        risk["risk_percent"] = block["risk_percent"]
+        risk["lot_per_10k"] = block["lot_per_10k"]
+        risk["fixed_risk_money"] = block["fixed_risk_money"]
+    else:
+        risk["sizing"] = "fixed_lot"
+        risk["fixed_lot"] = float(settings.get("lots") or 0.1)
     risk["balance"] = float(settings.get("deposit") or 10000.0)
+
+    def _cost(name: str, fallback: float) -> float:
+        value = settings.get(name)
+        if value is None:
+            value = inst.get(name)
+        return float(value if value is not None else fallback)
+
     opts = {
-        "spread_pips": float(settings.get("spread_pips") or 0.0),
-        "slippage_pips": float(settings.get("slippage_pips") or 0.0),
-        "commission_per_lot": float(settings.get("commission_per_lot") or 0.0),
+        "spread_pips": _cost("spread_pips", 0.0),
+        "slippage_pips": _cost("slippage_pips", 0.0),
+        "commission_per_lot": _cost("commission_per_lot", 0.0),
     }
     res = run_backtest(run_spec, ctx, IndicatorCache(), opts)
     rows = []
@@ -257,14 +305,15 @@ def _reference_run(spec: dict[str, Any], symbol: str, timeframe: str,
             "side": t["side"],
             "entry": float(t["entry"]),
             "exit": float(t["exit"]),
-            "lots": float(risk["fixed_lot"]),
+            "lots": float(risk.get("fixed_lot") or 0.1),
             "profit": float(t["pnl"]),
             "reason": int(t["reason"]),
         })
     frame = pd.DataFrame(rows, columns=["entry_ts", "exit_ts", "side", "entry",
                                         "exit", "lots", "profit", "reason"])
     return {"trades": frame, "instrument": _instrument(symbol),
-            "metrics": res["metrics_all"]}
+            "metrics": res["metrics_all"],
+            "start_ts": int(ctx.start_ts), "end_ts": int(ctx.end_ts)}
 
 
 def reference_trades(spec: dict[str, Any], symbol: str, timeframe: str,
@@ -406,6 +455,9 @@ class Mt5Backtest:
         self.results: list[dict[str, Any]] = []
         self.started_at: float | None = None
         self.finished_at: float | None = None
+        # _drain asks the queue to stop after the current strategy; _stop kills
+        # the tester at once and ends the run.
+        self._drain = threading.Event()
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
@@ -438,9 +490,19 @@ class Mt5Backtest:
             }
 
     def stop(self) -> bool:
+        """Stop after the current strategy finishes."""
         if self.status not in ("queued", "running", "stopping"):
             return False
         self.status = "stopping"
+        self._drain.set()
+        return True
+
+    def end(self) -> bool:
+        """Stop at once: kill the tester and leave the rest for a resume."""
+        if self.status not in ("queued", "running", "stopping"):
+            return False
+        self.status = "stopping"
+        self._drain.set()
         self._stop.set()
         return True
 
@@ -448,7 +510,10 @@ class Mt5Backtest:
         # Remember the spread too: it is a property of the tester symbol and
         # has to be typed again on every run otherwise.
         try:
-            prefs.save_prefs(spread_pips=float(self.settings.get("spread_pips") or 0))
+            prefs.save_prefs(
+                spread_pips=float(self.settings.get("spread_pips") or 0),
+                commission_per_lot=float(self.settings.get("commission_per_lot") or 0),
+            )
         except (TypeError, ValueError):
             pass
         self._thread = threading.Thread(target=self._run, daemon=True,
@@ -476,20 +541,37 @@ class Mt5Backtest:
         self._set(status="running", started_at=time.time())
         store.update_mt5_run(self.mt5_run_id, status="running", started_at=_now())
         try:
+            done = {r.get("strategy_id") for r in self.results
+                    if r.get("status") in ("done", "failed", "skipped")}
             for strategy_id in self.strategies:
-                if self._stop.is_set():
+                if self._stop.is_set() or self._drain.is_set():
                     break
+                if strategy_id in done:
+                    continue
                 self._set(current={"strategy_id": strategy_id, "stage": "reference"})
                 try:
                     row = self._one(strategy_id)
+                    if self._stop.is_set():
+                        # Ended mid-strategy: keep it queued so a resume can
+                        # run it again.
+                        store.upsert_mt5_result({"mt5_run_id": self.mt5_run_id,
+                                                 "strategy_id": strategy_id,
+                                                 "status": "queued"})
+                        break
                     self._record(row)
                 except Exception as exc:  # noqa: BLE001 - report and continue
+                    if self._stop.is_set():
+                        store.upsert_mt5_result({"mt5_run_id": self.mt5_run_id,
+                                                 "strategy_id": strategy_id,
+                                                 "status": "queued"})
+                        break
                     self._record({
                         "strategy_id": strategy_id, "status": "failed",
                         "verdict": None, "similarity": None,
                         "summary": {}, "error": f"{type(exc).__name__}: {exc}",
                     })
-            status = "stopped" if self._stop.is_set() else "completed"
+            status = ("stopped" if (self._stop.is_set() or self._drain.is_set())
+                      else "completed")
         except Exception as exc:  # noqa: BLE001 - the run itself failed
             self._set(error=f"{type(exc).__name__}: {exc}")
             status = "failed"
@@ -515,21 +597,36 @@ class Mt5Backtest:
         # Clamp out-of-domain indicator parameters before either engine runs:
         # the same bad value otherwise resolves differently in ours and MT5.
         spec = sanitize_spec(rec.get("spec") or {})
-        symbol = (settings.get("symbol") or rec.get("symbol")
-                  or spec.get("symbol") or "").strip()
+        strategy_symbol = (rec.get("symbol") or spec.get("symbol") or "").strip()
+        symbol = (settings.get("symbol") or strategy_symbol or "").strip()
         timeframe = (rec.get("timeframe") or spec.get("timeframe") or "").strip().upper()
         if not symbol:
             raise ValueError("Strategy has no symbol")
         if timeframe not in TF_ENUM:
             raise ValueError(f"Strategy has no usable timeframe ({timeframe!r})")
-        # The tester needs the broker's symbol; the reference run needs the
-        # lab's bars. ``XAUUSD.TICK`` in the tester is ``XAUUSD`` here.
+        # The tester can use any broker symbol name (for example
+        # ``NAS100.TICK``), while the reference run needs a symbol that exists
+        # in the lab data.  The user may pick that dataset symbol explicitly;
+        # otherwise the strategy's own symbol is used, so differently named
+        # symbols can still be compared.
         tester_symbol = symbol
-        symbol = resolve_data_symbol(tester_symbol, timeframe)
+        data_choice = (settings.get("data_symbol") or strategy_symbol
+                       or tester_symbol).strip()
+        symbol = resolve_data_symbol(data_choice, timeframe)
 
         chk = check_terminal(settings.get("path") or prefs.terminal_path())
         if not chk["mql5"]["ok"]:
             raise ValueError("The MQL5 data folder was not found; check the folder")
+        mql5 = Path(chk["mql5"]["path"])
+        ind_res = ensure_sq_indicators(
+            mql5, chk["metaeditor"]["path"],
+            chk["indicators"].get("folder") or "", indicator_names(spec))
+        bad_ind = {k: v for k, v in ind_res.items() if not v.get("ok")}
+        if bad_ind:
+            detail = "; ".join(
+                f"{k}: {v.get('error') or (v.get('log') or '')[-120:]}"
+                for k, v in bad_ind.items())
+            raise ValueError("The SQX indicator did not build: " + detail)
 
         # --- our engine, same window and costs
         self._set(current={"strategy_id": strategy_id, "stage": "reference"})
@@ -541,7 +638,6 @@ class Mt5Backtest:
 
         # --- the EA and the tester configuration
         self._set(current={"strategy_id": strategy_id, "stage": "compile"})
-        mql5 = Path(chk["mql5"]["path"])
         stem = _file_stem(strategy_id)
         experts = mql5 / "Experts" / "SQX"
         experts.mkdir(parents=True, exist_ok=True)
@@ -580,21 +676,42 @@ class Mt5Backtest:
 
         offset = int(settings.get("server_offset_hours") or 0)
         set_path = tester_dir / f"{stem}.set"
-        set_path.write_text(
+        # Money management: by default take the sizing saved in the strategy
+        # spec, so a Retester risk % run is tested with that same rule in MT5.
+        sizing_block = sizing.sizing_from_spec(spec)
+        use_strategy_sizing = bool(settings.get("use_strategy_sizing", True))
+        sizing_mode = (sizing_block["mode"] if use_strategy_sizing
+                       else "fixed_lot")
+        sizing_code = {"fixed_lot": 0, "risk_percent": 1,
+                       "lot_per_10k": 2, "fixed_risk": 3}[sizing_mode]
+        sizing_lots = (sizing_block["fixed_lot"] if use_strategy_sizing
+                       else float(settings.get("lots") or 0.1))
+        # Write bytes with a single CRLF: text mode on Windows would turn the
+        # explicit \r\n into \r\r\n, and MT5 keeps the trailing CR in string
+        # inputs (InpSymbol="XAUUSD.TICK\r" makes every iCustom call fail).
+        set_text = (
             f"InpSymbol={tester_symbol}\r\n"
             f"InpTimeframe={TF_ENUM_VALUE[timeframe]}\r\n"
-            f"InpLots={float(settings.get('lots') or 0.1)}\r\n"
-            "InpSizing=0\r\n"
+            f"InpLots={sizing_lots}\r\n"
+            f"InpSizing={sizing_code}\r\n"
+            f"InpRiskPercent={sizing_block['risk_percent']}\r\n"
+            f"InpLotsPer10K={sizing_block['lot_per_10k']}\r\n"
+            f"InpFixedRiskMoney={sizing_block['fixed_risk_money']}\r\n"
             f"InpServerOffsetHours={offset}\r\n"
-            "InpSpreadPips=0\r\n"
-            "InpSlippagePips=0\r\n"
-            "InpCommissionPerLot=0\r\n"
+            f"InpSpreadPips={float(settings.get('spread_pips') or 0)}\r\n"
+            f"InpSlippagePips={float(settings.get('slippage_pips') or 0)}\r\n"
+            f"InpCommissionPerLot={float(settings.get('commission_per_lot') or 0)}\r\n"
             f"InpTradesFile={journal_name(strategy_id)}\r\n"
             "InpJournal=true\r\n"
         )
+        set_path.write_bytes(set_text.encode("utf-8"))
 
-        start = _mt5_date(settings.get("from_date") or "", date(2015, 1, 1))
-        end = _mt5_date(settings.get("to_date") or "", date.today())
+        # Empty dates mean the lab data's own range, not a fixed 2015 start:
+        # the tester must replay the same bars the reference run used.
+        first_day = datetime.fromtimestamp(ref["start_ts"], tz=timezone.utc).date()
+        last_day = datetime.fromtimestamp(ref["end_ts"], tz=timezone.utc).date()
+        start = _mt5_date(settings.get("from_date") or "", first_day)
+        end = _mt5_date(settings.get("to_date") or "", last_day)
         if offset:
             # Requested dates are in data time; the tester's history is in
             # broker time, so the window is shifted onto the server clock.
@@ -651,8 +768,12 @@ class Mt5Backtest:
 
             def ready() -> bool:
                 # A *finished* report only: the empty placeholder written when
-                # the test starts must not end the run early.
-                return any(_report_complete(p) for p in report_candidates)
+                # the test starts must not end the run early.  An OnInit error
+                # in the tester log ends the wait immediately instead of
+                # letting the terminal linger until timeout.
+                if any(_report_complete(p) for p in report_candidates):
+                    return True
+                return bool(_tester_reason(str(mql5.parent), started))
 
             launch = launch_tester(
                 ini_path=ini,
@@ -699,21 +820,21 @@ class Mt5Backtest:
                 "metrics": {}, "equity": [], "equity_correlation": None,
                 "pip_size": pip,
             }
+            reason = (_tester_reason(str(mql5.parent), started)
+                      if settings.get("launch", True) else "")
             if report_info and report_info.get("trades"):
                 why = (f"The tester ran ({report_info['trades']} trades in its "
                        "report) but the EA's trade journal was not found; "
                        "check that InpJournal is on and the terminal's Common "
                        "Files folder is readable.")
+            elif reason:
+                why = f"The tester failed: {reason}"
             elif launch.get("finished"):
                 why = "The tester produced no trades and no journal."
             elif launch.get("exit_code") is not None:
                 why = ("The tester closed before finishing the run (exit code "
                        f"{launch.get('exit_code')}); it wrote neither a report "
                        "nor a trade journal.")
-                reason = _tester_reason(chk.get("terminal", {}).get("path") or "",
-                                        started)
-                if reason:
-                    why += f" Tester log: {reason}"
             else:
                 why = "The terminal did not finish."
             parity = {"passed": False, "counts": {"python": len(py), "mt5": 0,
@@ -734,6 +855,14 @@ class Mt5Backtest:
             error = None
 
         parity["tolerances"] = tol
+        parity["sizing"] = {
+            "use_strategy_sizing": use_strategy_sizing,
+            "mode": sizing_mode,
+            "fixed_lot": sizing_lots,
+            "risk_percent": sizing_block["risk_percent"],
+            "lot_per_10k": sizing_block["lot_per_10k"],
+            "fixed_risk_money": sizing_block["fixed_risk_money"],
+        }
         parity["launch"] = {k: v for k, v in launch.items() if k != "pid"}
         parity["report"] = report_info
         parity["server_offset_hours"] = offset
@@ -749,12 +878,14 @@ class Mt5Backtest:
             "strategy_id": strategy_id,
             "symbol": tester_symbol,
             "data_symbol": symbol,
+            "tester_symbol": tester_symbol,
             "timeframe": timeframe,
             "status": "done" if error is None else "failed",
             "verdict": verdict,
             "similarity": score,
             "summary": summary,
             "parity": parity,
+            "sizing": parity["sizing"],
             "error": error,
         }
 
@@ -817,6 +948,40 @@ class Mt5BacktestManager:
     def stop(self, mt5_run_id: str) -> bool:
         job = self.get(mt5_run_id)
         return bool(job and job.stop())
+
+    def end(self, mt5_run_id: str) -> bool:
+        job = self.get(mt5_run_id)
+        return bool(job and job.end())
+
+    def resume(self, mt5_run_id: str) -> dict[str, Any]:
+        """Continue a stopped or interrupted run with the strategies left."""
+        with self._lock:
+            if mt5_run_id in self._jobs:
+                job = self._jobs[mt5_run_id]
+                if job.status in ("queued", "running", "stopping"):
+                    raise ValueError("That MT5 backtest is still running")
+        rec = store.get_mt5_run(mt5_run_id)
+        if not rec:
+            raise ValueError("MT5 backtest not found")
+        status = rec.get("status")
+        if status not in ("stopped", "failed", "interrupted"):
+            raise ValueError(
+                f"Only a stopped, failed or interrupted run can be resumed "
+                f"(this one is {status}).")
+        settings = dict(rec.get("settings") or {})
+        if not settings.get("strategy_ids"):
+            raise ValueError("This run has no stored strategies")
+        settings["path"] = (settings.get("path") or "").strip() or prefs.terminal_path()
+        old = store.list_mt5_results(mt5_run_id)
+        job = Mt5Backtest(mt5_run_id, settings, rec.get("name"))
+        job.results = [r for r in old
+                       if r.get("status") in ("done", "failed", "skipped")]
+        with self._lock:
+            self._jobs[mt5_run_id] = job
+        store.update_mt5_run(mt5_run_id, status="queued", error=None,
+                             finished_at=None)
+        job.start()
+        return job.snapshot()
 
     def list(self, limit: int = 50) -> list[dict[str, Any]]:
         return store.list_mt5_runs(limit)

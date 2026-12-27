@@ -2,6 +2,7 @@ import { fmt } from "../../api";
 
 export type StrategyItem = {
   strategy_id: string;
+  archive_id?: string;
   name?: string | null;
   symbol: string;
   timeframe: string;
@@ -20,35 +21,34 @@ export type ProfileRule = {
   key: string; label: string; op: string; threshold: number;
   unit: string; weight: number; rule: string;
 };
-export type StageCfg = Record<string, number | string | null>;
-export type StageMap = Record<string, StageCfg>;
 export type ProfileDef = {
   id: string; label: string; subtitle: string;
   rules: ProfileRule[]; notes: string[]; sources: string[];
-  stage_defaults?: StageMap;
 };
 export type ProfileCheck = {
   key: string; label: string; value: number | null; op: string;
   threshold: number; default_threshold: number; custom: boolean;
-  unit: string; weight: number; rule: string;
+  unit: string; weight: number; rule: string; enabled?: boolean;
   ok: boolean; points: number;
-};
-export type ChallengeStage = {
-  id: string; label: string; pass_rate: number; attempts: number;
-  avg_days: number; breaches: Record<string, number>;
-};
-export type Challenge = {
-  attempts: number; overall_pass_rate: number; stages: ChallengeStage[];
-  monthly: {
-    mean: number; median: number; positive_pct: number; best: number;
-    worst: number; payout: number; profit_split_pct: number; months: number;
-  };
-  heatmap: { years: number[]; values: (number | null)[][] };
 };
 export type ProfileEval = {
   id: string; label: string; score: number;
   rules_passed: number; rules_total: number; all_passed: boolean;
+  weight_total?: number;
   checks: ProfileCheck[];
+};
+
+export type TradeShuffle = {
+  valid: boolean; rounds: number; trades: number;
+  mean: number; median: number; p05: number; p95: number; p99: number; max: number;
+};
+
+export type PropResult = {
+  valid: boolean; rounds: number; pass_rate: number; passed: number;
+  failed_daily_loss: number; failed_total_loss: number; timeout: number;
+  median_days_to_pass: number | null;
+  profit_target_pct: number; max_daily_loss_pct: number;
+  max_total_loss_pct: number; min_trading_days: number; max_days: number;
 };
 
 export type Portfolio = {
@@ -58,14 +58,24 @@ export type Portfolio = {
   metrics: Record<string, number>;
   score: number;
   profile: ProfileEval;
-  challenge?: Challenge;
   equity: { ts: string; equity: number }[];
+  trade_shuffle?: TradeShuffle;
+  prop?: PropResult;
+};
+
+export type PropRules = {
+  profit_target_pct: number;
+  max_daily_loss_pct: number;
+  max_total_loss_pct: number;
+  min_trading_days: number;
+  max_days: number;
+  rounds: number;
 };
 
 export type Composed = {
   bank_id: string;
   bank_name: string;
-  source?: "bank" | "mt5";
+  source?: "bank" | "mt5" | "archive";
   base_balance: number;
   window: { start: string; end: string; months: number };
   max_corr: number;
@@ -77,20 +87,7 @@ export type Composed = {
   portfolios: Portfolio[];
   best: string;
   profile: ProfileDef;
-  stages: StageMap | null;
 };
-
-export function breachSummary(breaches: Record<string, number>): string {
-  const names: Record<string, string> = {
-    daily_loss: "daily loss", max_loss: "max loss", timeout: "timeout",
-    consistency: "consistency", end_of_data: "ran out of data",
-  };
-  const entries = Object.entries(breaches).filter(([, v]) => v > 0)
-    .sort((a, b) => b[1] - a[1]);
-  if (!entries.length) return "no breaches";
-  return "failed: " + entries.slice(0, 2)
-    .map(([k, v]) => `${names[k] || k} ${v}`).join(" · ");
-}
 
 export function checkValue(c: ProfileCheck): string {
   if (c.value === null || c.value === undefined) return "—";

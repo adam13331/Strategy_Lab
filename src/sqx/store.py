@@ -87,6 +87,10 @@ CREATE TABLE IF NOT EXISTS instruments (
     commission_per_lot DOUBLE,
     spread_pips DOUBLE,
     slippage_pips DOUBLE,
+    swap_long_per_lot DOUBLE,
+    swap_short_per_lot DOUBLE,
+    swap_triple_day INTEGER,
+    market_hours VARCHAR,
     quote_currency VARCHAR,
     account_currency VARCHAR,
     conversion VARCHAR,
@@ -116,7 +120,9 @@ CREATE TABLE IF NOT EXISTS runs (
     started_at TIMESTAMP,
     finished_at TIMESTAMP,
     stats_json VARCHAR,
-    error VARCHAR
+    error VARCHAR,
+    config_hash VARCHAR,
+    data_fingerprint VARCHAR
 );
 CREATE TABLE IF NOT EXISTS strategies (
     strategy_id VARCHAR PRIMARY KEY,
@@ -128,6 +134,7 @@ CREATE TABLE IF NOT EXISTS strategies (
     direction VARCHAR,
     metrics_is_json VARCHAR,
     metrics_oos_json VARCHAR,
+    robustness_json VARCHAR,
     score DOUBLE,
     correlation_max DOUBLE,
     nearest_id VARCHAR,
@@ -173,6 +180,36 @@ CREATE TABLE IF NOT EXISTS stress_results (
     metrics_json VARCHAR,
     created_at TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS schema_meta (
+    key VARCHAR PRIMARY KEY,
+    value VARCHAR
+);
+CREATE TABLE IF NOT EXISTS run_events (
+    event_id VARCHAR PRIMARY KEY,
+    run_id VARCHAR,
+    level VARCHAR,
+    stage VARCHAR,
+    message VARCHAR,
+    created_at TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS revalidation_marks (
+    mark_id VARCHAR PRIMARY KEY,
+    symbol VARCHAR,
+    bank_id VARCHAR,
+    strategy_id VARCHAR,
+    archive_id VARCHAR,
+    reason VARCHAR,
+    created_at TIMESTAMP,
+    cleared_at TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS strategy_archives (
+    archive_id VARCHAR PRIMARY KEY,
+    strategy_id VARCHAR,
+    name VARCHAR,
+    bank_id VARCHAR,
+    snapshot_json VARCHAR,
+    created_at TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS banks (
     bank_id VARCHAR PRIMARY KEY,
     name VARCHAR,
@@ -194,6 +231,7 @@ CREATE TABLE IF NOT EXISTS bank_strategies (
     metrics_is_json VARCHAR,
     metrics_oos_json VARCHAR,
     metrics_all_json VARCHAR,
+    robustness_json VARCHAR,
     score DOUBLE,
     created_at TIMESTAMP,
     PRIMARY KEY (bank_id, strategy_id)
@@ -260,6 +298,9 @@ CREATE TABLE IF NOT EXISTS revalidations (
 """
 
 
+SCHEMA_VERSION = 4
+
+
 class Store:
     def __init__(self, path=DB_PATH) -> None:
         ensure_dirs()
@@ -293,6 +334,29 @@ class Store:
                     "ALTER TABLE bank_strategies ADD COLUMN IF NOT EXISTS bank_group VARCHAR")
             except Exception:  # noqa: BLE001
                 pass
+            try:
+                self.conn.execute(
+                    "ALTER TABLE instruments ADD COLUMN IF NOT EXISTS market_hours VARCHAR")
+            except Exception:  # noqa: BLE001
+                pass
+            for ddl in (
+                "ALTER TABLE instruments ADD COLUMN IF NOT EXISTS swap_long_per_lot DOUBLE",
+                "ALTER TABLE instruments ADD COLUMN IF NOT EXISTS swap_short_per_lot DOUBLE",
+                "ALTER TABLE instruments ADD COLUMN IF NOT EXISTS swap_triple_day INTEGER",
+                "ALTER TABLE strategies ADD COLUMN IF NOT EXISTS robustness_json VARCHAR",
+                "ALTER TABLE bank_strategies ADD COLUMN IF NOT EXISTS robustness_json VARCHAR",
+                "ALTER TABLE runs ADD COLUMN IF NOT EXISTS config_hash VARCHAR",
+                "ALTER TABLE runs ADD COLUMN IF NOT EXISTS data_fingerprint VARCHAR",
+            ):
+                try:
+                    self.conn.execute(ddl)
+                except Exception:  # noqa: BLE001
+                    pass
+            self.conn.execute(
+                """INSERT OR REPLACE INTO schema_meta (key, value)
+                   VALUES ('schema_version', ?)""",
+                [str(SCHEMA_VERSION)],
+            )
 
     def _read(self):
         """A per-thread read connection.
@@ -331,7 +395,8 @@ class Store:
     _INSTRUMENT_FIELDS = (
         "contract_size", "pip_size", "tick_size", "digits", "min_lot",
         "lot_step", "commission_per_lot", "spread_pips", "slippage_pips",
-        "quote_currency", "account_currency", "conversion",
+        "swap_long_per_lot", "swap_short_per_lot", "swap_triple_day",
+        "market_hours", "quote_currency", "account_currency", "conversion",
         "conversion_rate", "tick_value", "source",
     )
 
@@ -339,12 +404,31 @@ class Store:
         fields = [f for f in self._INSTRUMENT_FIELDS if kw.get(f) is not None]
         cols = ", ".join(["symbol", *fields])
         marks = ", ".join(["?"] * (len(fields) + 1))
+        values = []
+        for f in fields:
+            val = kw[f]
+            if f == "market_hours" and not isinstance(val, str):
+                val = json.dumps(val)
+            values.append(val)
         with self._lock:
             self.conn.execute(
                 f"INSERT OR REPLACE INTO instruments ({cols}, updated_at) "
                 f"VALUES ({marks}, now())",
-                [str(symbol).upper(), *[kw[f] for f in fields]],
+                [str(symbol).upper(), *values],
             )
+
+    @staticmethod
+    def _decode_instrument(rec: dict[str, Any]) -> dict[str, Any]:
+        raw = rec.get("market_hours")
+        if isinstance(raw, str) and raw.strip():
+            try:
+                rec["market_hours"] = json.loads(raw)
+            except ValueError:
+                rec["market_hours"] = None
+        else:
+            rec["market_hours"] = None
+        rec["updated_at"] = str(rec.get("updated_at"))
+        return rec
 
     def instrument(self, symbol: str) -> dict[str, Any] | None:
         rows = _rows(self._read().execute(
@@ -352,18 +436,12 @@ class Store:
         )).to_dict("records")
         if not rows:
             return None
-        rec = rows[0]
-        rec["updated_at"] = str(rec.get("updated_at"))
-        return rec
+        return self._decode_instrument(rows[0])
 
     def instruments(self) -> list[dict[str, Any]]:
         rows = _rows(self._read().execute(
             "SELECT * FROM instruments ORDER BY symbol"))
-        out = []
-        for rec in rows.to_dict("records"):
-            rec["updated_at"] = str(rec.get("updated_at"))
-            out.append(rec)
-        return out
+        return [self._decode_instrument(rec) for rec in rows.to_dict("records")]
 
     def symbols(self) -> list[dict[str, Any]]:
         rows = _rows(self._read().execute(
@@ -407,17 +485,21 @@ class Store:
 
     # --------------------------------------------------------------------- runs
     def create_run(self, run_id: str, name: str, config: dict[str, Any],
-                   seed: int) -> None:
+                   seed: int, config_hash: str = "",
+                   data_fingerprint: str = "") -> None:
         with self._lock:
             self.conn.execute(
                 """INSERT INTO runs (run_id, name, config_json, seed, status,
-                   created_at) VALUES (?, ?, ?, ?, 'queued', now())""",
-                [run_id, name, json.dumps(config), seed],
+                   created_at, config_hash, data_fingerprint)
+                   VALUES (?, ?, ?, ?, 'queued', now(), ?, ?)""",
+                [run_id, name, json.dumps(config), seed, config_hash,
+                 data_fingerprint],
             )
 
     def update_run(self, run_id: str, **kw: Any) -> None:
         sets, args = [], []
-        for key in ("status", "started_at", "finished_at", "stats_json", "error"):
+        for key in ("status", "started_at", "finished_at", "stats_json",
+                    "error", "config_hash", "data_fingerprint"):
             if key in kw:
                 sets.append(f"{key} = ?")
                 args.append(kw[key])
@@ -454,6 +536,140 @@ class Store:
             out.append(r)
         return out
 
+    def schema_version(self) -> int:
+        row = self._read().execute(
+            "SELECT value FROM schema_meta WHERE key = 'schema_version'").fetchone()
+        try:
+            return int(row[0]) if row else 0
+        except (TypeError, ValueError):
+            return 0
+
+    def add_run_event(self, run_id: str, level: str, stage: str,
+                      message: str) -> None:
+        event_id = "evt_" + uuid.uuid4().hex[:12]
+        with self._lock:
+            self.conn.execute(
+                """INSERT INTO run_events
+                   (event_id, run_id, level, stage, message, created_at)
+                   VALUES (?, ?, ?, ?, ?, now())""",
+                [event_id, run_id, level, stage, message[:2000]],
+            )
+
+    def list_run_events(self, run_id: str, limit: int = 200
+                        ) -> list[dict[str, Any]]:
+        rows = _rows(self._read().execute(
+            """SELECT event_id, run_id, level, stage, message, created_at
+               FROM run_events WHERE run_id = ?
+               ORDER BY created_at DESC LIMIT ?""", [run_id, int(limit)]))
+        out = []
+        for r in rows.to_dict("records"):
+            if r.get("created_at") is not None:
+                r["created_at"] = str(r["created_at"])
+            out.append(r)
+        return out
+
+    def mark_revalidation_needed(self, symbol: str, reason: str) -> dict[str, int]:
+        """Flag saved bank rows and archives that use ``symbol`` as stale."""
+        symbol = str(symbol or "").upper()
+        if not symbol:
+            return {"banks": 0, "strategies": 0, "archives": 0}
+        now_rows = self._read().execute(
+            """SELECT DISTINCT bank_id, strategy_id FROM bank_strategies
+               WHERE upper(symbol) = ?""", [symbol]).fetchall()
+        archives = []
+        for aid, sid, raw in self._read().execute(
+                "SELECT archive_id, strategy_id, snapshot_json FROM strategy_archives"
+        ).fetchall():
+            try:
+                snap = json.loads(raw or "{}")
+            except (TypeError, ValueError):
+                snap = {}
+            gen = snap.get("generation") or {}
+            syms = {str(gen.get("symbol") or "").upper()}
+            if symbol in syms:
+                archives.append((aid, sid))
+        active = set(self._read().execute(
+            """SELECT bank_id, strategy_id, archive_id FROM revalidation_marks
+               WHERE cleared_at IS NULL""").fetchall())
+        banks_hit: set[str] = set()
+        inserted = 0
+        with self._lock:
+            for bid, sid in now_rows:
+                banks_hit.add(str(bid))
+                if (bid, sid, None) in active:
+                    continue
+                self.conn.execute(
+                    """INSERT INTO revalidation_marks
+                       (mark_id, symbol, bank_id, strategy_id, archive_id,
+                        reason, created_at) VALUES (?, ?, ?, ?, NULL, ?, now())""",
+                    ["rm_" + uuid.uuid4().hex[:12], symbol, bid, sid, reason],
+                )
+                inserted += 1
+            for aid, sid in archives:
+                if (None, sid, aid) in active:
+                    continue
+                self.conn.execute(
+                    """INSERT INTO revalidation_marks
+                       (mark_id, symbol, bank_id, strategy_id, archive_id,
+                        reason, created_at) VALUES (?, ?, NULL, ?, ?, ?, now())""",
+                    ["rm_" + uuid.uuid4().hex[:12], symbol, sid, aid, reason],
+                )
+        return {"banks": len(banks_hit), "strategies": inserted,
+                "archives": len(archives)}
+
+    def list_revalidation_marks(self, active_only: bool = True,
+                                bank_id: str | None = None,
+                                strategy_id: str | None = None,
+                                archive_id: str | None = None
+                                ) -> list[dict[str, Any]]:
+        where = []
+        args: list[Any] = []
+        if active_only:
+            where.append("cleared_at IS NULL")
+        if bank_id is not None:
+            where.append("bank_id = ?")
+            args.append(bank_id)
+        if strategy_id is not None:
+            where.append("strategy_id = ?")
+            args.append(strategy_id)
+        if archive_id is not None:
+            where.append("archive_id = ?")
+            args.append(archive_id)
+        clause = ("WHERE " + " AND ".join(where)) if where else ""
+        rows = _rows(self._read().execute(
+            f"SELECT * FROM revalidation_marks {clause} ORDER BY created_at DESC",
+            args))
+        out = []
+        for r in rows.to_dict("records"):
+            for k in ("created_at", "cleared_at"):
+                if r.get(k) is not None:
+                    r[k] = str(r[k])
+            out.append(r)
+        return out
+
+    def clear_revalidation_marks(self, bank_id: str | None = None,
+                                 strategy_id: str | None = None,
+                                 archive_id: str | None = None) -> int:
+        where = ["cleared_at IS NULL"]
+        args: list[Any] = []
+        if bank_id is not None:
+            where.append("bank_id = ?")
+            args.append(bank_id)
+        if strategy_id is not None:
+            where.append("strategy_id = ?")
+            args.append(strategy_id)
+        if archive_id is not None:
+            where.append("archive_id = ?")
+            args.append(archive_id)
+        with self._lock:
+            n = len(self.conn.execute(
+                f"SELECT 1 FROM revalidation_marks WHERE {' AND '.join(where)}",
+                args).fetchall())
+            self.conn.execute(
+                f"UPDATE revalidation_marks SET cleared_at = now() "
+                f"WHERE {' AND '.join(where)}", args)
+        return n
+
     # ------------------------------------------------------------------ results
     def attempt_hashes(self, run_id: str) -> list[str]:
         """Spec hashes this run already evaluated, so a resume can skip them."""
@@ -467,6 +683,15 @@ class Store:
             """SELECT spec_hash FROM strategies
                WHERE run_id = ? AND spec_hash IS NOT NULL""", [run_id]).fetchall()
         return [r[0] for r in rows]
+
+    def attempt_reasons(self, run_id: str) -> list[str]:
+        """Rejection reasons of a run stored before the reason counts existed."""
+        rows = self._read().execute(
+            """SELECT reason FROM attempts
+               WHERE run_id = ? AND status = 'rejected'
+                 AND reason IS NOT NULL AND reason <> ''""",
+            [run_id]).fetchall()
+        return [str(r[0]) for r in rows]
 
     def insert_attempts(self, rows: list[tuple]) -> None:
         if not rows:
@@ -482,14 +707,16 @@ class Store:
             self.conn.execute(
                 """INSERT OR REPLACE INTO strategies
                    (strategy_id, run_id, spec_json, spec_hash, symbol, timeframe,
-                    direction, metrics_is_json, metrics_oos_json, score,
-                    correlation_max, nearest_id, trades, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())""",
+                    direction, metrics_is_json, metrics_oos_json,
+                    robustness_json, score, correlation_max, nearest_id,
+                    trades, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())""",
                 [
                     row["strategy_id"], row["run_id"], json.dumps(row["spec"]),
                     row["spec_hash"], row["symbol"], row["timeframe"],
                     row["direction"], json.dumps(row["metrics_is"]),
-                    json.dumps(row["metrics_oos"]), row["score"],
+                    json.dumps(row["metrics_oos"]),
+                    json.dumps(row.get("robustness") or {}), row["score"],
                     row.get("correlation_max"), row.get("nearest_id"),
                     row["trades"],
                 ],
@@ -541,8 +768,8 @@ class Store:
             args.append(run_id)
         rows = _rows(self._read().execute(
             f"""SELECT strategy_id, run_id, spec_hash, symbol, timeframe,
-                direction, metrics_is_json, metrics_oos_json, score,
-                correlation_max, nearest_id, trades, created_at
+                direction, metrics_is_json, metrics_oos_json, robustness_json,
+                score, correlation_max, nearest_id, trades, created_at
                 FROM strategies {where}
                 ORDER BY score DESC NULLS LAST
                 LIMIT ? OFFSET ?""",
@@ -552,8 +779,25 @@ class Store:
         for r in rows.to_dict("records"):
             r["metrics_is"] = _json(r.pop("metrics_is_json"))
             r["metrics_oos"] = _json(r.pop("metrics_oos_json"))
+            r["robustness"] = _json(r.pop("robustness_json", None)) or {}
             r["created_at"] = str(r["created_at"])
             out.append(r)
+        return out
+
+    def strategy_specs_for_runs(self, run_ids: list[str]) -> list[dict[str, Any]]:
+        """Stored specs for all accepted strategies of the given runs."""
+        ids = [str(r) for r in run_ids if r]
+        if not ids:
+            return []
+        marks = ", ".join("?" for _ in ids)
+        rows = _rows(self._read().execute(
+            f"SELECT run_id, spec_json FROM strategies WHERE run_id IN ({marks})",
+            ids,
+        ))
+        out = []
+        for r in rows.to_dict("records"):
+            out.append({"run_id": r["run_id"],
+                        "spec": _json(r.get("spec_json")) or {}})
         return out
 
     def count_strategies(self, run_id: str | None = None) -> int:
@@ -643,6 +887,77 @@ class Store:
             out.append(r)
         return out
 
+    def list_stress_results_for_strategy(
+            self, strategy_id: str) -> list[dict[str, Any]]:
+        """Every stress verdict for one strategy, newest run first."""
+        rows = _rows(self._read().execute(
+            """SELECT r.*, s.name AS stress_name, s.status AS stress_status,
+                      s.source_run_id AS stress_source_run_id,
+                      s.created_at AS stress_created_at
+               FROM stress_results r
+               LEFT JOIN stress_runs s ON r.stress_id = s.stress_id
+               WHERE r.strategy_id = ?
+               ORDER BY r.created_at DESC""", [strategy_id]))
+        out = []
+        for r in rows.to_dict("records"):
+            r["stages"] = _json(r.pop("stages_json"))
+            r["metrics"] = _json(r.pop("metrics_json"))
+            for key in ("created_at", "stress_created_at"):
+                if r.get(key) is not None:
+                    r[key] = str(r[key])
+            out.append(r)
+        return out
+
+    def insert_archive(self, row: dict[str, Any]) -> None:
+        with self._lock:
+            self.conn.execute(
+                """INSERT INTO strategy_archives
+                   (archive_id, strategy_id, name, bank_id, snapshot_json,
+                    created_at)
+                   VALUES (?, ?, ?, ?, ?, now())""",
+                [row["archive_id"], row["strategy_id"], row.get("name"),
+                 row.get("bank_id"),
+                 json.dumps(row.get("snapshot") or {}, default=str)],
+            )
+
+    def list_archives(self, strategy_id: str | None = None,
+                      limit: int = 100) -> list[dict[str, Any]]:
+        where, args = "", []
+        if strategy_id:
+            where, args = "WHERE strategy_id = ?", [strategy_id]
+        rows = _rows(self._read().execute(
+            f"""SELECT archive_id, strategy_id, name, bank_id, created_at
+                FROM strategy_archives {where}
+                ORDER BY created_at DESC LIMIT ?""", args + [limit]))
+        marks = self.list_revalidation_marks(active_only=True)
+        mark_by_archive: dict[str, list[dict[str, Any]]] = {}
+        for m in marks:
+            aid = m.get("archive_id")
+            if aid:
+                mark_by_archive.setdefault(aid, []).append(m)
+        out = []
+        for r in rows.to_dict("records"):
+            r["created_at"] = str(r.get("created_at"))
+            arch_marks = mark_by_archive.get(r["archive_id"], [])
+            r["needs_revalidation"] = bool(arch_marks)
+            r["stale_symbols"] = sorted({str(m.get("symbol") or "") for m in arch_marks})
+            out.append(r)
+        return out
+
+    def get_archive(self, archive_id: str) -> dict[str, Any] | None:
+        rows = _rows(self._read().execute(
+            "SELECT * FROM strategy_archives WHERE archive_id = ?",
+            [archive_id]))
+        if rows.empty:
+            return None
+        r = rows.to_dict("records")[0]
+        r["snapshot"] = _json(r.pop("snapshot_json", None)) or {}
+        r["created_at"] = str(r.get("created_at"))
+        marks = self.list_revalidation_marks(active_only=True, archive_id=archive_id)
+        r["needs_revalidation"] = bool(marks)
+        r["stale_symbols"] = sorted({str(m.get("symbol") or "") for m in marks})
+        return r
+
     # ------------------------------------------------------------------ banks
     def create_bank(self, bank_id: str, name: str, source_run_id: str,
                     rob_id: str | None = None, config: dict[str, Any] | None = None,
@@ -680,13 +995,15 @@ class Store:
                 """INSERT OR REPLACE INTO bank_strategies
                    (bank_id, strategy_id, source_run_id, spec_json, symbol,
                     timeframe, direction, metrics_is_json, metrics_oos_json,
-                    metrics_all_json, score, bank_group, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())""",
+                    metrics_all_json, robustness_json, score, bank_group,
+                    created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())""",
                 [bank_id, row["strategy_id"], row["source_run_id"],
                  json.dumps(row["spec"]), row["symbol"], row["timeframe"],
                  row["direction"], json.dumps(row.get("metrics_is", {})),
                  json.dumps(row.get("metrics_oos", {})),
                  json.dumps(row.get("metrics_all", {})),
+                 json.dumps(row.get("robustness") or {}),
                  row.get("score", 0.0), g],
             )
             self.conn.execute(
@@ -754,10 +1071,21 @@ class Store:
             sql += " LIMIT ? OFFSET ?"
             args = args + [int(limit), int(offset)]
         rows = _rows(self._read().execute(sql, args))
+        marks = self.list_revalidation_marks(active_only=True)
+        mark_count: dict[str, int] = {}
+        mark_symbols: dict[str, set[str]] = {}
+        for m in marks:
+            bid = m.get("bank_id")
+            if not bid:
+                continue
+            mark_count[bid] = mark_count.get(bid, 0) + 1
+            mark_symbols.setdefault(bid, set()).add(str(m.get("symbol") or ""))
         out = []
         for r in rows.to_dict("records"):
             r["created_at"] = str(r["created_at"])
             r["group"] = r.get("bank_group")
+            r["needs_revalidation"] = mark_count.get(r["bank_id"], 0)
+            r["stale_symbols"] = sorted(mark_symbols.get(r["bank_id"], set()))
             out.append(r)
         return out
 
@@ -770,6 +1098,9 @@ class Store:
         r["config"] = _json(r.pop("config_json", None))
         r["created_at"] = str(r["created_at"])
         r["group"] = r.get("bank_group")
+        marks = self.list_revalidation_marks(active_only=True, bank_id=bank_id)
+        r["needs_revalidation"] = len(marks)
+        r["stale_symbols"] = sorted({str(m.get("symbol") or "") for m in marks})
         return r
 
     def list_bank_strategies(self, bank_id: str, limit: int = 500,
@@ -777,7 +1108,8 @@ class Store:
         rows = _rows(self._read().execute(
             """SELECT bank_id, strategy_id, source_run_id, symbol, timeframe,
                direction, metrics_is_json, metrics_oos_json, metrics_all_json,
-               score, bank_group, created_at FROM bank_strategies
+               robustness_json, score, bank_group, created_at
+               FROM bank_strategies
                WHERE bank_id = ? ORDER BY score DESC NULLS LAST
                LIMIT ? OFFSET ?""", [bank_id, limit, offset]))
         out = []
@@ -785,8 +1117,7 @@ class Store:
             r["metrics_is"] = _json(r.pop("metrics_is_json"))
             r["metrics_oos"] = _json(r.pop("metrics_oos_json"))
             r["metrics_all"] = _json(r.pop("metrics_all_json"))
-            r.pop("robustness_json", None)
-            r.pop("robustness", None)
+            r["robustness"] = _json(r.pop("robustness_json", None)) or {}
             grp = r.get("bank_group")
             r["group"] = grp
             r["created_at"] = str(r["created_at"])
@@ -805,8 +1136,7 @@ class Store:
         r["metrics_is"] = _json(r.pop("metrics_is_json"))
         r["metrics_oos"] = _json(r.pop("metrics_oos_json"))
         r["metrics_all"] = _json(r.pop("metrics_all_json"))
-        r.pop("robustness_json", None)
-        r.pop("robustness", None)
+        r["robustness"] = _json(r.pop("robustness_json", None)) or {}
         grp = r.get("bank_group")
         r["group"] = grp
         r["created_at"] = str(r["created_at"])
@@ -961,6 +1291,95 @@ class Store:
         r["created_at"] = str(r["created_at"])
         return r
 
+    def list_mt5_results_for_strategy(
+            self, strategy_id: str) -> list[dict[str, Any]]:
+        """Every MT5 parity result for one strategy, newest first."""
+        rows = _rows(self._read().execute(
+            """SELECT r.*, m.name AS mt5_run_name, m.status AS mt5_run_status,
+                      m.created_at AS mt5_run_created_at
+               FROM mt5_results r
+               LEFT JOIN mt5_runs m ON r.mt5_run_id = m.mt5_run_id
+               WHERE r.strategy_id = ?
+               ORDER BY r.created_at DESC""", [strategy_id]))
+        out = []
+        for r in rows.to_dict("records"):
+            r["summary"] = _json(r.pop("summary_json", None)) or {}
+            r["parity"] = _json(r.pop("parity_json", None)) or {}
+            for key in ("created_at", "mt5_run_created_at"):
+                if r.get(key) is not None:
+                    r[key] = str(r[key])
+            out.append(r)
+        return out
+
+    def strategy_id_exists(self, strategy_id: str) -> bool:
+        """True when the id is used by a run strategy or any bank copy."""
+        rows = self._read().execute(
+            "SELECT 1 FROM strategies WHERE strategy_id = ? UNION ALL "
+            "SELECT 1 FROM bank_strategies WHERE strategy_id = ? LIMIT 1",
+            [strategy_id, strategy_id]).fetchall()
+        return bool(rows)
+
+    def search_strategies(self, query: str = "", limit: int = 60
+                          ) -> list[dict[str, Any]]:
+        """Find strategies by name (id), symbol or run/bank name."""
+        q = (query or "").strip().lower()
+        like = f"%{q}%"
+        lim = max(1, min(200, int(limit or 60)))
+        out: list[dict[str, Any]] = []
+        seen: set[str] = set()
+
+        def add(row: dict[str, Any], source: str, bank_id: str | None,
+                bank_name: str | None, run_id: Any) -> None:
+            sid = str(row.get("strategy_id") or "")
+            if not sid or sid in seen:
+                return
+            seen.add(sid)
+            out.append({
+                "strategy_id": sid, "source": source, "bank_id": bank_id,
+                "bank_name": bank_name, "run_id": run_id,
+                "symbol": row.get("symbol") or "",
+                "timeframe": row.get("timeframe") or "",
+                "direction": row.get("direction") or "",
+                "score": row.get("score"),
+                "metrics_is": _json(row.get("metrics_is_json")) or {},
+                "metrics_oos": _json(row.get("metrics_oos_json")) or {},
+            })
+
+        if q:
+            rows = _rows(self._read().execute(
+                """SELECT strategy_id, run_id, symbol, timeframe, direction,
+                          score, metrics_is_json, metrics_oos_json
+                   FROM strategies
+                   WHERE lower(strategy_id) LIKE ? OR lower(symbol) LIKE ?
+                      OR lower(run_id) LIKE ?
+                   ORDER BY created_at DESC, score DESC NULLS LAST LIMIT ?""",
+                [like, like, like, lim]))
+        else:
+            rows = _rows(self._read().execute(
+                """SELECT strategy_id, run_id, symbol, timeframe, direction,
+                          score, metrics_is_json, metrics_oos_json
+                   FROM strategies
+                   ORDER BY created_at DESC LIMIT ?""", [lim]))
+        for r in rows.to_dict("records"):
+            add(r, "run", None, None, r.get("run_id"))
+        if len(out) < lim:
+            where = ("WHERE lower(s.strategy_id) LIKE ? OR lower(s.symbol) LIKE ? "
+                     "OR lower(b.name) LIKE ?") if q else ""
+            args = [like, like, like] if q else []
+            brows = _rows(self._read().execute(
+                f"""SELECT s.bank_id, b.name AS bank_name, s.strategy_id,
+                           s.source_run_id, s.symbol, s.timeframe, s.direction,
+                           s.score, s.metrics_is_json, s.metrics_oos_json
+                    FROM bank_strategies s
+                    JOIN banks b ON b.bank_id = s.bank_id
+                    {where}
+                    ORDER BY s.created_at DESC LIMIT ?""",
+                args + [lim]))
+            for r in brows.to_dict("records"):
+                add(r, "bank", r.get("bank_id"), r.get("bank_name"),
+                    r.get("source_run_id"))
+        return out[:lim]
+
     def get_strategy(self, strategy_id: str) -> dict[str, Any] | None:
         rows = _rows(self._read().execute(
             "SELECT * FROM strategies WHERE strategy_id = ?", [strategy_id]
@@ -971,8 +1390,83 @@ class Store:
         r["spec"] = _json(r.pop("spec_json"))
         r["metrics_is"] = _json(r.pop("metrics_is_json"))
         r["metrics_oos"] = _json(r.pop("metrics_oos_json"))
+        r["robustness"] = _json(r.pop("robustness_json", None)) or {}
         r["created_at"] = str(r["created_at"])
         return r
+
+    def list_revalidations_for_strategy(
+            self, strategy_id: str, limit: int = 50) -> list[dict[str, Any]]:
+        rows = _rows(self._read().execute(
+            """SELECT * FROM revalidations WHERE strategy_id = ?
+               ORDER BY created_at DESC LIMIT ?""", [strategy_id, limit]))
+        out = []
+        for r in rows.to_dict("records"):
+            for key in ("metrics", "previous", "delta", "ratios", "quick"):
+                r[key] = _json(r.pop(f"{key}_json", None)) or {}
+            r["created_at"] = str(r.get("created_at"))
+            out.append(r)
+        return out
+
+    # ------------------------------------------------------- bulk delete
+    def delete_all_runs(self) -> dict[str, int]:
+        """Delete every generated run, strategy, attempt and event."""
+        with self._lock:
+            run_ids = [r[0] for r in self.conn.execute(
+                "SELECT run_id FROM runs").fetchall()]
+            strategies = self.conn.execute(
+                "SELECT count(*) FROM strategies").fetchone()[0]
+            attempts = self.conn.execute(
+                "SELECT count(*) FROM attempts").fetchone()[0]
+            self.conn.execute("DELETE FROM strategies")
+            self.conn.execute("DELETE FROM attempts")
+            try:
+                self.conn.execute("DELETE FROM run_events")
+            except Exception:  # noqa: BLE001
+                pass
+            self.conn.execute("DELETE FROM runs")
+        for rid in run_ids:
+            shutil.rmtree(RESULTS_DIR / str(rid), ignore_errors=True)
+        return {"runs": len(run_ids), "strategies": int(strategies),
+                "attempts": int(attempts)}
+
+    def delete_all_stress(self) -> dict[str, int]:
+        """Delete every stress run and its stored verdicts."""
+        with self._lock:
+            ids = [r[0] for r in self.conn.execute(
+                "SELECT stress_id FROM stress_runs").fetchall()]
+            results = self.conn.execute(
+                "SELECT count(*) FROM stress_results").fetchone()[0]
+            self.conn.execute("DELETE FROM stress_results")
+            self.conn.execute("DELETE FROM stress_runs")
+        for sid in ids:
+            shutil.rmtree(RESULTS_DIR / "stress" / str(sid), ignore_errors=True)
+        return {"runs": len(ids), "results": int(results)}
+
+    def delete_all_mt5_runs(self) -> dict[str, int]:
+        """Delete every MT5 parity run and its stored results."""
+        with self._lock:
+            ids = [r[0] for r in self.conn.execute(
+                "SELECT mt5_run_id FROM mt5_runs").fetchall()]
+            results = self.conn.execute(
+                "SELECT count(*) FROM mt5_results").fetchone()[0]
+            self.conn.execute("DELETE FROM mt5_results")
+            self.conn.execute("DELETE FROM mt5_runs")
+        for rid in ids:
+            shutil.rmtree(RESULTS_DIR.parent / "mt5" / str(rid),
+                          ignore_errors=True)
+        return {"runs": len(ids), "results": int(results)}
+
+    def delete_all_archives(self) -> int:
+        """Delete every permanent archive record and its revalidation marks."""
+        with self._lock:
+            count = self.conn.execute(
+                "SELECT count(*) FROM strategy_archives").fetchone()[0]
+            self.conn.execute("DELETE FROM strategy_archives")
+            try:
+                self.conn.execute("DELETE FROM revalidation_marks")
+            except Exception:  # noqa: BLE001
+                pass
+        return int(count)
 
 
 store = Store()

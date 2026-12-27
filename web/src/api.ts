@@ -1,10 +1,23 @@
 const base = "";
 
+type UnauthorizedHandler = (() => void) | null;
+let onUnauthorized: UnauthorizedHandler = null;
+
+/* Called when the server rejects a request because the session is missing or
+   expired, so the app can show the login page again. */
+export function setUnauthorizedHandler(handler: UnauthorizedHandler) {
+  onUnauthorized = handler;
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(base + path, {
+    credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
     ...init,
   });
+  if (r.status === 401 && onUnauthorized && !path.startsWith("/api/auth/")) {
+    onUnauthorized();
+  }
   if (!r.ok) {
     let msg = r.statusText;
     try {
@@ -34,6 +47,12 @@ export const fmt = (n: number | null | undefined, digits = 2) =>
 
 export const pct = (n: number | null | undefined, digits = 2) =>
   n === null || n === undefined ? "—" : `${n.toFixed(digits)}%`;
+
+/* Items per minute for a count that built up over elapsed seconds. */
+export const perMin = (n: number | null | undefined, elapsed: number | null | undefined) =>
+  elapsed === null || elapsed === undefined || elapsed <= 0
+    ? "—"
+    : fmt((n ?? 0) / (elapsed / 60), 2);
 
 /* Elapsed time for long-running work: seconds, then minutes, then hours. */
 export const dur = (n: number | null | undefined) => {

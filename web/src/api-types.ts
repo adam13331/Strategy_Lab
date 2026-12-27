@@ -65,6 +65,21 @@ export interface Gates {
   min_win_rate?: number;
 }
 
+export interface RuleComplexity {
+  min?: number;
+  max?: number;
+}
+
+export interface Rules {
+  entry?: RuleComplexity;
+  exit?: RuleComplexity;
+  entry_long?: RuleComplexity | null;
+  entry_short?: RuleComplexity | null;
+  exit_long?: RuleComplexity | null;
+  exit_short?: RuleComplexity | null;
+  max_shift?: number;
+}
+
 export interface GenerateConfig {
   symbols?: string[];
   timeframe?: string;
@@ -74,8 +89,7 @@ export interface GenerateConfig {
   take_profit?: Policy;
   orders?: EntryOrders;
   trailing?: Trailing;
-  max_entry_indicators?: number;
-  max_exit_indicators?: number;
+  rules?: Rules;
   indicators?: Record<string, IndicatorSetting>;
   precision?: string;
   generation_precision?: string;
@@ -115,6 +129,7 @@ export interface ImportStrategyRequest {
 }
 
 export interface IndicatorSetting {
+  weight?: number;
   enabled?: boolean;
   params?: Record<string, ParamRange>;
 }
@@ -182,9 +197,6 @@ export interface Mt5PortfolioRequest {
   min_months?: number;
   min_strategies?: number;
   max_strategies?: number;
-  profile?: string;
-  profile_overrides?: Record<string, number>;
-  stages?: Record<string, Record<string, unknown>>;
 }
 
 export interface Mt5TesterRequest {
@@ -212,6 +224,8 @@ export interface OptimizeBody {
 }
 
 export interface ParamRange {
+  mode?: "random" | "fixed";
+  value?: number | null;
   min: number;
   max: number;
   step?: number;
@@ -255,9 +269,6 @@ export interface PortfolioRequest {
   min_months?: number;
   min_strategies?: number;
   max_strategies?: number;
-  profile?: string;
-  profile_overrides?: Record<string, number>;
-  stages?: Record<string, Record<string, unknown>>;
 }
 
 export interface PriceCostStage {
@@ -361,7 +372,6 @@ export interface SkipTradesStage {
 
 export interface SplitPlan {
   purge_days?: number;
-  oos_report_only?: boolean;
   quick_checks?: QuickChecks;
 }
 

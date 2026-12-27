@@ -108,108 +108,286 @@ fn cat<'a>(catalogue: &'a [Ind], id: &str) -> &'a Ind {
         .unwrap_or_else(|| panic!("indicator {id} missing from catalogue"))
 }
 
-fn eval_condition(c: &Value, catalogue: &[Ind], ctx: &Ctx, cache: &mut Cache) -> Vec<bool> {
-    let ind_id = c["indicator"].as_str().unwrap_or("");
-    let ind = cat(catalogue, ind_id);
-    let params = c["params"].as_object().cloned().unwrap_or_default();
-    let args = args_from_params(ind, &params);
-    let key = c["output"].as_str().unwrap_or("");
-    let a = cache.get(ind, &args, key, ctx);
-    let op = c["operator"].as_str().unwrap_or("");
-    let n = a.len();
-
-    if op == "is_true" {
-        return (0..n).map(|i| !a[i].is_nan() && a[i] > 0.5).collect();
+fn shift_array(raw: &[f64], shift: usize) -> Vec<f64> {
+    if shift == 0 {
+        return raw.to_vec();
     }
+    let mut v = vec![f64::NAN; raw.len()];
+    if shift < raw.len() {
+        v[shift..].copy_from_slice(&raw[..raw.len() - shift]);
+    }
+    v
+}
 
-    let kind = c["operand"]["kind"].as_str().unwrap_or("none");
-    let level = c["operand"]["value"].as_f64().unwrap_or(0.0);
-    let mut sig = vec![false; n];
-    match kind {
-        "price" => {
-            let b = &ctx.tf_close;
-            match op {
-                "gt" => {
-                    for i in 0..n {
-                        sig[i] = a[i] > b[i];
-                    }
-                }
-                "ge" | "gte" => {
-                    for i in 0..n {
-                        sig[i] = a[i] >= b[i];
-                    }
-                }
-                "lt" => {
-                    for i in 0..n {
-                        sig[i] = a[i] < b[i];
-                    }
-                }
-                "le" | "lte" => {
-                    for i in 0..n {
-                        sig[i] = a[i] <= b[i];
-                    }
-                }
-                "cross_above" => {
-                    for i in 1..n {
-                        sig[i] = a[i] > b[i] && a[i - 1] <= b[i - 1];
-                    }
-                }
-                "cross_below" => {
-                    for i in 1..n {
-                        sig[i] = a[i] < b[i] && a[i - 1] >= b[i - 1];
-                    }
-                }
-                _ => {}
+/// One block output read at `shift` bars back.
+fn ref_values(
+    block: &str,
+    params: &Map<String, Value>,
+    output: &str,
+    shift: usize,
+    catalogue: &[Ind],
+    ctx: &Ctx,
+    cache: &mut Cache,
+) -> Vec<f64> {
+    let ind = cat(catalogue, block);
+    let args = args_from_params(ind, params);
+    let raw = cache.get(ind, &args, output, ctx);
+    shift_array(raw.as_slice(), shift)
+}
+
+fn bucket_values(name: &str, ctx: &Ctx) -> Vec<f64> {
+    let n = ctx.tf_ts.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let weekly = name.starts_with("weekly");
+    let span: i64 = if weekly { 7 * 86_400 } else { 86_400 };
+    let off: i64 = if weekly { 3 * 86_400 } else { 0 };
+    let high = name.ends_with("high");
+    let values: &[f64] = if high { &ctx.tf_high } else { &ctx.tf_low };
+    let mut buckets: std::collections::BTreeMap<i64, f64> = std::collections::BTreeMap::new();
+    for i in 0..n {
+        let key = (ctx.tf_ts[i] + off).div_euclid(span);
+        let v = if values[i].is_nan() {
+            if high {
+                f64::NEG_INFINITY
+            } else {
+                f64::INFINITY
             }
+        } else {
+            values[i]
+        };
+        let e = buckets.entry(key).or_insert(if high {
+            f64::NEG_INFINITY
+        } else {
+            f64::INFINITY
+        });
+        if high {
+            if v > *e {
+                *e = v;
+            }
+        } else if v < *e {
+            *e = v;
+        }
+    }
+    let mut keys: Vec<i64> = buckets.keys().copied().collect();
+    keys.sort_unstable();
+    let mut prior: std::collections::HashMap<i64, f64> =
+        std::collections::HashMap::with_capacity(keys.len());
+    let mut prev: Option<f64> = None;
+    for k in keys {
+        let agg = *buckets.get(&k).unwrap_or(&f64::NAN);
+        let val = if let Some(p) = prev {
+            if p.is_finite() { p } else { f64::NAN }
+        } else {
+            f64::NAN
+        };
+        prior.insert(k, val);
+        prev = Some(agg);
+    }
+    (0..n)
+        .map(|i| {
+            let key = (ctx.tf_ts[i] + off).div_euclid(span);
+            *prior.get(&key).unwrap_or(&f64::NAN)
+        })
+        .collect()
+}
+
+fn series_values(name: &str, ctx: &Ctx) -> Vec<f64> {
+    match name {
+        "daily_high" | "daily_low" | "weekly_high" | "weekly_low" => bucket_values(name, ctx),
+        "open" => ctx.tf_open.clone(),
+        "high" => ctx.tf_high.clone(),
+        "low" => ctx.tf_low.clone(),
+        "volume" => ctx.tf_volume.clone(),
+        "hl2" => (0..ctx.tf_high.len())
+            .map(|i| (ctx.tf_high[i] + ctx.tf_low[i]) / 2.0)
+            .collect(),
+        _ => ctx.tf_close.clone(),
+    }
+}
+
+fn compare_arrays(a: &[f64], b: &[f64], op: &str) -> Vec<bool> {
+    let n = a.len().min(b.len());
+    let mut sig = vec![false; n];
+    match op {
+        "gt" => {
             for i in 0..n {
-                if !a[i].is_finite() || !b[i].is_finite() {
-                    sig[i] = false;
-                }
+                sig[i] = a[i] > b[i];
             }
         }
-        "level" => {
-            match op {
-                "gt" => {
-                    for i in 0..n {
-                        sig[i] = a[i] > level;
-                    }
-                }
-                "ge" | "gte" => {
-                    for i in 0..n {
-                        sig[i] = a[i] >= level;
-                    }
-                }
-                "lt" => {
-                    for i in 0..n {
-                        sig[i] = a[i] < level;
-                    }
-                }
-                "le" | "lte" => {
-                    for i in 0..n {
-                        sig[i] = a[i] <= level;
-                    }
-                }
-                "cross_above" => {
-                    for i in 1..n {
-                        sig[i] = a[i] > level && a[i - 1] <= level;
-                    }
-                }
-                "cross_below" => {
-                    for i in 1..n {
-                        sig[i] = a[i] < level && a[i - 1] >= level;
-                    }
-                }
-                _ => {}
-            }
+        "ge" | "gte" => {
             for i in 0..n {
-                if !a[i].is_finite() {
-                    sig[i] = false;
-                }
+                sig[i] = a[i] >= b[i];
+            }
+        }
+        "lt" => {
+            for i in 0..n {
+                sig[i] = a[i] < b[i];
+            }
+        }
+        "le" | "lte" => {
+            for i in 0..n {
+                sig[i] = a[i] <= b[i];
+            }
+        }
+        "cross_above" => {
+            for i in 1..n {
+                sig[i] = a[i] > b[i] && a[i - 1] <= b[i - 1];
+            }
+        }
+        "cross_below" => {
+            for i in 1..n {
+                sig[i] = a[i] < b[i] && a[i - 1] >= b[i - 1];
             }
         }
         _ => {}
     }
+    for i in 0..n {
+        if !a[i].is_finite() || !b[i].is_finite() {
+            sig[i] = false;
+        }
+    }
     sig
+}
+
+fn time_mask(name: &str, value: i64, shift: usize, ctx: &Ctx) -> Vec<bool> {
+    let n = ctx.tf_ts.len();
+    let mut mask: Vec<bool> = (0..n)
+        .map(|i| {
+            let t = ctx.tf_ts[i];
+            let v = match name {
+                "BarHourIs" => (t.rem_euclid(86_400)) / 3600,
+                "BarDayOfWeekIs" => (t.div_euclid(86_400) + 3).rem_euclid(7),
+                "BarMonthIs" => {
+                    // Days since epoch -> calendar month.
+                    let mut z = t.div_euclid(86_400) + 719_468;
+                    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+                    z -= era * 146_097;
+                    let doe = z;
+                    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+                    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+                    let mp = (5 * doy + 2) / 153;
+                    if mp < 10 { mp + 3 } else { mp - 9 }
+                }
+                _ => -1,
+            };
+            v == value
+        })
+        .collect();
+    if shift > 0 {
+        let mut lagged = vec![false; n];
+        if shift < n {
+            lagged[shift..].copy_from_slice(&mask[..n - shift]);
+        }
+        mask = lagged;
+    }
+    mask
+}
+
+fn find_spec<'a>(c: &'a Value, key: &str) -> Option<&'a Value> {
+    c.get(key).filter(|v| !v.is_null())
+}
+
+fn is_time_block(name: &str) -> bool {
+    matches!(name, "BarHourIs" | "BarDayOfWeekIs" | "BarMonthIs")
+}
+
+fn eval_condition(c: &Value, catalogue: &[Ind], ctx: &Ctx, cache: &mut Cache) -> Vec<bool> {
+    let n = ctx.tf_close.len();
+    // Time blocks: a bare mask over bar hour / weekday / month.
+    if let Some(lhs) = find_spec(c, "lhs") {
+        let lb = lhs.get("block").and_then(|v| v.as_str()).unwrap_or("");
+        if is_time_block(lb) {
+            let value = lhs.get("value").and_then(|v| v.as_i64()).unwrap_or(0);
+            let shift = c.get("shift").and_then(|s| s.as_u64()).unwrap_or(0) as usize;
+            return time_mask(lb, value, shift, ctx);
+        }
+    }
+    let tb = c.get("time_block").and_then(|v| v.as_str()).unwrap_or("");
+    if is_time_block(tb) || c.get("kind").and_then(|v| v.as_str()) == Some("time") {
+        let name = if is_time_block(tb) {
+            tb
+        } else {
+            c.get("block").and_then(|v| v.as_str()).unwrap_or("")
+        };
+        let value = c.get("value").and_then(|v| v.as_i64()).unwrap_or(0);
+        let shift = c.get("shift").and_then(|s| s.as_u64()).unwrap_or(0) as usize;
+        return time_mask(name, value, shift, ctx);
+    }
+
+    // Lua-style refs: schema v2 keeps both sides in `lhs` / `op` / `rhs`, while
+    // schema v1 puts the left block and `operand` at the top level.
+    let v2 = find_spec(c, "lhs");
+    let (lhs, op, rhs) = if let Some(lhs) = v2 {
+        let op = c
+            .get("op")
+            .or_else(|| c.get("operator"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let rhs = find_spec(c, "rhs").cloned().unwrap_or_else(|| json!({}));
+        (lhs.clone(), op, rhs)
+    } else {
+        let op = c
+            .get("operator")
+            .or_else(|| c.get("op"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let rhs = find_spec(c, "operand").cloned().unwrap_or_else(|| json!({"kind": "none"}));
+        (c.clone(), op, rhs)
+    };
+    let block = lhs
+        .get("block")
+        .or_else(|| lhs.get("indicator"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let output = lhs.get("output").and_then(|v| v.as_str()).unwrap_or("");
+    let params = lhs
+        .get("params")
+        .and_then(|v| v.as_object())
+        .cloned()
+        .unwrap_or_default();
+    let shift = lhs
+        .get("shift")
+        .and_then(|s| s.as_u64())
+        .unwrap_or(0) as usize;
+    let a = ref_values(block, &params, output, shift, catalogue, ctx, cache);
+    let len = a.len().min(n);
+    let a = &a[..len];
+
+    if op == "is_true" {
+        return (0..len).map(|i| !a[i].is_nan() && a[i] > 0.5).collect();
+    }
+    let kind = rhs.get("kind").and_then(|v| v.as_str()).unwrap_or("none");
+    match kind {
+        "level" => {
+            let level = rhs.get("value").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let b = vec![level; len];
+            compare_arrays(a, &b, op)
+        }
+        "price" | "series" => {
+            let name = rhs.get("series").and_then(|v| v.as_str()).unwrap_or("close");
+            let b = series_values(name, ctx);
+            compare_arrays(a, &b[..len.min(b.len())], op)
+        }
+        "ref" | "indicator" | "block" => {
+            let rb = rhs
+                .get("block")
+                .or_else(|| rhs.get("indicator"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let ro = rhs.get("output").and_then(|v| v.as_str()).unwrap_or("");
+            let rp = rhs
+                .get("params")
+                .and_then(|v| v.as_object())
+                .cloned()
+                .unwrap_or_default();
+            let rs = rhs.get("shift").and_then(|s| s.as_u64()).unwrap_or(0) as usize;
+            let b = ref_values(rb, &rp, ro, rs, catalogue, ctx, cache);
+            compare_arrays(a, &b[..len.min(b.len())], op)
+        }
+        _ => vec![false; len],
+    }
 }
 
 pub fn build_tf_signal(

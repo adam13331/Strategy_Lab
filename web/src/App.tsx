@@ -1,21 +1,25 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { api } from "./api";
+import { api, setUnauthorizedHandler } from "./api";
 import { ErrorBox, Icon } from "./components";
+import { LoginPage, type AuthStatus } from "./pages/Login";
 import type { Config, IndicatorDef, RunInfo, SymbolInfo } from "./types";
 import { Overview } from "./pages/Overview";
 import { DataPage } from "./pages/Data";
 import { GeneratePage } from "./pages/Generate";
 import { RunsPage } from "./pages/Runs";
 import { ValidatePage } from "./pages/Validate";
+import { Mt5BacktestPage } from "./pages/Mt5Backtest";
+import { IndicatorParityPage } from "./pages/IndicatorParity";
+import { RetesterPage } from "./pages/Retester";
 import { PortfolioPage } from "./pages/Portfolio";
 import { BanksPage } from "./pages/Banks";
 import { SettingsPage } from "./pages/Settings";
 
 type Page =
-  | "overview" | "data" | "generate" | "runs" | "validate"
-  | "portfolio" | "library" | "settings";
+  | "overview" | "data" | "generate" | "runs" | "validate" | "retester" | "mt5"
+  | "indicator-parity" | "portfolio" | "library" | "settings";
 
-const NAV: { label: string; items: { id: Page; label: string; icon: "overview" | "data" | "generate" | "runs" | "validate" | "portfolio" | "library" | "settings" }[] }[] = [
+const NAV: { label: string; items: { id: Page; label: string; icon: "overview" | "data" | "generate" | "runs" | "validate" | "play" | "portfolio" | "library" | "settings" }[] }[] = [
   { label: "Work", items: [
     { id: "overview", label: "Overview", icon: "overview" },
     { id: "data", label: "Data", icon: "data" },
@@ -26,6 +30,9 @@ const NAV: { label: string; items: { id: Page; label: string; icon: "overview" |
   ] },
   { label: "Prove", items: [
     { id: "validate", label: "Validate", icon: "validate" },
+    { id: "retester", label: "Retester", icon: "validate" },
+    { id: "mt5", label: "MT5 Backtester", icon: "play" },
+    { id: "indicator-parity", label: "Indicator Parity", icon: "validate" },
   ] },
   { label: "Ship", items: [
     { id: "portfolio", label: "Portfolio", icon: "portfolio" },
@@ -46,9 +53,13 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
   const [bankId, setBankId] = useState<string | undefined>(undefined);
   // A single strategy handed from a run or the library to the Validate page.
-  const [proof, setProof] = useState<{ id?: string }>({});
+  const [proof, setProof] = useState<{ id?: string; ids?: string[] }>({});
+  // Strategies sent from the stress verdicts to the MT5 Backtester page.
+  const [mt5Ids, setMt5Ids] = useState<string[] | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [auth, setAuth] = useState<AuthStatus | null>(null);
+  const [bootTick, setBootTick] = useState(0);
 
   const refreshSymbols = useCallback(async () => {
     const s = await api.get<SymbolInfo[]>("/api/symbols");
@@ -65,19 +76,40 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setAuth({ protected: false, authenticated: true });
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
     (async () => {
       try {
+        const status = await api.get<AuthStatus>("/api/auth/status");
+        if (!alive) return;
+        setAuth(status);
+        // No longer checking status.protected - just proceed directly
         const [cfg, syms, rs, inds] = await Promise.all([
           api.get<Config>("/api/config/default"),
           api.get<SymbolInfo[]>("/api/symbols"),
           api.get<RunInfo[]>("/api/runs"),
           api.get<{ catalogue: IndicatorDef[] }>("/api/indicators"),
         ]);
+        if (!alive) return;
         setConfig(cfg); setSymbols(syms); setRuns(rs); setCatalogue(inds.catalogue);
         setReady(true);
-      } catch (e) { setError(String(e)); }
+      } catch (e) { if (alive) setError(String(e)); }
     })();
-  }, []);
+    return () => { alive = false; };
+  }, [bootTick]);
+
+  async function logout() {
+    // Logout no longer needed, but keep function for UI compatibility
+    setAuth(null);
+    setReady(false);
+    setError(null);
+  }
 
   useEffect(() => {
     if (runs.length && !runId) setRunId(runs[0].run_id);
@@ -107,9 +139,14 @@ export default function App() {
 
   function go(p: string) { setPage(p as Page); }
 
-  function openProof(id: string) {
-    setSelectedId(id);
-    setProof({ id });
+  function openProof(id: string | string[]) {
+    if (Array.isArray(id)) {
+      setSelectedId(undefined);
+      setProof({ ids: id });
+    } else {
+      setSelectedId(id);
+      setProof({ id });
+    }
     setPage("validate");
   }
 
@@ -158,6 +195,12 @@ export default function App() {
             {liveRun ? `run ${liveRun.run_id} live` : "engine connected"}
           </div>
           <div>{symbols.length} instrument{symbols.length === 1 ? "" : "s"} · {runs.length} run{runs.length === 1 ? "" : "s"}</div>
+          {auth?.protected && (
+            <div className="signout-row">
+              <span className="mono">{auth.username}</span>
+              <button className="btn tiny ghost" onClick={logout}>Sign out</button>
+            </div>
+          )}
         </div>
       </aside>
 
@@ -179,13 +222,22 @@ export default function App() {
           <RunsPage runs={runs} runId={runId} setRunId={(id) => { setRunId(id); setSelectedId(undefined); }}
             selectedId={selectedId} setSelectedId={setSelectedId}
             refreshRuns={refreshRuns} openStrategy={openStrategy} goGenerate={() => setPage("generate")}
-            onProof={openProof} />
+            onProof={openProof} onSendToStress={openProof} />
         )}
         {page === "validate" && (
           <ValidatePage runs={runs}
             initialStrategyId={proof.id}
+            initialStrategyIds={proof.ids}
+            onSendToMt5={(ids) => { setMt5Ids(ids); setPage("mt5"); }}
             goBanks={(id) => { setBankId(id); setPage("library"); }} />
         )}
+        {page === "retester" && <RetesterPage />}
+        {page === "mt5" && (
+          <Mt5BacktestPage
+            initialStrategyIds={mt5Ids}
+            goBanks={(id) => { setBankId(id); setPage("library"); }} />
+        )}
+        {page === "indicator-parity" && <IndicatorParityPage />}
         {page === "portfolio" && <PortfolioPage />}
         {page === "library" && (
           <BanksPage key={bankId} initialBankId={bankId}

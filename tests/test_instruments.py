@@ -52,16 +52,16 @@ def _simulate(contract: float, inverse: int, pip: float):
     order_dists = np.zeros((1, 2))
     return engine._simulate_dispatch(
         op, hi, lo, cl, day_id, 1,
-        long_sig, zero, zero, zero, ok, zero, -1,
+        long_sig, zero, zero, zero, ok, ok, zero, zero, -1,
         zeros_f, zeros_f, zeros_f,
         0, 0.0, 0, 0.0, 0,
         1.0, 0, 1.0, 30.0, contract, pip, inverse,
-        0.0, 0.0, 0.0,
+        np.zeros(2), 0.0, 0.0, 0.0, 0.0,
         0, 1, 0, 10_000.0,
         np.zeros(1), zeros_i, zeros_i, zeros_i,
         zeros_t, zeros_t, zeros_t, zeros_i,
         skip, skip, skip,
-        order_types, order_dists, 0,
+        order_types, order_dists, 0, None,
     )
 
 

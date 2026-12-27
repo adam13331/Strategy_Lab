@@ -37,7 +37,7 @@ double Rsi[];
 double RsiMa[];
 double MaAtrRsiWP[];
 
-void OnInit()
+int OnInit()
 {
     Wilders_Period = RSI_Period * 2 - 1;
     if (Wilders_Period < SF)
@@ -62,6 +62,7 @@ void OnInit()
     rsiHandle = iRSI(NULL, 0, RSI_Period, PRICE_CLOSE);
     
     IndicatorSetString(INDICATOR_SHORTNAME, "QQE(" + IntegerToString(SF) + ")");
+   return(INIT_SUCCEEDED);
 }
 
 

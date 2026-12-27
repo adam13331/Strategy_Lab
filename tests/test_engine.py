@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from sqx import engine
+from sqx.bars import ParquetBars
 from sqx.strategy import default_config
 
 
@@ -38,19 +39,21 @@ def _synthetic_market(days: int = 90) -> tuple[pd.DataFrame, pd.DataFrame]:
 
 @pytest.fixture(scope="module")
 def context(tmp_path_factory):
-    tmp = tmp_path_factory.mktemp("market")
+    root = tmp_path_factory.mktemp("market")
+    sym = root / "TEST"
+    sym.mkdir()
     m1, h4 = _synthetic_market()
-    m1.to_parquet(tmp / "m1.parquet", index=False)
-    h4.to_parquet(tmp / "h4.parquet", index=False)
+    m1.to_parquet(sym / "m1.parquet", index=False)
+    h4.to_parquet(sym / "h4.parquet", index=False)
 
-    old_m1, old_tf = engine.m1_path, engine.tf_path
-    engine.m1_path = lambda symbol: tmp / "m1.parquet"
-    engine.tf_path = lambda symbol, tf: tmp / "h4.parquet"
+    # Point the engine at this fixture whatever SQX_STORE selects.
+    old_bars = engine.BARS
+    engine.BARS = ParquetBars(root=root)
     cfg = default_config(["TEST"])
     try:
         yield engine.load_context("TEST", "H4", 40, cfg.session.model_dump())
     finally:
-        engine.m1_path, engine.tf_path = old_m1, old_tf
+        engine.BARS = old_bars
 
 
 def _spec() -> dict:
@@ -151,6 +154,14 @@ def test_passes_gates():
         bad = dict(good, **{field: value})
         ok, why = engine.passes(bad, gates)
         assert not ok and why == reason
+
+
+def test_shift_series_lags_and_pads_nan():
+    a = np.array([1.0, 2.0, 3.0])
+    assert engine._shift_series(a, 0) is a
+    out = engine._shift_series(a, 1)
+    assert np.isnan(out[0]) and out[1] == 1.0 and out[2] == 2.0
+    assert np.isnan(engine._shift_series(a, 9)).all()
 
 
 def test_segment_metrics_direction():

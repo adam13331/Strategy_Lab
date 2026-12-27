@@ -35,7 +35,7 @@ double    ExtChikouBuffer[];
 //+------------------------------------------------------------------+
 //| Custom indicator initialization function                         |
 //+------------------------------------------------------------------+
-void OnInit()
+int OnInit()
   {
 //--- indicator buffers mapping
    SetIndexBuffer(0,ExtTenkanBuffer,INDICATOR_DATA);
@@ -57,7 +57,8 @@ void OnInit()
    PlotIndexSetString(1,PLOT_LABEL,"Kijun-sen("+string(InpKijun)+")");
    PlotIndexSetString(2,PLOT_LABEL,"Senkou Span A;Senkou Span B("+string(InpSenkou)+")");
 //--- initialization done
-  }
+     return(INIT_SUCCEEDED);
+}
 //+------------------------------------------------------------------+
 //| get highest value for range                                      |
 //+------------------------------------------------------------------+
