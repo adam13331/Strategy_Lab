@@ -3,6 +3,8 @@ data/parquet/
 data/cache/
 data/results/
 data/*.duckdb
+data/auth.json
+data/auth_secret.key
 web/node_modules/
 web/dist/
 __pycache__/
