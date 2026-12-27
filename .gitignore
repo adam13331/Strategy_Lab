@@ -5,7 +5,9 @@ data/results/
 data/*.duckdb
 data/auth.json
 data/auth_secret.key
+.freebuff/
 web/node_modules/
+web/tsconfig.tsbuildinfo
 web/dist/
 __pycache__/
 .venv/
