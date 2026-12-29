@@ -1,12 +1,15 @@
 """Indicator catalogue.
 
-The catalogue is exactly the StrategyQuant MT5 custom indicator set:
-
-    custom_indicators/MetaTrader5/Indicators/*.mq5   (49 files)
+The catalogue is the StrategyQuant MT5 custom indicator set plus selected
+MetaTrader 5 built-in indicators that SQX does not provide (MACD, RSI, Bollinger
+Bands, MFI, OBV, Awesome Oscillator, Ultimate Oscillator, DeMarker, TRIX,
+Alligator and Donchian Channel).
 
 Every implementation lives in :mod:`sqx.mt5_indicators` (MQL5 input order, MQL5
 buffers) and runs on the compiled kernels in :mod:`sqx.sqx_kernels`, so the
-indicator id is also the file name an exported EA passes to ``iCustom``.
+indicator id is also the file name an exported EA passes to ``iCustom``.  Each
+id has a matching source file in ``data/sq_source`` that is shipped in the
+downloadable indicator pack.
 
 Two files in that folder are **not** here because they are not functions of the
 price series: ``SqCOT`` and ``CommercialsIndex`` read a COT CSV through

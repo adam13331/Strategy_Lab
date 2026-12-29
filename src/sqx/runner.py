@@ -303,6 +303,11 @@ class RunManager:
         t = threading.Thread(target=self._run, args=(st,), daemon=True,
                              name=f"run-{run_id}")
         t.start()
+        try:
+            from .notifications import generation_started
+            generation_started(run_id, run_name, config)
+        except Exception:  # noqa: BLE001 - notifications are optional
+            pass
         return {"run_id": run_id, "name": run_name, "seed": config.seed}
 
     def stop(self, run_id: str) -> bool:
@@ -374,6 +379,12 @@ class RunManager:
         t = threading.Thread(target=self._run, args=(st,), daemon=True,
                              name=f"run-{run_id}")
         t.start()
+        try:
+            from .notifications import generation_started
+            generation_started(run_id, rec.get("name") or run_id, config,
+                               resumed=True)
+        except Exception:  # noqa: BLE001
+            pass
         return {"run_id": run_id, "name": rec.get("name"),
                 "resumed": True, "accepted": accepted}
 
@@ -753,6 +764,15 @@ class RunManager:
                                                     cfg.acceptance.complexity_penalty,
                                                     None),
                                             })
+                                        try:
+                                            from .notifications import strategy_accepted
+                                            strategy_accepted(
+                                                st.run_id, rec.get("name") or st.run_id,
+                                                sid, sym, cfg.timeframe,
+                                                len(accepted_ids), cfg.target_accepted,
+                                                oos_m.get("sharpe"))
+                                        except Exception:  # noqa: BLE001
+                                            pass
 
                     if status != "accepted" and reason:
                         with st.lock:
@@ -845,6 +865,14 @@ class RunManager:
                              stats_json=json.dumps(st.stats()))
             _run_event(st.run_id, "info", "finish",
                        f"Finished {final}: {st.accepted} accepted after {st.attempts} attempts")
+            try:
+                from .notifications import generation_finished
+                generation_finished(
+                    st.run_id, rec.get("name") or st.run_id, final,
+                    st.accepted, st.target, st.attempts,
+                    (st.finished_at or time.time()) - st.started_at)
+            except Exception:  # noqa: BLE001
+                pass
             rust_engine.close_all()
             if rt.clear_cache_after_run:
                 clear_indicator_cache()
@@ -858,6 +886,15 @@ class RunManager:
             store.update_run(st.run_id, status="failed", finished_at=datetime.now(),
                              error=st.error, stats_json=json.dumps(st.stats()))
             _run_event(st.run_id, "error", "run", st.error or "Run failed")
+            try:
+                from .notifications import generation_finished
+                generation_finished(
+                    st.run_id, rec.get("name") or st.run_id, "failed",
+                    st.accepted, st.target, st.attempts,
+                    (st.finished_at or time.time()) - st.started_at,
+                    st.error)
+            except Exception:  # noqa: BLE001
+                pass
             try:
                 from .runtime import load_runtime
                 from .engine import clear_indicator_cache

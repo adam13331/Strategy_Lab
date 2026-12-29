@@ -25,6 +25,7 @@ const GRID_COLS: GridCol[] = [
   { key: "market", label: "Market", sort: "symbol" },
   { key: "side", label: "Side" },
   { key: "is_sharpe", label: "IS Sharpe", num: true, sort: "is_sharpe", segment: "is", metric: "sharpe" },
+  { key: "is_t_score", label: "IS t", num: true, sort: "is_t_score", segment: "is", metric: "t_score" },
   { key: "is_return_dd", label: "IS R/DD", num: true, sort: "is_return_dd", segment: "is", metric: "return_dd" },
   { key: "is_profit_factor", label: "IS PF", num: true, sort: "is_profit_factor", segment: "is", metric: "profit_factor" },
   { key: "is_net_return", label: "IS net", num: true, sort: "is_net_return", segment: "is", metric: "net_return" },
@@ -33,6 +34,7 @@ const GRID_COLS: GridCol[] = [
   { key: "is_stagnation", label: "IS stag.", num: true, sort: "is_stagnation_days", segment: "is", metric: "stagnation_days" },
   { key: "is_trades", label: "IS trades", num: true, sort: "is_trades", segment: "is", metric: "trades" },
   { key: "oos_sharpe", label: "OOS Sharpe", num: true, sort: "oos_sharpe", segment: "oos", metric: "sharpe" },
+  { key: "oos_t_score", label: "OOS t", num: true, sort: "oos_t_score", segment: "oos", metric: "t_score" },
   { key: "oos_return_dd", label: "OOS R/DD", num: true, sort: "oos_return_dd", segment: "oos", metric: "return_dd" },
   { key: "oos_profit_factor", label: "OOS PF", num: true, sort: "oos_profit_factor", segment: "oos", metric: "profit_factor" },
   { key: "oos_net_return", label: "OOS net", num: true, sort: "oos_net_return", segment: "oos", metric: "net_return" },
@@ -75,38 +77,48 @@ function download(blob: Blob, name: string) {
 }
 
 function MetricsTable({ isMetrics, oos }: { isMetrics: Metrics; oos: Metrics }) {
-  const rows: { l: string; k: keyof Metrics; f?: (n: number) => string }[] = [
+  const rows: { l: string; k: keyof Metrics; f?: (n: number | undefined) => string }[] = [
     { l: "Trades", k: "trades", f: (n) => fmt(n, 0) },
     { l: "Net return", k: "net_return", f: (n) => pct(n) },
     { l: "Max drawdown", k: "max_dd", f: (n) => pct(n) },
     { l: "Return / max DD", k: "return_dd" },
     { l: "Sharpe", k: "sharpe" },
+    { l: "T-score (whole)", k: "t_score" },
+    { l: "T-score (entry)", k: "t_entry" },
+    { l: "T-score (exit)", k: "t_exit" },
     { l: "Stagnation (days)", k: "stagnation_days", f: (n) => fmt(n, 0) },
     { l: "Profit factor", k: "profit_factor" },
     { l: "Win rate", k: "win_rate", f: (n) => pct(n, 1) },
     { l: "Avg trade", k: "avg_trade" },
   ];
   return (
-    <table className="table metrics-table">
-      <thead>
-        <tr>
-          <th>Metric</th><th className="num">IS</th>
-          <th className="num">OOS</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r) => {
-          const f = r.f ?? ((n: number) => fmt(n));
-          return (
-            <tr key={r.k}>
-              <td>{r.l}</td>
-              <td className="num">{f(isMetrics[r.k])}</td>
-              <td className="num">{f(oos[r.k])}</td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    <>
+      <table className="table metrics-table">
+        <thead>
+          <tr>
+            <th>Metric</th><th className="num">IS</th>
+            <th className="num">OOS</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => {
+            const f = r.f ?? ((n: number | undefined) => fmt(n));
+            return (
+              <tr key={r.k}>
+                <td>{r.l}</td>
+                <td className="num">{f(isMetrics[r.k])}</td>
+                <td className="num">{f(oos[r.k])}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+        T-score = mean / (std / sqrt(trades)). |T| &gt; 2 means about 95% confidence
+        the edge is not luck. Entry and exit scores compare fills with the average
+        price during each trade.
+      </p>
+    </>
   );
 }
 
@@ -549,7 +561,7 @@ export function RunsPage({ runs, runId, setRunId, selectedId, setSelectedId, ref
         actions={
           <>
             <button className="btn small" onClick={exportIndicators} disabled={packBusy}
-              title="Download the SQX .mq5 indicator sources the exported EAs attach with iCustom">
+              title="Download the self-contained SQX_Indicators folder (SQX and MT5 indicator sources) for MQL5/Indicators">
               <Icon name="download" size={14} />{packBusy ? "Preparing…" : "Indicator pack"}
             </button>
             <select value={runId ?? ""} onChange={(e) => setRunId(e.target.value)}>

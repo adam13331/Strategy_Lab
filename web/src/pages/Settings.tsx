@@ -11,6 +11,13 @@ type Settings = {
   workers: number;
   clear_cache_after_run: boolean;
   rust_only: boolean;
+  notify_enabled: boolean;
+  notify_telegram_token: string;
+  notify_telegram_chat_id: string;
+  notify_generation: boolean;
+  notify_accept: boolean;
+  notify_stress: boolean;
+  notify_mt5: boolean;
 };
 
 type Payload = {
@@ -20,6 +27,7 @@ type Payload = {
   engine?: { rust_available: boolean };
   cache: { entries: number; bytes: number; budget: number };
   auth?: { protected: boolean; username: string | null };
+  notify_token_set?: boolean;
 };
 
 const PROFILES: { value: Perf; label: string; blurb: string }[] = [
@@ -56,6 +64,8 @@ export function SettingsPage() {
   const [authBusy, setAuthBusy] = useState(false);
   const [parts, setParts] = useState<string[]>([]);
   const [deleting, setDeleting] = useState(false);
+  const [notifyBusy, setNotifyBusy] = useState(false);
+  const [notifyMessage, setNotifyMessage] = useState<string | null>(null);
 
   const DELETE_PARTS: { id: string; label: string; blurb: string }[] = [
     { id: "runs", label: "Generated runs and strategies", blurb: "Every generation run, its accepted strategies, attempts and events." },
@@ -108,16 +118,65 @@ export function SettingsPage() {
     });
   }
 
+  async function persistSettings(overrides?: Partial<Settings>): Promise<Payload | null> {
+    if (!settings) return null;
+    const d = await api.post<Payload>("/api/settings", { ...settings, ...overrides });
+    setPayload(d);
+    setSettings(d.settings);
+    return d;
+  }
+
   async function save() {
     if (!settings) return;
     setSaving(true); setError(null); setMessage(null);
     try {
-      const d = await api.post<Payload>("/api/settings", settings);
-      setPayload(d);
-      setSettings(d.settings);
+      await persistSettings();
       setMessage("Settings saved. They apply to the next run.");
     } catch (e) { setError(String(e)); }
     finally { setSaving(false); }
+  }
+
+  async function saveNotifications() {
+    setSaving(true); setError(null); setMessage(null); setNotifyMessage(null);
+    try {
+      await persistSettings();
+      setNotifyMessage("Notification settings saved.");
+    } catch (e) { setError(String(e)); }
+    finally { setSaving(false); }
+  }
+
+  async function testNotification() {
+    setNotifyBusy(true); setError(null); setNotifyMessage(null); setMessage(null);
+    try {
+      await persistSettings();
+      const r = await api.post<{ ok: boolean; error?: string }>(
+        "/api/settings/notifications/test");
+      if (r.ok) setNotifyMessage("Test message sent to Telegram.");
+      else setError(r.error || "Test message failed.");
+    } catch (e) { setError(String(e)); }
+    finally { setNotifyBusy(false); }
+  }
+
+  async function detectChat() {
+    setNotifyBusy(true); setError(null); setNotifyMessage(null); setMessage(null);
+    try {
+      await persistSettings();
+      const r = await api.post<{
+        ok: boolean; error?: string;
+        chats?: { id: string; label: string; text: string }[];
+      }>("/api/settings/notifications/detect-chat");
+      if (!r.ok) { setError(r.error || "Could not read Telegram chats."); return; }
+      const chats = r.chats || [];
+      if (!chats.length) {
+        setNotifyMessage("No chats found. Send /start to your bot in Telegram, then try again.");
+        return;
+      }
+      const chat = chats[chats.length - 1];
+      upd((s) => { s.notify_telegram_chat_id = chat.id; });
+      await persistSettings({ notify_telegram_chat_id: chat.id });
+      setNotifyMessage(`Found ${chat.label} (${chat.id}) and saved.`);
+    } catch (e) { setError(String(e)); }
+    finally { setNotifyBusy(false); }
   }
 
   async function clearCache() {
@@ -278,6 +337,94 @@ export function SettingsPage() {
           {payload.effective.engine_slots ?? payload.effective.workers} Rust engine
           slot{payload.effective.engine_slots === 1 ? "" : "s"} for
           {" "}{payload.effective.workers} worker{payload.effective.workers === 1 ? "" : "s"}.
+        </p>
+      </Section>
+
+      <Section
+        title="Phone notifications (Telegram)"
+        subtitle="Get alerts on your phone and send commands back to this server. Telegram is two-way; ntfy is one-way only."
+        right={
+          <Toggle
+            value={settings.notify_enabled}
+            onChange={(v) => upd((s) => { s.notify_enabled = v; })}
+            label={settings.notify_enabled ? "On" : "Off"}
+          />
+        }
+      >
+        <div className="form-grid">
+          <Field
+            label="Bot token"
+            hint={payload.notify_token_set
+              ? "Saved. Leave blank to keep the current token."
+              : "Get a token from @BotFather in Telegram, then save it."}
+          >
+            <input
+              type="password"
+              value={settings.notify_telegram_token}
+              autoComplete="off"
+              placeholder={payload.notify_token_set ? "Saved - leave blank to keep" : "123456:ABC..."}
+              onChange={(e) => upd((s) => { s.notify_telegram_token = e.target.value; })}
+            />
+          </Field>
+          <Field
+            label="Chat ID"
+            hint="Send /start to your bot, save the token, then press Detect chat ID."
+          >
+            <input
+              value={settings.notify_telegram_chat_id}
+              placeholder="Your personal chat ID"
+              onChange={(e) => upd((s) => { s.notify_telegram_chat_id = e.target.value; })}
+            />
+          </Field>
+        </div>
+        <div style={{ marginTop: 12, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <button className="btn primary" onClick={saveNotifications} disabled={notifyBusy || saving}>
+            {saving ? "Saving…" : "Save notifications"}
+          </button>
+          <button className="btn" onClick={detectChat} disabled={notifyBusy}>
+            {notifyBusy ? "Talking to Telegram…" : "Detect chat ID"}
+          </button>
+          <button className="btn" onClick={testNotification} disabled={notifyBusy}>
+            Send test message
+          </button>
+        </div>
+        {notifyMessage && <div className="ok-box" style={{ marginTop: 12 }}>{notifyMessage}</div>}
+        <div className="inline-note" style={{ marginTop: 12 }}>
+          <Toggle
+            value={settings.notify_generation}
+            onChange={(v) => upd((s) => { s.notify_generation = v; })}
+            label="Generation started, finished, stopped or failed"
+          />
+        </div>
+        <div className="inline-note" style={{ marginTop: 8 }}>
+          <Toggle
+            value={settings.notify_accept}
+            onChange={(v) => upd((s) => { s.notify_accept = v; })}
+            label="Every accepted strategy (can be noisy on large runs)"
+          />
+        </div>
+        <div className="inline-note" style={{ marginTop: 8 }}>
+          <Toggle
+            value={settings.notify_stress}
+            onChange={(v) => upd((s) => { s.notify_stress = v; })}
+            label="Stress pipeline started and finished"
+          />
+        </div>
+        <div className="inline-note" style={{ marginTop: 8 }}>
+          <Toggle
+            value={settings.notify_mt5}
+            onChange={(v) => upd((s) => { s.notify_mt5 = v; })}
+            label="MT5 parity run started and finished"
+          />
+        </div>
+        <p className="hint" style={{ marginTop: 12 }}>
+          Setup: create a bot with @BotFather, paste its token here, click Save notifications,
+          send /start to the bot, then click Detect chat ID (it saves the chat ID for you). Only the saved
+          chat ID can send commands.
+        </p>
+        <p className="hint">
+          Bot commands: /status, /runs, /templates, /generate [template], /stop [all|stress|mt5],
+          /resume [run_id], /help. /generate starts a saved generation template without deleting old banks.
         </p>
       </Section>
 

@@ -147,7 +147,7 @@ Defaults are editable on the **Validate** page, through `POST /api/stress`, or w
 - Compile an exported EA with MetaEditor and run the strategy tester from the app; the launch is asynchronous (`launch_id`, polled every second).
 - Read the tester report and journal back into the app.
 - Compare the MT5 trade list against ours trade by trade (`src/sqx/parity.py`, `tools/mt5_parity.py`): matched / missing / extra trades, side flips, entry and exit time and price drift in pips.
-- Exported EAs attach the ported indicators with `iCustom` (handle name = indicator id, inputs in MQL5 order). The **Indicator pack** download zips the matching `.mq5` sources plus the shared header, laid out to extract over `File → Open Data Folder`; it needs those sources in `data/sq_source/`.
+- Exported EAs attach the ported indicators with `iCustom` (handle name = indicator id, inputs in MQL5 order). The **Indicator pack** download zips one self-contained `SQX_Indicators` folder with all 54 `.mq5` sources (SQX ports plus MT5 built-ins). Paste that folder into `MQL5/Indicators` and compile the files; EAs find the indicators in that folder, at the Indicators root, or in the folder detected from the MT5 data folder. Sources live in `data/sq_source/`.
 
 Trade-level parity is the acceptance criterion for any execution change: a difference is only "fixed" when the two trade lists agree.
 

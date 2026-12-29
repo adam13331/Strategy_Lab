@@ -2,14 +2,24 @@ import React, { useMemo, useState } from "react";
 import { Badge, Toggle } from "../components";
 import type { Config, IndicatorDef } from "../types";
 
+/* Every non-choice/text parameter gets the full range the indicator allows
+   (catalogue min..max) when the indicator is selected. */
+function fullParamRange(ind: IndicatorDef) {
+  const params: Record<string, { min: number; max: number; step: number;
+    mode?: "random"; value?: number | null }> = {};
+  for (const p of ind.params) {
+    if (p.choices?.length || p.text) continue;
+    params[p.name] = { min: p.min, max: p.max, step: p.step,
+      mode: "random", value: null };
+  }
+  return params;
+}
+
 export function IndicatorsPanel({ config, setConfig, catalogue }: {
   config: Config; setConfig: (c: Config) => void; catalogue: IndicatorDef[];
 }) {
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("All");
-  const [periodMin, setPeriodMin] = useState(7);
-  const [periodMax, setPeriodMax] = useState(21);
-  const [periodStep, setPeriodStep] = useState(2);
   const cats = useMemo(() => ["All", ...Array.from(new Set(catalogue.map((c) => c.category)))], [catalogue]);
   const filtered = catalogue.filter((i) =>
     (cat === "All" || i.category === cat) &&
@@ -20,32 +30,17 @@ export function IndicatorsPanel({ config, setConfig, catalogue }: {
   const update = (fn: (c: Config) => void) => {
     const c = structuredClone(config); fn(c); setConfig(c);
   };
+  const makeSetting = (c: Config, id: string) => {
+    if (!c.indicators[id]) c.indicators[id] = { enabled: false, params: {} };
+    return c.indicators[id];
+  };
   const all = (on: boolean) => update((c) => {
     for (const i of catalogue) {
-      if (c.indicators[i.id]) c.indicators[i.id].enabled = on;
+      const st = makeSetting(c, i.id);
+      st.enabled = on;
+      if (on) st.params = fullParamRange(i);
     }
   });
-
-  function applyPeriods(min: number, max: number, step: number) {
-    update((c) => {
-      for (const ind of catalogue) {
-        const st = c.indicators[ind.id];
-        if (!st) continue;
-        for (const p of ind.params) {
-          if (p.choices?.length) continue;
-          if (!p.integer) continue;
-          if (!st.params[p.name]) continue;
-          // Never go past the range the indicator works with. A period,
-          // hour, mode or price code has its own min/max in the catalogue.
-          const lo = Math.max(min, p.min);
-          const hi = Math.min(max, p.max);
-          if (lo > hi) continue;
-          const s = Math.max(1, step || 1);
-          st.params[p.name] = { min: lo, max: hi, step: s };
-        }
-      }
-    });
-  }
 
   return (
     <>
@@ -65,47 +60,11 @@ export function IndicatorsPanel({ config, setConfig, catalogue }: {
         </div>
       </div>
 
-      <div className="section">
-        <div className="section-head">
-          <div>
-            <h2>Integer periods</h2>
-            <p>One range and step for every indicator's integer parameters, kept inside each parameter's working min/max. Non-integer parameters keep their defaults.</p>
-          </div>
-        </div>
-        <div className="form-grid">
-          <label className="field">
-            <span className="field-label">Min</span>
-            <input type="number" value={periodMin}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                setPeriodMin(v); applyPeriods(v, periodMax, periodStep);
-              }} />
-          </label>
-          <label className="field">
-            <span className="field-label">Max</span>
-            <input type="number" value={periodMax}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                setPeriodMax(v); applyPeriods(periodMin, v, periodStep);
-              }} />
-          </label>
-          <label className="field">
-            <span className="field-label">Step</span>
-            <input type="number" value={periodStep}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                setPeriodStep(v); applyPeriods(periodMin, periodMax, v);
-              }} />
-          </label>
-        </div>
-      </div>
-
       <div className="indicator-grid">
         {filtered.map((ind) => {
-          const st = config.indicators[ind.id];
-          if (!st) return null;
+          const on = !!config.indicators[ind.id]?.enabled;
           return (
-            <div className={`ind-card ${st.enabled ? "" : "off"}`} key={ind.id}>
+            <div className={`ind-card ${on ? "" : "off"}`} key={ind.id}>
               <div className="ind-head">
                 <div>
                   <div className="ind-title">{ind.label}<Badge>{ind.category}</Badge>
@@ -113,8 +72,10 @@ export function IndicatorsPanel({ config, setConfig, catalogue }: {
                   </div>
                   <p>{ind.description}</p>
                 </div>
-                <Toggle value={st.enabled} onChange={(v) => update((c) => {
-                  c.indicators[ind.id].enabled = v;
+                <Toggle value={on} onChange={(v) => update((c) => {
+                  const setting = makeSetting(c, ind.id);
+                  setting.enabled = v;
+                  if (v) setting.params = fullParamRange(ind);
                 })} />
               </div>
               <div className="ind-outputs">

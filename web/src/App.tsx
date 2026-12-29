@@ -56,6 +56,8 @@ export default function App() {
   const [proof, setProof] = useState<{ id?: string; ids?: string[] }>({});
   // Strategies sent from the stress verdicts to the MT5 Backtester page.
   const [mt5Ids, setMt5Ids] = useState<string[] | undefined>(undefined);
+  // A composed portfolio sent from the Portfolio page to the MT5 Backtester.
+  const [mt5Portfolio, setMt5Portfolio] = useState<any | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [auth, setAuth] = useState<AuthStatus | null>(null);
@@ -235,10 +237,16 @@ export default function App() {
         {page === "mt5" && (
           <Mt5BacktestPage
             initialStrategyIds={mt5Ids}
+            initialPortfolio={mt5Portfolio}
             goBanks={(id) => { setBankId(id); setPage("library"); }} />
         )}
         {page === "indicator-parity" && <IndicatorParityPage />}
-        {page === "portfolio" && <PortfolioPage />}
+        {page === "portfolio" && (
+          <PortfolioPage onRunMt5={(p) => {
+            setMt5Portfolio(p);
+            setPage("mt5");
+          }} />
+        )}
         {page === "library" && (
           <BanksPage key={bankId} initialBankId={bankId}
             openRun={(id) => { setBankId(undefined); openRun(id); }}

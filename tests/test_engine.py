@@ -107,6 +107,9 @@ def test_backtest_produces_consistent_results(context):
     assert is_m["trades"] > 0, "expected the synthetic trend rule to trade"
     assert is_m["max_dd"] >= 0
     assert -100.0 <= oos_m["net_return"] <= 10_000.0
+    for key in ("t_score", "t_entry", "t_exit"):
+        assert key in is_m and key in oos_m
+        assert np.isfinite(is_m[key]) and np.isfinite(oos_m[key])
 
     for t in res["trades"][:50]:
         assert t["side"] in ("long", "short")
@@ -172,6 +175,36 @@ def test_segment_metrics_direction():
     m_dn = engine.segment_metrics(dn, 100.0, days, np.array([-10.0]), 1)
     assert m_up["sharpe"] > 0 > m_dn["sharpe"]
     assert m_up["net_return"] > 0 > m_dn["net_return"]
+
+
+def test_t_score_and_entry_exit_edges():
+    given = np.array([1.0, 2.0, 3.0, 4.0])
+    expected = given.mean() / (given.std(ddof=1) / np.sqrt(len(given)))
+    days = np.arange(4) * 86400
+    eq = np.array([101.0, 102.0, 103.0, 104.0])
+    m = engine.segment_metrics(eq, 100.0, days, given, 4,
+                               np.array([0.1, 0.2, -0.1, 0.3]),
+                               np.array([0.2, 0.1, 0.3, 0.4]))
+    assert m["t_score"] == round(float(expected), 3)
+    assert m["t_entry"] > 0 and m["t_exit"] > 0
+    assert engine._t_score(np.array([1.0])) == 0.0
+    assert engine._t_score(np.array([2.0, 2.0, 2.0])) == 0.0
+
+
+class _PriceContext:
+    m1_high = np.array([10.0, 11.0, 12.0])
+    m1_low = np.array([10.0, 11.0, 12.0])
+    m1_close = np.array([10.0, 11.0, 12.0])
+
+
+def test_trade_price_edges_split_entry_and_exit():
+    ctx = _PriceContext()
+    entry_edges, exit_edges = engine._trade_price_edges(
+        ctx, np.array([0, 1]), np.array([2, 2]), np.array([1, -1]),
+        np.array([9.0, 12.0]), np.array([12.0, 9.0]))
+    # Long bars 0..2 average 11; short bars 1..2 average 11.5.
+    assert np.allclose(entry_edges, [(11.0 - 9.0) / 9.0, (12.0 - 11.5) / 12.0])
+    assert np.allclose(exit_edges, [(12.0 - 11.0) / 11.0, (11.5 - 9.0) / 11.5])
 
 
 def _with_orders(spec: dict, orders: list[dict], expiry: int = 10) -> dict:

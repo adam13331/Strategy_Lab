@@ -137,18 +137,35 @@ def _spec() -> dict:
 
 def test_ea_carries_sizing_inputs_and_reasons():
     code = build_ea(_spec(), "parity_1")
-    assert "input ENUM_SQX_SIZING InpSizing    = SQX_RISK_PERCENT;" in code
+    assert "input ENUM_SQX_SIZING InpSizing = SQX_RISK_PERCENT;" in code
     assert "InpLotsPer10K" in code and "InpServerOffsetHours" in code
     assert "double SQX_Lots(double slDist)" in code
     assert "SQX_Close(posTicket, 4)" in code          # exit signal
     assert "IntegerToString(rsn)" in code             # journal reason, not -1
-    assert "trade.Buy(SQX_Lots(slDist)" in code
+    assert "trade.Buy(SQX_Lots(riskDist)" in code
+    assert "InpRiskAtrMult * atr_risk" in code        # risk % works without SL too
+    # Instrument costs and sizes come from the custom symbol, not inputs.
+    for name in ("InpPipSize", "InpContractSize", "InpDigits",
+                 "InpSpreadPips", "InpSlippagePips", "InpCommissionPerLot"):
+        assert f"input " not in "\n".join(
+            line for line in code.splitlines() if name in line)
+    assert "SQX_PipSize()" in code and "SYMBOL_TRADE_CONTRACT_SIZE" in code
+    for group in ("General", "Entry", "Exit", "Management",
+                  "Position sizing (risk management)"):
+        assert f'input group "{group}"' in code
 
 
 def test_portfolio_ea_namespaces_the_new_helpers():
     code = build_portfolio_ea([_spec(), _spec()], ["a", "b"])
     assert "s0_SQX_Lots" in code and "s1_SQX_ExitReason" in code
     assert "s0_OnTick" in code and "s1_OnTick" in code
+    assert "s0_InpRiskAtrPeriod" in code and "s1_InpSizing" in code
+    # One shared header: duplicate enums/properties make MetaEditor fail.
+    assert code.count("enum ENUM_SQX_SIZING") == 1
+    assert code.count("#property version") == 1
+    assert code.count("#include <Trade\\Trade.mqh>") == 1
+    assert 'input group "Strategy 1 [a] - Entry"' in code
+    assert 'input group "Strategy 2 [b] - Entry"' in code
 
 
 # ------------------------------------------------------- tester symbol mapping

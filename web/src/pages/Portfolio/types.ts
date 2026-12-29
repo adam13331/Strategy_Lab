@@ -1,5 +1,3 @@
-import { fmt } from "../../api";
-
 export type StrategyItem = {
   strategy_id: string;
   archive_id?: string;
@@ -15,27 +13,6 @@ export type StrategyItem = {
   monthly_win_rate: number;
   included: boolean;
   reason: string;
-};
-
-export type ProfileRule = {
-  key: string; label: string; op: string; threshold: number;
-  unit: string; weight: number; rule: string;
-};
-export type ProfileDef = {
-  id: string; label: string; subtitle: string;
-  rules: ProfileRule[]; notes: string[]; sources: string[];
-};
-export type ProfileCheck = {
-  key: string; label: string; value: number | null; op: string;
-  threshold: number; default_threshold: number; custom: boolean;
-  unit: string; weight: number; rule: string; enabled?: boolean;
-  ok: boolean; points: number;
-};
-export type ProfileEval = {
-  id: string; label: string; score: number;
-  rules_passed: number; rules_total: number; all_passed: boolean;
-  weight_total?: number;
-  checks: ProfileCheck[];
 };
 
 export type TradeShuffle = {
@@ -54,10 +31,11 @@ export type PropResult = {
 export type Portfolio = {
   id: string;
   label: string;
+  method?: string;
   weights: Record<string, number>;
+  risk_contribution?: Record<string, number>;
   metrics: Record<string, number>;
-  score: number;
-  profile: ProfileEval;
+  oos_metrics?: Record<string, number>;
   equity: { ts: string; equity: number }[];
   trade_shuffle?: TradeShuffle;
   prop?: PropResult;
@@ -70,6 +48,16 @@ export type PropRules = {
   min_trading_days: number;
   max_days: number;
   rounds: number;
+};
+
+export type WeightBound = { min: number; max: number };
+
+export type PortfolioRunPayload = {
+  strategy_ids: string[];
+  weights: Record<string, number>;
+  exposure: number;
+  label: string;
+  symbol?: string;
 };
 
 export type Composed = {
@@ -86,18 +74,12 @@ export type Composed = {
   correlation: { ids: string[]; matrix: (number | null)[][] };
   portfolios: Portfolio[];
   best: string;
-  profile: ProfileDef;
+  weight_bounds?: Record<string, WeightBound>;
+  weight_shuffles?: number;
+  use_vol_target?: boolean;
+  covariance_shrinkage?: number;
+  oos_start?: string | null;
 };
-
-export function checkValue(c: ProfileCheck): string {
-  if (c.value === null || c.value === undefined) return "—";
-  const digits = ["active_days", "months"].includes(c.key) ? 0
-    : c.key.endsWith("_pass_rate") ? 1 : 2;
-  const text = fmt(c.value, digits);
-  if (c.unit === "%") return `${text}%`;
-  if (c.unit) return `${text} ${c.unit}`;
-  return text;
-}
 
 export const METRICS: { key: string; label: string; pct?: boolean; digits?: number }[] = [
   { key: "net_return", label: "Net return", pct: true },
@@ -112,7 +94,3 @@ export const METRICS: { key: string; label: string; pct?: boolean; digits?: numb
   { key: "best_month", label: "Best month", pct: true },
   { key: "worst_month", label: "Worst month", pct: true },
 ];
-
-export function scoreTone(score: number): "good" | "warn" | "bad" {
-  return score >= 70 ? "good" : score >= 50 ? "warn" : "bad";
-}

@@ -102,6 +102,61 @@ def write_catalogue(path: Path) -> None:
     path.write_text("\n".join(lines) + "\n")
 
 
+def _t_score(values: np.ndarray) -> float:
+    """One-sample t-statistic, matching ``engine._t_score``."""
+    arr = np.asarray(values, dtype=np.float64)
+    arr = arr[np.isfinite(arr)]
+    n = len(arr)
+    if n < 2:
+        return 0.0
+    sd = float(arr.std(ddof=1))
+    if not np.isfinite(sd) or sd <= 1e-12:
+        return 0.0
+    return float(arr.mean() / (sd / np.sqrt(n)))
+
+
+def _trade_price_edges(ctx: "Context", entries: np.ndarray, exits: np.ndarray,
+                       sides: np.ndarray, entry_px: np.ndarray,
+                       exit_px: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Entry/exit timing edges, matching ``engine._trade_price_edges``."""
+    n = len(entries)
+    if n == 0:
+        return np.array([], dtype=np.float64), np.array([], dtype=np.float64)
+    prefix = getattr(ctx, "_m1_typ_prefix", None)
+    if prefix is None:
+        typ = (np.asarray(ctx.m1_high, dtype=np.float64)
+               + np.asarray(ctx.m1_low, dtype=np.float64)
+               + np.asarray(ctx.m1_close, dtype=np.float64)) / 3.0
+        if not np.isfinite(typ).all():
+            typ = np.nan_to_num(typ, nan=0.0, posinf=0.0, neginf=0.0)
+        prefix = np.empty(len(typ) + 1, dtype=np.float64)
+        prefix[0] = 0.0
+        np.cumsum(typ, out=prefix[1:])
+        try:
+            ctx._m1_typ_prefix = prefix
+        except Exception:  # noqa: BLE001 - read-only context still works
+            pass
+    lo = np.minimum(entries, exits).astype(np.int64)
+    hi = np.maximum(entries, exits).astype(np.int64)
+    span = (hi - lo + 1).astype(np.float64)
+    avg = (prefix[hi + 1] - prefix[lo]) / span
+    side = sides.astype(np.float64)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        entry_edge = side * (avg - entry_px) / entry_px
+        exit_edge = side * (exit_px - avg) / avg
+    return entry_edge, exit_edge
+
+
+def _fill_t_metrics(metrics: dict[str, Any], pnls: np.ndarray,
+                    entry_edges: np.ndarray, exit_edges: np.ndarray) -> None:
+    """Add the t-score fields the Rust metrics do not carry."""
+    if not metrics:
+        return
+    metrics.setdefault("t_score", round(_t_score(pnls), 3))
+    metrics.setdefault("t_entry", round(_t_score(entry_edges), 3))
+    metrics.setdefault("t_exit", round(_t_score(exit_edges), 3))
+
+
 def result_from_json(res: dict[str, Any], ctx: "Context") -> dict[str, Any]:
     """Turn a Rust result payload into the dict ``engine.run_backtest`` returns."""
     trades = res.get("trades") or []
@@ -123,17 +178,37 @@ def result_from_json(res: dict[str, Any], ctx: "Context") -> dict[str, Any]:
         reasons[k] = int(t[6])
     trade_arrays = (entries, exits, sides, epx, xpx, pnls, reasons)
     counts = res.get("signal_counts") or {}
+    split_day = int(res.get("split_day") or 0)
+    metrics_is = dict(res.get("metrics_is") or {})
+    metrics_oos = dict(res.get("metrics_oos") or {})
+    metrics_all = dict(res.get("metrics_all") or {})
+    if n:
+        entry_days = np.asarray(ctx.m1_day_id, dtype=np.int64)[entries]
+        is_mask = entry_days < split_day
+        oos_mask = ~is_mask
+        entry_edges, exit_edges = _trade_price_edges(
+            ctx, entries, exits, sides, epx, xpx)
+        is_pnls, oos_pnls = pnls[is_mask], pnls[oos_mask]
+        is_ent, is_exit = entry_edges[is_mask], exit_edges[is_mask]
+        oos_ent, oos_exit = entry_edges[oos_mask], exit_edges[oos_mask]
+    else:
+        empty = np.array([], dtype=np.float64)
+        is_pnls = oos_pnls = entry_edges = exit_edges = empty
+        is_ent = is_exit = oos_ent = oos_exit = empty
+    _fill_t_metrics(metrics_is, is_pnls, is_ent, is_exit)
+    _fill_t_metrics(metrics_oos, oos_pnls, oos_ent, oos_exit)
+    _fill_t_metrics(metrics_all, pnls, entry_edges, exit_edges)
     return {
-        "metrics_is": res.get("metrics_is") or {},
-        "metrics_oos": res.get("metrics_oos") or {},
-        "metrics_all": res.get("metrics_all") or {},
+        "metrics_is": metrics_is,
+        "metrics_oos": metrics_oos,
+        "metrics_all": metrics_all,
         "daily_eq": np.asarray(res.get("daily_eq") or [], dtype=np.float64),
         "day_ts": ctx.day_ts,
         "trades": [],
         "trade_arrays": trade_arrays,
         "final_equity": float(res.get("final_equity") or 0.0),
         "max_dd_m1": float(res.get("max_dd_m1") or 0.0),
-        "split_day": int(res.get("split_day") or 0),
+        "split_day": split_day,
         "signal_counts": {
             "long": int(counts.get("long", 0)),
             "short": int(counts.get("short", 0)),

@@ -1,6 +1,6 @@
 import React from "react";
 import { api, dur, pct } from "../../api";
-import { Badge, Empty, ErrorBox, Field, Loading, Num, PageHeader, Section, Tabs, Toggle } from "../../components";
+import { Badge, Empty, ErrorBox, Field, Loading, Num, PageHeader, Section, Seg, Tabs, Toggle } from "../../components";
 import type { BankInfo, Mt5ResultRow, Mt5Run } from "../../types";
 import { Mt5Detail } from "./Results";
 
@@ -28,18 +28,14 @@ const DEFAULTS: Settings = {
 };
 
 type Pick = { strategy_id: string; symbol: string; timeframe: string; label?: string };
-
-const sizingText = (s: any) => {
-  if (!s) return "—";
-  if (s.mode === "risk_percent") return `Risk ${s.risk_percent}%`;
-  if (s.mode === "lot_per_10k") return `${s.lot_per_10k} lots / 10k`;
-  if (s.mode === "fixed_risk") return `$${s.fixed_risk_money} risk`;
-  return `${s.fixed_lot} lots`;
+type PortfolioRun = {
+  strategy_ids: string[]; weights: Record<string, number>;
+  exposure: number; label: string; symbol?: string;
 };
 
 export function Mt5BacktestPage(props: {
   goBanks?: (bankId?: string) => void; initialStrategyId?: string;
-  initialStrategyIds?: string[];
+  initialStrategyIds?: string[]; initialPortfolio?: PortfolioRun;
 }) {
   return (
     <div className="page">
@@ -50,9 +46,10 @@ export function Mt5BacktestPage(props: {
   );
 }
 
-export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyIds }: {
+export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyIds,
+  initialPortfolio }: {
   goBanks?: (bankId?: string) => void; initialStrategyId?: string;
-  initialStrategyIds?: string[];
+  initialStrategyIds?: string[]; initialPortfolio?: PortfolioRun;
 }) {
   const [tab, setTab] = React.useState<"run" | "history">("run");
   const [banks, setBanks] = React.useState<BankInfo[]>([]);
@@ -64,6 +61,7 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
   // when the selected bank does not contain them.
   const [sentIds, setSentIds] = React.useState<string[]>([]);
   const [picked, setPicked] = React.useState<string[]>([]);
+  const [portfolio, setPortfolio] = React.useState<PortfolioRun | null>(null);
   const [settings, setSettings] = React.useState<Settings>(DEFAULTS);
   const [path, setPath] = React.useState("");
   const [check, setCheck] = React.useState<any>(null);
@@ -71,9 +69,12 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
   const [current, setCurrent] = React.useState<Mt5Run | null>(null);
   const [runId, setRunId] = React.useState<string | null>(null);
   const [detailId, setDetailId] = React.useState<string | null>(null);
+  const [verdictFilter, setVerdictFilter] = React.useState<"all" | "pass" | "fail">("all");
   const [error, setError] = React.useState<string | null>(null);
   const [starting, setStarting] = React.useState(false);
   const [streamKey, setStreamKey] = React.useState(0);
+  // A run opened from History is its own result view: hide the run setup.
+  const [historyView, setHistoryView] = React.useState(false);
   const es = React.useRef<EventSource | null>(null);
 
   const set = (patch: Partial<Settings>) => setSettings((s) => ({ ...s, ...patch }));
@@ -84,6 +85,15 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
   }, []);
 
   React.useEffect(() => { refreshRuns(); }, [refreshRuns]);
+
+  const activeRun = runs.find((r) =>
+    ["queued", "running", "stopping"].includes(r.status));
+
+  // Reopen the active test after a reload or navigation instead of showing
+  // a second run form that the backend cannot start.
+  React.useEffect(() => {
+    if (!runId && activeRun) setRunId(activeRun.mt5_run_id);
+  }, [activeRun, runId]);
 
   // The terminal folder is remembered on the server, so the page opens ready
   // to run instead of asking for the MT5 path on every visit.
@@ -149,6 +159,18 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
     if (initialStrategyId && !picked.length) setPicked([initialStrategyId]);
   }, [initialStrategyId]);
 
+  React.useEffect(() => {
+    if (!initialPortfolio) return;
+    setPortfolio(initialPortfolio);
+    setTab("run");
+    setHistoryView(false);
+    setRunId(null);
+    setCurrent(null);
+    setDetailId(null);
+    setPicked([]);
+    if (initialPortfolio.symbol) set({ symbol: initialPortfolio.symbol });
+  }, [initialPortfolio]);
+
   // A selection sent over from the stress pipeline replaces the current one.
   const sentKey = (initialStrategyIds || []).join("|");
   React.useEffect(() => {
@@ -206,13 +228,17 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
   }
 
   async function start() {
-    if (!picked.length) { setError("Select at least one strategy"); return; }
+    if (portfolio) {
+      if (!portfolio.strategy_ids.length) {
+        setError("The portfolio has no strategies"); return;
+      }
+    } else if (!picked.length) {
+      setError("Select at least one strategy"); return;
+    }
     setStarting(true); setError(null);
     try {
-      const start = await api.post<Mt5Run>("/api/mt5/backtest", {
+      const common = {
         path,
-        bank_id: pickFromAll ? "" : bankId,
-        strategy_ids: picked,
         symbol: settings.symbol,
         data_symbol: settings.data_symbol,
         model: settings.model,
@@ -232,7 +258,21 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
           match_window_sec: settings.match_window_sec,
           threshold: settings.threshold,
         },
-      });
+      };
+      const start = portfolio
+        ? await api.post<Mt5Run>("/api/portfolio/backtest", {
+            ...common,
+            strategy_ids: portfolio.strategy_ids,
+            weights: portfolio.weights,
+            exposure: portfolio.exposure,
+            label: portfolio.label,
+          })
+        : await api.post<Mt5Run>("/api/mt5/backtest", {
+            ...common,
+            bank_id: pickFromAll ? "" : bankId,
+            strategy_ids: picked,
+          });
+      setHistoryView(false);
       setRunId(start.mt5_run_id);
       setCurrent(start);
       setDetailId(null);
@@ -276,7 +316,13 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
       (b.similarity ?? -1) - (a.similarity ?? -1));
   }, [current]);
 
+  const shownRows = React.useMemo(() => rows.filter((r) =>
+    verdictFilter === "all" ? true
+      : verdictFilter === "pass" ? r.verdict === "pass"
+      : r.verdict === "fail"), [rows, verdictFilter]);
   const live = !!current && ["queued", "running", "stopping"].includes(current.status);
+  const activeExists = live || !!activeRun;
+  const hideSetup = historyView || activeExists;
   const total = current?.strategies_total
     ?? (current?.settings?.strategy_ids?.length ?? 0);
   const done = current?.strategies_done
@@ -294,7 +340,14 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
           { id: "history", label: "History", count: runs.length },
         ]}
         value={tab}
-        onChange={setTab}
+        onChange={(v) => {
+          if (v === "run") {
+            setHistoryView(false);
+            setRunId(activeRun ? activeRun.mt5_run_id : null);
+            setCurrent(null);
+          }
+          setTab(v);
+        }}
       />
 
       {tab === "history" && (
@@ -321,6 +374,7 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
                       <td>
                         <button className="btn small" onClick={() => {
                           setRunId(r.mt5_run_id); setTab("run"); setDetailId(null);
+                          setHistoryView(true);
                         }}>Open</button>
                       </td>
                     </tr>
@@ -334,7 +388,24 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
 
       {tab === "run" && (
         <>
-          {!live && (
+          {!hideSetup && portfolio && (
+          <Section title="1 · Portfolio"
+            subtitle="The composed portfolio from the Portfolio page. One multi-strategy EA runs in MT5 on one chart symbol.">
+            <div className="callout" style={{ marginBottom: 12 }}>
+              <b>{portfolio.label}</b> · {portfolio.strategy_ids.length} strategies
+              {" "}· exposure {settings.use_strategy_sizing ? portfolio.exposure : `${portfolio.exposure} · fixed lot`}
+              <button className="btn small" style={{ marginLeft: 12 }}
+                onClick={() => setPortfolio(null)}>Use bank strategies instead</button>
+            </div>
+            <div className="chips">
+              {Object.entries(portfolio.weights).map(([sid, w]) => (
+                <Badge key={sid} tone="neutral">{sid.slice(-8)} · {(w * 100).toFixed(1)}%</Badge>
+              ))}
+            </div>
+          </Section>
+          )}
+
+          {!hideSetup && !portfolio && (
           <Section title="1 · Strategies"
             subtitle="Survivors of a validation bank, or any generated strategy when a bank has none.">
             {sentIds.length > 0 && (
@@ -408,7 +479,7 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
           </Section>
           )}
 
-          {!live && (
+          {!hideSetup && (
           <Section title="2 · Tester"
             subtitle="One terminal, one strategy at a time. Signals use the strategy timeframe; fills always walk M1.">
             <div className="form-grid">
@@ -494,15 +565,15 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
                   onChange={(v) => set({ threshold: v })} /></Field>
             </div>
             <div className="row-actions" style={{ marginTop: 14 }}>
-              <button className="btn primary" disabled={starting || live || !picked.length}
-                onClick={start}>{starting ? "Starting…" : `Run ${picked.length} in MT5`}</button>
+              <button className="btn primary" disabled={starting || live || (!portfolio && !picked.length)}
+                onClick={start}>{starting ? "Starting…" : portfolio ? "Run portfolio in MT5" : `Run ${picked.length} in MT5`}</button>
               {canResume && <button className="btn primary" onClick={resumeRun}>Resume</button>}
             </div>
             <ErrorBox error={error} />
           </Section>
           )}
 
-          {live && !current?.results?.length && !current?.recent?.length && (
+          {activeExists && !current?.results?.length && !current?.recent?.length && (
             <Loading what="MT5 tester is running" />
           )}
 
@@ -539,41 +610,42 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
 
               <ErrorBox error={error} />
 
+              <div className="head-actions" style={{ marginBottom: 10 }}>
+                <span className="muted small">Show</span>
+                <Seg value={verdictFilter} small
+                  options={[{ value: "all", label: "Both" },
+                    { value: "pass", label: "Passed" },
+                    { value: "fail", label: "Failed" }]}
+                  onChange={setVerdictFilter} />
+                <span className="muted small">{shownRows.length} of {rows.length}</span>
+              </div>
+
               <div className="table-wrap scroll-pane">
                 <table className="table">
                   <thead><tr>
-                    <th>Strategy</th><th>Sizing</th><th>Verdict</th><th className="num">Similarity</th>
-                    <th className="num">Trades SQX</th><th className="num">Trades MT5</th>
-                    <th className="num">Matched</th><th className="num">Equity corr.</th><th />
+                    <th>Strategy</th><th>Verdict</th><th className="num">Similarity</th><th />
                   </tr></thead>
                   <tbody>
-                    {rows.map((r) => {
-                      const counts = r.summary?.py ? (r.parity?.counts || {}) : {};
-                      const detail = r.parity || {};
-                      return (
-                        <tr key={r.strategy_id}>
-                          <td className="mono">{r.strategy_id}</td>
-                          <td>{sizingText(r.parity?.sizing)}</td>
-                          <td>
-                            {r.verdict
-                              ? <Badge tone={r.verdict === "pass" ? "good" : "bad"}>{r.verdict}</Badge>
-                              : <Badge tone="neutral">{r.status}</Badge>}
-                          </td>
-                          <td className="num">{pct(r.similarity ?? null, 1)}</td>
-                          <td className="num">{r.summary?.py?.trades ?? "—"}</td>
-                          <td className="num">{r.summary?.mt5?.trades ?? "—"}</td>
-                          <td className="num">{counts.matched ?? "—"}</td>
-                          <td className="num">{pct(r.summary?.equity_correlation ?? null, 1)}</td>
-                          <td>
-                            <button className="btn small" onClick={() => setDetailId(r.strategy_id)}>
-                              Trade diff
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {!rows.length && (
-                      <tr><td colSpan={9} className="muted">Waiting for the first strategy…</td></tr>
+                    {shownRows.map((r) => (
+                      <tr key={r.strategy_id}>
+                        <td className="mono">{r.strategy_id}</td>
+                        <td>
+                          {r.verdict
+                            ? <Badge tone={r.verdict === "pass" ? "good" : "bad"}>{r.verdict}</Badge>
+                            : <Badge tone="neutral">{r.status}</Badge>}
+                        </td>
+                        <td className="num">{pct(r.similarity ?? null, 1)}</td>
+                        <td>
+                          <button className="btn small" onClick={() => setDetailId(r.strategy_id)}>
+                            Details
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    {!shownRows.length && (
+                      <tr><td colSpan={4} className="muted">
+                        {rows.length ? "No strategy matches this filter." : "Waiting for the first strategy…"}
+                      </td></tr>
                     )}
                   </tbody>
                 </table>

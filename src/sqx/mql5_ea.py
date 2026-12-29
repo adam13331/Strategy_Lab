@@ -55,6 +55,11 @@ def _num(value: Any) -> str:
         return "0"
 
 
+def _mql5_string(value: Any) -> str:
+    text = str(value)
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 # The shipped SQ indicator sources, used to find out how many inputs each
 # MQL5 indicator really declares. Passing an argument an indicator does not
 # have makes iCustom fail to load it (SqKAMA has no applied-price input).
@@ -81,6 +86,22 @@ def _mql5_input_count(indicator: str) -> int | None:
         text = raw.decode("utf-8", errors="ignore")
     return sum(1 for line in text.splitlines()
                if line.strip().startswith(("input ", "sinput ")))
+
+
+def _resource_paths(indicator: str, indicator_dir: str = "") -> list[str]:
+    """iCustom paths to try: configured folder, root, then the pack folder."""
+    prefix = indicator_dir.strip().strip("\\/")
+    paths: list[str] = []
+    if prefix:
+        paths.append(f"{prefix}\\{indicator}")
+    paths.append(indicator)
+    if prefix != "SQX_Indicators":
+        paths.append(f"SQX_Indicators\\{indicator}")
+    out: list[str] = []
+    for path in paths:
+        if path not in out:
+            out.append(path)
+    return out
 
 
 def indicator_names(spec: dict[str, Any]) -> list[str]:
@@ -210,7 +231,7 @@ def _magic(strategy_id: str) -> int:
 
 
 def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
-             indicator_dir: str = "") -> str:
+             indicator_dir: str = "", group_prefix: str = "") -> str:
     """Render an EA. ``indicator_dir`` is the folder under MQL5/Indicators
     that holds the exported SQX indicators (empty when they sit in the root)."""
     spec = sanitize_spec(spec)
@@ -354,40 +375,114 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
     start_hour = int(session.get("start_hour", 0))
     end_hour = int(session.get("end_hour", 23))
     days = session.get("days", [0, 1, 2, 3, 4]) or []
+    cooldown_val = int(ex.get("cooldown_bars", 0) or 0)
+    reverse = (ex.get("opposite_signal") or "ignore") == "reverse"
 
-    # ATR periods actually needed by SL, TP and trailing.
-    atr_periods: set[int] = set()
-    for pol, on in ((sl, sl.get("type") == "atr"),
-                    (tp, tp.get("type") == "atr"),
-                    (tr, tr.get("mode") == "use")):
-        if on:
-            atr_periods.add(int(pol.get("atr_period", 14) or 14))
-    # trailing_period is referenced in the (possibly disabled) trailing block,
-    # so its handle/variable must always exist.
-    atr_periods.add(int(tr.get("atr_period", 14) or 14))
+    sl_enabled = sl.get("mode") not in (None, "none")
+    tp_enabled = tp.get("mode") not in (None, "none")
+    trail_enabled = tr.get("mode") == "use"
+    sl_type = sl.get("type") if sl_enabled else None
+    tp_type = tp.get("type") if tp_enabled else None
+    sl_pips = _num(sl.get("pips", 0) or 0)
+    tp_pips = _num(tp.get("pips", 0) or 0)
+    sl_atr_period = int(sl.get("atr_period", 14) or 14)
+    sl_atr_mult = _num(sl.get("atr_mult", 1) or 1)
+    tp_atr_period = int(tp.get("atr_period", 14) or 14)
+    tp_atr_mult = _num(tp.get("atr_mult", 1) or 1)
+    trail_atr_period = int(tr.get("atr_period", 14) or 14)
+    trail_atr_mult = _num(tr.get("atr_mult", 1) or 1)
 
-    def policy_dist(pol: dict[str, Any]) -> str:
-        if pol.get("mode") in (None, "none"):
+    # Indicator parameters become inputs, grouped by entry/exit usage.
+    entry_keys = {(ref.block, tuple(sorted(ref.params.items())))
+                  for rule in long_rules + short_rules
+                  for ref in rule.refs()}
+    exit_keys = {(ref.block, tuple(sorted(ref.params.items())))
+                 for rule in exit_long_rules + exit_short_rules
+                 for ref in rule.refs()}
+
+    def ref_params(ref: conditions.Ref) -> list[Any]:
+        ind = INDICATORS[ref.block]
+        params = list(ind.params)
+        declared = _mql5_input_count(ref.block)
+        if declared:
+            params = params[:declared]
+        return params
+
+    def param_default(ref: conditions.Ref, p: Any) -> str:
+        value = ref.params.get(p.name, p.default)
+        if p.name.lower() == "price":
+            fixed = _FIXED_APPLIED_PRICE.get(ref.block)
+            if fixed is not None:
+                return str(int(fixed))
+            try:
+                code = int(round(float(value)))
+            except (TypeError, ValueError):
+                code = 1
+            return str(code if 1 <= code <= 7 else 1)
+        if p.choices or p.text:
+            return _mql5_string(value)
+        if p.integer:
+            try:
+                return str(int(round(float(value))))
+            except (TypeError, ValueError):
+                return str(int(p.default))
+        return _num(value)
+
+    ref_input_names: dict[int, list[str]] = {}
+    indicator_inputs: dict[str, list[tuple[str, str, str, str]]] = {
+        "Entry": [], "Exit": []}
+    for i, ref in enumerate(unique):
+        key = (ref.block, tuple(sorted(ref.params.items())))
+        in_entry = key in entry_keys
+        in_exit = key in exit_keys
+        role = "Entry" if in_entry else "Exit"
+        used = "entry + exit" if (in_entry and in_exit) else role.lower()
+        names: list[str] = []
+        for p in ref_params(ref):
+            var = f"Inp{role}{i}_{_safe(ref.block)}_{_safe(p.name)}"
+            typ = ("string" if (p.choices or p.text)
+                   else "int" if p.integer else "double")
+            default = param_default(ref, p)
+            label = p.label or p.name
+            indicator_inputs[role].append(
+                (typ, var, default, f"{ref.block} {label} ({used})"))
+            names.append(var)
+        ref_input_names[i] = names
+
+    atr_roles = ["risk"]
+    if sl_enabled and sl_type == "atr":
+        atr_roles.append("sl")
+    if tp_enabled and tp_type == "atr":
+        atr_roles.append("tp")
+    if trail_enabled:
+        atr_roles.append("trail")
+    atr_period_vars = {"risk": "InpRiskAtrPeriod", "sl": "InpSLAtrPeriod",
+                       "tp": "InpTPAtrPeriod", "trail": "InpTrailAtrPeriod"}
+    atr_mult_vars = {"risk": "InpRiskAtrMult", "sl": "InpSLAtrMult",
+                     "tp": "InpTPAtrMult", "trail": "InpTrailAtrMult"}
+
+    def policy_dist(kind: str, pol: dict[str, Any]) -> str:
+        if not ((kind == "sl" and sl_enabled) or (kind == "tp" and tp_enabled)):
             return "0"
         if pol.get("type") == "fixed":
-            return f"(({_num(pol.get('pips', 0))}) * InpPipSize)"
+            return f"(Inp{kind.upper()}Pips * SQX_PipSize())"
         if pol.get("type") == "atr":
-            period = int(pol.get("atr_period", 14) or 14)
-            return f"({_num(pol.get('atr_mult', 1))} * atr_{period})"
+            return f"({atr_mult_vars[kind]} * atr_{kind})"
         return "0"
 
-    sl_expr = policy_dist(sl)
-    tp_expr = policy_dist(tp)
-    trailing_on = "true" if tr.get("mode") == "use" else "false"
-    trailing_mult = _num(tr.get("atr_mult", 1))
-    trailing_period = int(tr.get("atr_period", 14) or 14)
+    sl_expr = policy_dist("sl", sl)
+    tp_expr = policy_dist("tp", tp)
+    trailing_on = "InpUseTrailing" if trail_enabled else "false"
+    trail_dist_expr = (f"({atr_mult_vars['trail']} * atr_trail)"
+                       if trail_enabled else "0")
+    sl_on = "InpUseStopLoss" if sl_enabled else "false"
+    tp_on = "InpUseTakeProfit" if tp_enabled else "false"
 
-    if start_hour == end_hour:
-        session_check = "true"
-    elif start_hour < end_hour:
-        session_check = f"(hour >= {start_hour} && hour < {end_hour})"
-    else:
-        session_check = f"(hour >= {start_hour} || hour < {end_hour})"
+    session_check = (
+        "(InpSessionStartHour == InpSessionEndHour ? true : "
+        "(InpSessionStartHour < InpSessionEndHour ? "
+        "(hour >= InpSessionStartHour && hour < InpSessionEndHour) : "
+        "(hour >= InpSessionStartHour || hour < InpSessionEndHour)))")
     if days:
         # SQX day 0 = Monday; MqlDateTime.day_of_week 0 = Sunday.
         mql_days = sorted({(int(d) + 1) % 7 for d in days})
@@ -395,12 +490,8 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
     else:
         day_check = "true"
 
-    reverse = (ex.get("opposite_signal") or "ignore") == "reverse"
-
     prefix = indicator_dir.strip().strip("\\/")
     fixed_lot = _num(risk.get("fixed_lot", 0.1) or 0.1)
-    # Sizing mode baked in as the input default; the tester's .set overrides it,
-    # so one compiled EA can be re-run at another method without a recompile.
     sizing_mode = str(risk.get("sizing") or "fixed_lot").strip().lower()
     if sizing_mode not in ("fixed_lot", "risk_percent", "lot_per_10k", "fixed_risk"):
         sizing_mode = "fixed_lot"
@@ -424,46 +515,73 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
     add("#include <Trade\\Trade.mqh>")
     add("")
     add("CTrade trade;")
-    add("")
-    tf_const = TF_ENUM.get(str(plan_tf).upper(), "PERIOD_CURRENT")
-    add('input string          InpSymbol    = "";              // Symbol (empty = chart symbol)')
-    add(f"input ENUM_TIMEFRAMES InpTimeframe = {tf_const};  // Signal timeframe (generated on {plan_tf})")
     add("enum ENUM_SQX_SIZING { SQX_FIXED_LOT=0, SQX_RISK_PERCENT=1, SQX_LOT_PER_10K=2, SQX_FIXED_RISK=3 };")
     add("")
-    add(f"input double          InpLots      = {fixed_lot};      // Fixed lot size")
-    add(f"input ENUM_SQX_SIZING InpSizing    = {sizing_enum};  // Position sizing")
-    add(f"input double          InpRiskPercent = {risk_pct};    // Risk % per trade (needs a stop loss)")
-    add(f"input double          InpLotsPer10K  = {lot_per_10k};    // Lots per 10k balance (no stop loss)")
-    add(f"input double          InpFixedRiskMoney = {fixed_risk_money};  // Fixed money risked per trade (needs a stop loss)")
+    tf_const = TF_ENUM.get(str(plan_tf).upper(), "PERIOD_CURRENT")
+
+    def group(name: str) -> None:
+        add(f"input group {_mql5_string(group_prefix + name)}")
+
+    group("General")
+    add('input string          InpSymbol    = "";              // Symbol (empty = chart symbol)')
+    add(f"input ENUM_TIMEFRAMES InpTimeframe = {tf_const};  // Signal timeframe (generated on {plan_tf})")
     add("input int             InpServerOffsetHours = 0;      // Broker time minus data time (hours)")
     add(f"input int             InpMagic     = {_magic(strategy_id)};  // Magic number")
     add("input ulong           InpDeviation = 30;               // Max deviation (points)")
-    # instrument / cost inputs (baked from the stored instrument record, or
-    # inferred when the symbol has none; overridable in the tester)
-    from .store import store as _store
-    try:
-        _inst = _store.instrument(plan_symbol) if plan_symbol else None
-    except Exception:  # noqa: BLE001 - export must work without a database
-        _inst = None
-    inst = _inst or infer(plan_symbol or "UNKNOWN")
-    pip_size_val = float(inst["pip_size"])
-    contract_val = float(inst["contract_size"])
-    digits_val = int(inst["digits"])
-    spread_val = float((risk.get("spread_pips", 0) or 0))
-    slip_val = float((risk.get("slippage_pips", 0) or 0))
-    comm_val = float((risk.get("commission_per_lot", 0) or 0))
-    # The engine counts the cooldown in its base M1 bars; the EA now runs its
-    # state machine on M1 bars too, so the number is used unchanged.
-    cooldown_val = int(ex.get("cooldown_bars", 0) or 0)
-    add(f"input double          InpPipSize        = {_num(pip_size_val)};  // Pip size (instrument)")
-    add(f"input double          InpContractSize   = {_num(contract_val)};  // Contract size (units/price point)")
-    add(f"input int             InpDigits        = {digits_val};         // Price digits (instrument)")
-    add(f"input double          InpSpreadPips     = {_num(spread_val)};    // Spread (pips)")
-    add(f"input double          InpSlippagePips  = {_num(slip_val)};     // Slippage (pips)")
-    add(f"input double          InpCommissionPerLot = {_num(comm_val)};  // Commission per lot")
-    add(f"input int             InpCooldownBars   = {cooldown_val};      // Cooldown (signal bars)")
     add("input bool            InpJournal   = true;             // Write a trade journal")
     add('input string          InpTradesFile = "";             // Journal name (empty = sqx_<magic>_trades.csv)')
+    add("")
+
+    group("Entry")
+    allow_long_default = "true" if direction in ("long", "both") else "false"
+    allow_short_default = "true" if direction in ("short", "both") else "false"
+    add(f"input bool            InpTradeLong = {allow_long_default};  // Allow long entries")
+    add(f"input bool            InpTradeShort = {allow_short_default};  // Allow short entries")
+    for typ, var, default, comment in indicator_inputs["Entry"]:
+        add(f"input {typ:<7} {var} = {default}; // {comment}")
+    add("")
+
+    group("Exit")
+    add("input bool            InpUseExitSignals = true;  // Use exit signal rules")
+    for typ, var, default, comment in indicator_inputs["Exit"]:
+        add(f"input {typ:<7} {var} = {default}; // {comment}")
+    add("")
+
+    group("Management")
+    if sl_enabled:
+        add("input bool            InpUseStopLoss = true;  // Use stop loss")
+        if sl_type == "fixed":
+            add(f"input double          InpSLPips = {sl_pips};  // Stop loss (pips)")
+        elif sl_type == "atr":
+            add(f"input int             InpSLAtrPeriod = {sl_atr_period};  // Stop loss ATR period")
+            add(f"input double          InpSLAtrMult = {sl_atr_mult};  // Stop loss ATR multiple")
+    if tp_enabled:
+        add("input bool            InpUseTakeProfit = true;  // Use take profit")
+        if tp_type == "fixed":
+            add(f"input double          InpTPPips = {tp_pips};  // Take profit (pips)")
+        elif tp_type == "atr":
+            add(f"input int             InpTPAtrPeriod = {tp_atr_period};  // Take profit ATR period")
+            add(f"input double          InpTPAtrMult = {tp_atr_mult};  // Take profit ATR multiple")
+    if trail_enabled:
+        add("input bool            InpUseTrailing = true;  // Use trailing stop")
+        add(f"input int             InpTrailAtrPeriod = {trail_atr_period};  // Trailing ATR period")
+        add(f"input double          InpTrailAtrMult = {trail_atr_mult};  // Trailing ATR multiple")
+    add(f"input int             InpMaxBarsInTrade = {max_bars};  // Max bars in trade (M1 bars)")
+    add(f"input int             InpCooldownBars = {cooldown_val};  // Cooldown after exit (M1 bars)")
+    add(f"input bool            InpCloseAtSessionEnd = {str(close_session).lower()};  // Close at session end")
+    add(f"input int             InpSessionStartHour = {start_hour};  // Session start hour")
+    add(f"input int             InpSessionEndHour = {end_hour};  // Session end hour")
+    add(f"input bool            InpReverseOnOpposite = {str(reverse).lower()};  // Reverse on opposite signal")
+    add("")
+
+    group("Position sizing (risk management)")
+    add(f"input ENUM_SQX_SIZING InpSizing = {sizing_enum};  // Position sizing")
+    add(f"input double          InpLots = {fixed_lot};  // Fixed lot size")
+    add(f"input double          InpRiskPercent = {risk_pct};  // Risk % per trade")
+    add(f"input double          InpLotsPer10K = {lot_per_10k};  // Lots per 10k balance (fallback)")
+    add(f"input double          InpFixedRiskMoney = {fixed_risk_money};  // Fixed money risked per trade")
+    add("input int             InpRiskAtrPeriod = 14;  // Fallback ATR period (when no stop loss)")
+    add("input double          InpRiskAtrMult = 2.0;  // Fallback ATR stop multiple (when no stop loss)")
     add("")
     add('string SYM() { return (InpSymbol == "" ? _Symbol : InpSymbol); }')
     add("")
@@ -502,22 +620,48 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
     add("}")
     add("")
     add("//--- Position sizing ---------------------------------------------")
+    add("int SQX_Digits()")
+    add("{")
+    add("   return (int)SymbolInfoInteger(SYM(), SYMBOL_DIGITS);")
+    add("}")
+    add("double SQX_Point()")
+    add("{")
+    add("   double pt = SymbolInfoDouble(SYM(), SYMBOL_POINT);")
+    add("   if(pt <= 0.0) pt = MathPow(10.0, -SQX_Digits());")
+    add("   return pt;")
+    add("}")
+    add("double SQX_PipSize()")
+    add("{")
+    add("   int digits = SQX_Digits();")
+    add("   double pt = SQX_Point();")
+    add("   if(digits == 3 || digits == 5) return pt * 10.0;")
+    add("   return pt;")
+    add("}")
+    add("double SQX_ContractSize()")
+    add("{")
+    add("   double cs = SymbolInfoDouble(SYM(), SYMBOL_TRADE_CONTRACT_SIZE);")
+    add("   return (cs > 0.0 ? cs : 1.0);")
+    add("}")
+    add("")
     add("double SQX_PipValue()")
     add("{")
+    add("   double pip = SQX_PipSize();")
+    add("   if(pip <= 0.0) return 0.0;")
     add("   double ts = SymbolInfoDouble(SYM(), SYMBOL_TRADE_TICK_SIZE);")
     add("   double tv = SymbolInfoDouble(SYM(), SYMBOL_TRADE_TICK_VALUE);")
-    add("   if(ts > 0.0 && tv > 0.0 && InpPipSize > 0.0) return tv * (InpPipSize / ts);")
-    add("   return InpPipSize * InpContractSize;")
+    add("   if(ts > 0.0 && tv > 0.0) return tv * (pip / ts);")
+    add("   return pip * SQX_ContractSize();")
     add("}")
     add("")
     add("double SQX_Lots(double slDist)")
     add("{")
     add("   double balance = AccountInfoDouble(ACCOUNT_BALANCE);")
     add("   double lots = InpLots;")
+    add("   double pip = SQX_PipSize();")
     add("   if(InpSizing == SQX_RISK_PERCENT)")
     add("   {")
     add("      double pipv = SQX_PipValue();")
-    add("      double slPips = (InpPipSize > 0.0 ? slDist / InpPipSize : 0.0);")
+    add("      double slPips = (pip > 0.0 ? slDist / pip : 0.0);")
     add("      if(balance > 0.0 && slPips > 0.0 && pipv > 0.0)")
     add("         lots = balance * InpRiskPercent / 100.0 / (slPips * pipv);")
     add("      else if(balance > 0.0 && InpLotsPer10K > 0.0)")
@@ -530,7 +674,7 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
     add("   else if(InpSizing == SQX_FIXED_RISK)")
     add("   {")
     add("      double pipv = SQX_PipValue();")
-    add("      double slPips = (InpPipSize > 0.0 ? slDist / InpPipSize : 0.0);")
+    add("      double slPips = (pip > 0.0 ? slDist / pip : 0.0);")
     add("      if(slPips > 0.0 && pipv > 0.0)")
     add("         lots = InpFixedRiskMoney / (slPips * pipv);")
     add("      else if(balance > 0.0 && InpLotsPer10K > 0.0)")
@@ -587,7 +731,7 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
     add("{")
     add("   for(int i = 0; i < g_rsn_n; i++)")
     add("      if((long)g_rsn_id[i] == posId) return g_rsn_code[i];")
-    add("   double tol = InpPipSize * 0.5;")
+    add("   double tol = SQX_PipSize() * 0.5;")
     add("   for(int i = 0; i < g_trk_n; i++)")
     add("   {")
     add("      if((long)g_trk_id[i] != posId) continue;")
@@ -662,10 +806,10 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
     add('         double _swap = HistoryDealGetDouble(ticket, DEAL_SWAP);')
     add('         double _profit = HistoryDealGetDouble(ticket, DEAL_PROFIT) + _com + _swap;')
     add('         int rsn = SQX_ExitReason((long)posid, px, '
-        + ('true' if trailing_on == "true" else 'false') + ');')
+        + trailing_on + ');')
     add('         FileWrite(h, (string)posid, (string)in_time[k], (string)t, side,')
-    add("                   DoubleToString(in_price[k], _Digits),")
-    add("                   DoubleToString(px, _Digits),")
+    add("                   DoubleToString(in_price[k], SQX_Digits()),")
+    add("                   DoubleToString(px, SQX_Digits()),")
     add("                   DoubleToString(in_lots[k], 2),")
     add("                   DoubleToString(_com, 2), DoubleToString(_swap, 2),")
     add("                   DoubleToString(_profit, 2), IntegerToString(rsn), SYM(),")
@@ -680,26 +824,30 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
     add("")
     for i, ref in enumerate(unique):
         add(f"int h_{i} = INVALID_HANDLE;  // {ref.block}")
-    for period in sorted(atr_periods):
-        add(f"int h_atr_{period} = INVALID_HANDLE;")
+    for role in atr_roles:
+        add(f"int h_atr_{role} = INVALID_HANDLE;")
     add("")
     for ui, bi in buffer_keys:
         add(f"double buf_{ui}_{bi}[{3 + buffer_shift(ui)}];")
     add("")
     add("int OnInit()")
     add("{")
+    def add_icustom(var: str, block: str, args: str) -> None:
+        for k, path in enumerate(_resource_paths(block, indicator_dir)):
+            res = path.replace("\\", "\\\\")
+            if k == 0:
+                add(f'   {var} = iCustom(SYM(), InpTimeframe, "{res}"{args});')
+            else:
+                add(f'   if({var} == INVALID_HANDLE) {var} = iCustom(SYM(), InpTimeframe, "{res}"{args});')
+        add(f'   if({var} == INVALID_HANDLE) Print("SQX: could not attach {block}");')
+
     for i, ref in enumerate(unique):
-        resource = f"{prefix}\\{ref.block}" if prefix else ref.block
-        resource = resource.replace("\\", "\\\\")
-        params = _params_list(ref)
+        params = ", ".join(ref_input_names.get(i, []))
         args = f", {params}" if params else ""
-        add(f'   h_{i} = iCustom(SYM(), InpTimeframe, "{resource}"{args});')
-        add(f'   if(h_{i} == INVALID_HANDLE) Print("SQX: could not attach {ref.block}");')
-    atr_res = f"{prefix}\\SqATR" if prefix else "SqATR"
-    atr_res = atr_res.replace("\\", "\\\\")
-    for period in sorted(atr_periods):
-        add(f'   h_atr_{period} = iCustom(SYM(), InpTimeframe, "{atr_res}", {period});')
-        add(f'   if(h_atr_{period} == INVALID_HANDLE) Print("SQX: could not attach SqATR");')
+        add_icustom(f"h_{i}", ref.block, args)
+    for role in atr_roles:
+        period_var = atr_period_vars[role]
+        add_icustom(f"h_atr_{role}", "SqATR", f", {period_var}")
     add("   trade.SetExpertMagicNumber(InpMagic);")
     add("   trade.SetDeviationInPoints(InpDeviation);")
     add("   return INIT_SUCCEEDED;")
@@ -724,8 +872,8 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
     add("   static bool exitShortSignal = false;")
     add("   static double slLevel = 0.0;")
     add("   static double trailLevel = 0.0;")
-    for period in sorted(atr_periods):
-        add(f"   static double atr_{period} = 0.0;")
+    for role in atr_roles:
+        add(f"   static double atr_{role} = 0.0;")
     add("")
     add("   datetime curM1 = iTime(SYM(), PERIOD_M1, 0);")
     add("   if(curM1 == 0) return;")
@@ -760,12 +908,8 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
     # Trailing moves once per M1 bar, from the previous bar's close and the ATR
     # known at the start of that bar (the engine's end-of-bar update).  This
     # runs before the new signal bar refreshes ATR so the two timelines match.
-    allow_long = "true" if direction in ("long", "both") else "false"
-    allow_short = "true" if direction in ("short", "both") else "false"
-    sl_on = "true" if sl.get("mode") not in (None, "none") else "false"
-    tp_on = "true" if tp.get("mode") not in (None, "none") else "false"
-    trail_dist_expr = (f"({trailing_mult} * atr_{trailing_period})"
-                       if trailing_on == "true" else "0")
+    allow_long = "InpTradeLong"
+    allow_short = "InpTradeShort"
     add(f"   if(newM1Bar && posTicket != 0 && {trailing_on})")
     add("   {")
     add(f"      double trailDist = {trail_dist_expr};")
@@ -809,11 +953,11 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
         # bars for the deepest shifted condition.
         add(f"      if(CopyBuffer(h_{ui}, {bi}, 1, {3 + buffer_shift(ui)}, buf_{ui}_{bi}) <= 0) return;")
     add("")
-    for period in sorted(atr_periods):
-        add(f"      if(h_atr_{period} != INVALID_HANDLE)")
+    for role in atr_roles:
+        add(f"      if(h_atr_{role} != INVALID_HANDLE)")
         add("      {")
-        add(f"         double ab_{period}[];")
-        add(f"         if(CopyBuffer(h_atr_{period}, 0, 1, 1, ab_{period}) > 0) atr_{period} = ab_{period}[0];")
+        add(f"         double ab_{role}[];")
+        add(f"         if(CopyBuffer(h_atr_{role}, 0, 1, 1, ab_{role}) > 0) atr_{role} = ab_{role}[0];")
         add("      }")
     add("")
     add(f"      longSignal = ({long_expr});")
@@ -837,24 +981,21 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
     add("   if(posTicket != 0)")
     add("   {")
     add("      long posType = (long)PositionGetInteger(POSITION_TYPE);")
-    if close_session and start_hour != end_hour:
-        add(f"      if(hour == {end_hour} && minute == 0 && dayOk)")
-        add("      {")
-        add("         eaClosing = true;")
-        add("         SQX_Close(posTicket, 6);")
-        add("         cooldownUntil = barIndex + InpCooldownBars;")
-        add("         posTicket = 0;")
-        add("      }")
-        add("      else")
-    if max_bars > 0:
-        add(f"      if(({max_bars}) > 0 && (barIndex - entryBar) >= {max_bars})")
-        add("      {")
-        add("         eaClosing = true;")
-        add("         SQX_Close(posTicket, 7);")
-        add("         cooldownUntil = barIndex + InpCooldownBars;")
-        add("         posTicket = 0;")
-        add("      }")
-    add("      if(posTicket != 0 && newSignalBar)")
+    add("      if(InpCloseAtSessionEnd && InpSessionStartHour != InpSessionEndHour && hour == InpSessionEndHour && minute == 0 && dayOk)")
+    add("      {")
+    add("         eaClosing = true;")
+    add("         SQX_Close(posTicket, 6);")
+    add("         cooldownUntil = barIndex + InpCooldownBars;")
+    add("         posTicket = 0;")
+    add("      }")
+    add("      else if(InpMaxBarsInTrade > 0 && (barIndex - entryBar) >= InpMaxBarsInTrade)")
+    add("      {")
+    add("         eaClosing = true;")
+    add("         SQX_Close(posTicket, 7);")
+    add("         cooldownUntil = barIndex + InpCooldownBars;")
+    add("         posTicket = 0;")
+    add("      }")
+    add("      if(posTicket != 0 && newSignalBar && InpUseExitSignals)")
     add("      {")
     add("         if((posType == POSITION_TYPE_BUY && exitLongSignal)")
     add("            || (posType == POSITION_TYPE_SELL && exitShortSignal))")
@@ -864,22 +1005,19 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
     add("            cooldownUntil = barIndex + InpCooldownBars;")
     add("            posTicket = 0;")
     add("         }")
-    if reverse:
-        add("         else if(entryOk && ((posType == POSITION_TYPE_BUY && shortSignal)")
-        add("            || (posType == POSITION_TYPE_SELL && longSignal)))")
-        add("         {")
-        add("            eaClosing = true;")
-        add("            SQX_Close(posTicket, 5);")
-        add("            cooldownUntil = barIndex - 1;")
-        add("            posTicket = 0;")
-        add("         }")
+    add("         else if(InpReverseOnOpposite && entryOk && ((posType == POSITION_TYPE_BUY && shortSignal)")
+    add("            || (posType == POSITION_TYPE_SELL && longSignal)))")
+    add("         {")
+    add("            eaClosing = true;")
+    add("            SQX_Close(posTicket, 5);")
+    add("            cooldownUntil = barIndex - 1;")
+    add("            posTicket = 0;")
+    add("         }")
     add("      }")
     add("   }")
     add("")
     # Fresh entries: only at the M1 bar where a signal bar closes, inside the
     # session, and strictly after the cooldown bar.
-    allow_long = "true" if direction in ("long", "both") else "false"
-    allow_short = "true" if direction in ("short", "both") else "false"
     add("   if(posTicket == 0 && newSignalBar && entryOk && barIndex > cooldownUntil)")
     add("   {")
     add("      if(!longSignal && !shortSignal) return;")
@@ -889,12 +1027,14 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
     add("      if(" + sl_on + " && slDist <= 0.0) return;")
     add("      if(" + tp_on + " && tpDist <= 0.0) return;")
     add(f"      if({trailing_on} && trailDist <= 0.0) return;")
+    add("      double riskDist = (" + sl_on + " && slDist > 0.0) ? slDist : (InpRiskAtrMult * atr_risk);")
+    add("      if(riskDist <= 0.0) riskDist = slDist;")
     add(f"      if({allow_long} && longSignal)")
     add("      {")
     add("         double ask = SymbolInfoDouble(SYM(), SYMBOL_ASK);")
     add(f"         double sl = ({sl_on} ? ask - slDist : 0.0);")
     add(f"         double tp = ({tp_on} ? ask + tpDist : 0.0);")
-    add("         if(trade.Buy(SQX_Lots(slDist), SYM(), ask, sl, tp, \"SQX\"))")
+    add("         if(trade.Buy(SQX_Lots(riskDist), SYM(), ask, sl, tp, \"SQX\"))")
     add("         {")
     add("            lastTicket = SQX_PosTicket();")
     add("            entryBar = barIndex;")
@@ -908,7 +1048,7 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
     add("         double bid = SymbolInfoDouble(SYM(), SYMBOL_BID);")
     add(f"         double sl = ({sl_on} ? bid + slDist : 0.0);")
     add(f"         double tp = ({tp_on} ? bid - tpDist : 0.0);")
-    add("         if(trade.Sell(SQX_Lots(slDist), SYM(), bid, sl, tp, \"SQX\"))")
+    add("         if(trade.Sell(SQX_Lots(riskDist), SYM(), bid, sl, tp, \"SQX\"))")
     add("         {")
     add("            lastTicket = SQX_PosTicket();")
     add("            entryBar = barIndex;")
@@ -930,11 +1070,25 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
 
 
 def _module_code(spec: dict[str, Any], strategy_id: str, index: int,
-                 indicator_dir: str = "") -> str:
+                 indicator_dir: str = "", group_prefix: str = "") -> str:
     """Render one strategy as a namespaced module (prefixed identifiers,
     suffixed OnInit/OnTick/...) so several of them can be combined into a
     single master Expert Advisor."""
-    code = build_ea(spec, strategy_id, indicator_dir=indicator_dir)
+    code = build_ea(spec, strategy_id, indicator_dir=indicator_dir,
+                    group_prefix=group_prefix)
+    # The master header defines these once.  A copy per module makes the
+    # compiler reject duplicate #property/enum declarations.
+    filtered: list[str] = []
+    for line in code.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#property "):
+            continue
+        if stripped == "#include <Trade\\Trade.mqh>":
+            continue
+        if stripped.startswith("enum ENUM_SQX_SIZING "):
+            continue
+        filtered.append(line)
+    code = "\n".join(filtered)
     # Suffix the lifecycle entry points so they do not collide across
     # strategies.
     code = code.replace("int OnInit()", f"int s{index}_OnInit()")
@@ -944,20 +1098,17 @@ def _module_code(spec: dict[str, Any], strategy_id: str, index: int,
     code = code.replace("double OnTester()", f"double s{index}_OnTester()")
     # Prefix the top-level identifiers (inputs, handles, buffers, helpers)
     # that must be unique per strategy.
-    for token in ("trade", "SYM", "InpSymbol", "InpTimeframe", "InpLots",
-                  "InpMagic", "InpDeviation", "InpPipSize", "InpContractSize",
-                  "InpDigits", "InpSpreadPips", "InpSizing", "InpRiskPercent",
-                  "InpLotsPer10K", "InpFixedRiskMoney", "InpServerOffsetHours",
-                  "InpSlippagePips", "InpCommissionPerLot", "InpCooldownBars",
-                  "InpJournal", "InpTradesFile", "SQX_JournalName",
+    for token in ("trade", "SYM", "SQX_JournalName",
                   "SQX_WriteJournalFromHistory", "SQX_PosTicket", "SQX_Lots",
-                  "SQX_PipValue", "SQX_Close", "SQX_SetReason", "SQX_Track",
+                  "SQX_PipValue", "SQX_Digits", "SQX_Point", "SQX_PipSize",
+                  "SQX_ContractSize", "SQX_Close", "SQX_SetReason", "SQX_Track",
                   "SQX_Lag", "SQX_Hour", "SQX_Weekday", "SQX_Month",
                   "SQX_ExitReason", "g_rsn_id", "g_rsn_code", "g_rsn_n",
                   "g_trk_id", "g_trk_sl0", "g_trk_sl", "g_trk_tp", "g_trk_n"):
         code = re.sub(r"\b" + token + r"\b", f"s{index}_{token}", code)
+    code = re.sub(r"\bInp([A-Za-z0-9_]+)\b", rf"s{index}_Inp\1", code)
     code = re.sub(r"\bh_(\d+)\b", rf"s{index}_h_\1", code)
-    code = re.sub(r"\bh_atr_(\d+)\b", rf"s{index}_h_atr_\1", code)
+    code = re.sub(r"\bh_atr_([A-Za-z0-9_]+)\b", rf"s{index}_h_atr_\1", code)
     code = re.sub(r"\bbuf_(\d+)_(\d+)\b", rf"s{index}_buf_\1_\2", code)
     return code
 
@@ -993,20 +1144,27 @@ def build_portfolio_ea(specs: list[dict[str, Any]],
         if weights is not None:
             factor *= float(weights.get(sid, 0.0))
             spec = _scale_portfolio_spec(spec or {}, factor)
-        modules.append(_module_code(spec or {}, sid, i, indicator_dir))
+        modules.append(_module_code(
+            spec or {}, sid, i, indicator_dir,
+            group_prefix=f"Strategy {i + 1} [{sid}] - "))
 
     L: list[str] = []
     L.append("//+------------------------------------------------------------------+")
     L.append("//| SQX portfolio master Expert Advisor")
     L.append(f"//| combines {len(items)} strategies")
     L.append("//+------------------------------------------------------------------+")
+    L.append('#property copyright "SQX Strategy Lab"')
+    L.append('#property version   "1.10"')
+    L.append("#include <Trade\\Trade.mqh>")
+    L.append("enum ENUM_SQX_SIZING { SQX_FIXED_LOT=0, SQX_RISK_PERCENT=1, SQX_LOT_PER_10K=2, SQX_FIXED_RISK=3 };")
+    L.append("")
     for m in modules:
         L.append(m)
         L.append("")
     L.append("int OnInit()")
     L.append("{")
     for i in range(len(items)):
-        L.append(f"   if(!s{i}_OnInit()) return INIT_FAILED;")
+        L.append(f"   if(s{i}_OnInit() != INIT_SUCCEEDED) return INIT_FAILED;")
     L.append("   return INIT_SUCCEEDED;")
     L.append("}")
     L.append("")

@@ -686,8 +686,17 @@ select {
 .side.short { color: var(--warn); background: rgba(192, 162, 92, 0.1); }
 
 /* ---------------------------------------------------------------- charts */
-.chart { width: 100%; border: 1px solid var(--border); border-radius: var(--r-control); background: #0d1112; padding: 8px; }
-.chart svg { width: 100%; height: auto; display: block; }
+.chart { position: relative; width: 100%; border: 1px solid var(--border); border-radius: var(--r-control); background: #0d1112; padding: 8px; user-select: none; }
+.chart svg { width: 100%; height: auto; display: block; cursor: crosshair; touch-action: none; }
+.chart-legend { display: flex; gap: 14px; flex-wrap: wrap; padding: 0 4px 6px; font-size: 11px; color: var(--muted); }
+.chart-tools { position: absolute; top: 8px; right: 10px; display: flex; gap: 4px; z-index: 4; }
+.chart-tools button { background: #141a1c; border: 1px solid var(--border); color: var(--text); border-radius: 5px; padding: 1px 7px; font-size: 11px; font-family: var(--mono); cursor: pointer; }
+.chart-tools button:hover:not(:disabled) { border-color: var(--muted); }
+.chart-tools button:disabled { opacity: 0.4; cursor: default; }
+.chart-crosshair { stroke: rgba(255, 255, 255, 0.25); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart-tooltip { position: absolute; pointer-events: none; z-index: 5; background: rgba(13, 17, 18, 0.96); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 11px; font-family: var(--mono); color: var(--text); white-space: nowrap; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45); }
+.chart-tooltip .tt-date { color: var(--muted); margin-bottom: 2px; }
+.chart-tooltip .tt-row { display: flex; gap: 10px; justify-content: space-between; }
 .grid-line { stroke: #20272a; stroke-width: 1; }
 .axis { fill: var(--muted); font-size: 10px; font-family: var(--mono); }
 .eq-line { fill: none; stroke: #d3d9db; stroke-width: 1.6; stroke-linejoin: round; }

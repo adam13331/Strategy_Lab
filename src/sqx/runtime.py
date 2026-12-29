@@ -17,6 +17,14 @@ class RuntimeSettings:
     clear_cache_after_run: bool = True
     rust_only: bool = True       # refuse the Python engine instead of falling back
     terminal_path: str = ""      # last MetaTrader 5 folder the user checked
+    # Phone notifications and Telegram bot commands.
+    notify_enabled: bool = False
+    notify_telegram_token: str = ""
+    notify_telegram_chat_id: str = ""
+    notify_generation: bool = True
+    notify_accept: bool = False
+    notify_stress: bool = True
+    notify_mt5: bool = True
 
     def effective_workers(self) -> int:
         cpu = os.cpu_count() or 2

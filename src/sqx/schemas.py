@@ -72,6 +72,13 @@ class SettingsRequest(BaseModel):
     workers: int = 0
     clear_cache_after_run: bool = True
     rust_only: bool = True
+    notify_enabled: bool = False
+    notify_telegram_token: str = ""
+    notify_telegram_chat_id: str = ""
+    notify_generation: bool = True
+    notify_accept: bool = False
+    notify_stress: bool = True
+    notify_mt5: bool = True
 
 
 class CredentialsRequest(BaseModel):
@@ -157,10 +164,14 @@ class PortfolioRequest(BaseModel):
     strategy_ids: list[str] = []
     max_corr: float = 0.5
     vol_target: float = 0.12
+    use_vol_target: bool = False
     min_months: int = 6
     min_strategies: int = 1
     max_strategies: int = 999
     profile_rules: dict[str, Any] = {}
+    weight_bounds: dict[str, Any] = {}
+    weight_shuffles: int = 30
+    exposure: float = 1.0
 
 
 class ValidateSpecRequest(BaseModel):
@@ -203,6 +214,7 @@ class Mt5PortfolioRequest(BaseModel):
     strategy_ids: list[str] = []
     max_corr: float = 0.5
     vol_target: float = 0.12
+    use_vol_target: bool = False
     min_months: int = 6
     min_strategies: int = 1
     max_strategies: int = 999
@@ -210,7 +222,7 @@ class Mt5PortfolioRequest(BaseModel):
 
 
 class PermanentPortfolioRequest(BaseModel):
-    """Compose from permanent archives, with optional manual weights and prop rules."""
+    """Compose from permanent archives with bounded weight shuffles."""
 
     strategy_ids: list[str] = []
     max_corr: float = 0.5
@@ -220,7 +232,10 @@ class PermanentPortfolioRequest(BaseModel):
     max_strategies: int = 999
     profile_rules: dict[str, Any] = {}
     weights: dict[str, float] = {}
+    weight_bounds: dict[str, Any] = {}
+    weight_shuffles: int = 30
     exposure: float = 1.0
+    use_vol_target: bool = False
     prop_rules: dict[str, Any] = {}
     shuffle_rounds: int = 2000
     seed: int = 2026
@@ -231,6 +246,35 @@ class PermanentPortfolioExportRequest(BaseModel):
     weights: dict[str, float] = {}
     exposure: float = 1.0
     path: str = ""
+
+
+class PortfolioBacktestRequest(BaseModel):
+    """Run one composed portfolio EA in the real MT5 tester."""
+
+    strategy_ids: list[str] = []
+    weights: dict[str, float] = {}
+    exposure: float = 1.0
+    label: str = ""
+    path: str = ""
+    symbol: str = ""
+    data_symbol: str = ""
+    model: int = 1
+    from_date: str = ""
+    to_date: str = ""
+    deposit: float = 10000
+    leverage: str = "1:30"
+    lots: float = 0.1
+    use_strategy_sizing: bool = True
+    spread_pips: float = 0.0
+    slippage_pips: float = 0.0
+    commission_per_lot: float = 0.0
+    server_offset_hours: int = 0
+    tolerances: dict[str, float] = {}
+    timeout_sec: float = 1800
+    launch: bool = True
+    login: str = ""
+    password: str = ""
+    server: str = ""
 
 
 class IndicatorParityRequest(BaseModel):

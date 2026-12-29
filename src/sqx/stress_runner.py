@@ -232,12 +232,18 @@ class StressManager:
         store.create_stress(stress_id, stress_name, config.source_run_id,
                             config.model_dump())
         st = StressState(stress_id, config)
+        st.name = stress_name
         st.strategies_total = len(rows)
         st.tests_requested = len(rows) * planned_tests(config, alternate_count)
         with self.lock:
             self.active[stress_id] = st
         threading.Thread(target=self._run, args=(st, rows), daemon=True,
                          name=f"stress-{stress_id}").start()
+        try:
+            from .notifications import stress_started
+            stress_started(stress_id, stress_name, len(rows), st.tests_requested)
+        except Exception:  # noqa: BLE001
+            pass
         return {"stress_id": stress_id, "name": stress_name,
                 "strategies": len(rows),
                 "deleted_banks": deleted_banks,
@@ -368,156 +374,129 @@ class StressManager:
                 return run_stage_for(key, p, cfg.stage_config(key), cfg, pool,
                                      progress, stop_event)
 
+            def blank_stage(key: str, status: str) -> dict[str, Any]:
+                return {
+                    "stage": key,
+                    "label": STAGE_LABELS.get(key, key),
+                    "status": status, "passed": False,
+                    "tests_requested": 0, "tests_run": 0,
+                    "checks": [], "checks_passed": 0,
+                    "checks_total": 0, "pass_rate": 0.0,
+                    "metrics": {}, "extra": {},
+                }
+
             stages_by_sid: dict[str, dict[str, Any]] = {
                 p["sid"]: {} for p in prepared}
-            survivors_ids: list[str] = [p["sid"] for p in prepared]
             completed = 0
             survivor_set: set[str] = set()
+            persist_lock = threading.Lock()
 
-            with ThreadPoolExecutor(max_workers=workers) as pool:
+            def make_progress(strategy_id: str):
+                def progress(stage_key: str, n: int) -> None:
+                    with st.lock:
+                        st.tests_run += int(n)
+                        cur = (dict(st.current)
+                               if st.current
+                               and st.current.get("strategy_id") == strategy_id
+                               else {"strategy_id": strategy_id})
+                        if cur.get("stage") != stage_key:
+                            cur["stage"] = stage_key
+                            cur["stage_index"] = STAGES.index(stage_key) + 1
+                            cur["stage_tests_run"] = 0
+                            cur["stage_tests_requested"] = 0
+                        cur["stage_tests_run"] = int(
+                            cur.get("stage_tests_run", 0)) + int(n)
+                        st.current = cur
+                return progress
+
+            def run_one(p: dict[str, Any]) -> None:
+                nonlocal completed
+                sid = p["sid"]
+                row = p["row"]
+                stages = stages_by_sid[sid]
+                progress_cb = make_progress(sid)
+                # Every selected strategy runs every enabled stage, even after
+                # a failed stage, so the verdict table gives the full picture.
                 for stage_index, stage_key in enumerate(STAGES):
                     if stage_key not in enabled:
-                        # skipped for all still-alive strategies
-                        for sid in survivors_ids:
-                            stages_by_sid[sid][stage_key] = {
-                                "stage": stage_key,
-                                "label": STAGE_LABELS.get(stage_key, stage_key),
-                                "status": "skipped", "passed": False,
-                                "tests_requested": 0, "tests_run": 0,
-                                "checks": [], "checks_passed": 0,
-                                "checks_total": 0, "pass_rate": 0.0,
-                                "metrics": {}, "extra": {},
-                            }
+                        stages[stage_key] = blank_stage(stage_key, "skipped")
                         continue
                     if st.stop.is_set():
-                        for sid in survivors_ids:
-                            stages_by_sid[sid][stage_key] = {
-                                "stage": stage_key,
-                                "label": STAGE_LABELS.get(stage_key, stage_key),
-                                "status": "stopped", "passed": False,
-                                "tests_requested": 0, "tests_run": 0,
-                                "checks": [], "checks_passed": 0,
-                                "checks_total": 0, "pass_rate": 0.0,
-                                "metrics": {}, "extra": {},
-                            }
-                        # mark all remaining stages stopped too
-                        for later in STAGES[stage_index + 1:]:
-                            for sid in survivors_ids:
-                                stages_by_sid[sid][later] = {
-                                    "stage": later,
-                                    "label": STAGE_LABELS.get(later, later),
-                                    "status": "stopped", "passed": False,
-                                    "tests_requested": 0, "tests_run": 0,
-                                    "checks": [], "checks_passed": 0,
-                                    "checks_total": 0, "pass_rate": 0.0,
-                                    "metrics": {}, "extra": {},
-                                }
-                        survivors_ids = []
+                        for later in STAGES[stage_index:]:
+                            stages[later] = blank_stage(
+                                later, "skipped" if later not in enabled
+                                else "stopped")
                         break
-
-                    prepared_by_sid = {p["sid"]: p for p in prepared}
-                    next_survivors: list[str] = []
-                    for pos, sid in enumerate(list(survivors_ids), start=1):
-                        if st.stop.is_set():
-                            break
-                        p = prepared_by_sid[sid]
-                        row = p["row"]
-                        planned = planned_tests(cfg, len(p["alternates"]))
-                        with st.lock:
-                            st.current = {
-                                "strategy_id": sid, "index": completed + pos,
-                                "stage": stage_key,
-                                "stage_index": STAGES.index(stage_key) + 1,
-                                "stage_tests_run": 0,
-                                "stage_tests_requested": 0,
-                                "stages_done": completed,
-                                "tests_requested": planned,
-                            }
-
-                        def make_progress(strategy_id: str, sk: str):
-                            def progress(stage_key: str, n: int) -> None:
-                                with st.lock:
-                                    st.tests_run += int(n)
-                                    if (st.current
-                                            and st.current.get("strategy_id")
-                                            == strategy_id):
-                                        cur = dict(st.current)
-                                        if cur.get("stage") != stage_key:
-                                            cur["stage"] = stage_key
-                                            cur["stage_index"] = (
-                                                STAGES.index(stage_key) + 1)
-                                            cur["stage_tests_run"] = 0
-                                            cur["stage_tests_requested"] = 0
-                                        cur["stage_tests_run"] = int(
-                                            cur.get("stage_tests_run", 0)) + int(n)
-                                        st.current = cur
-                            return progress
-
-                        progress_cb = make_progress(sid, stage_key)
-                        result_stage = runner_for(
-                            stage_key, p, pool, progress_cb, st.stop)
-                        stages_by_sid[sid][stage_key] = result_stage
-
-                        passed = bool(result_stage.get("passed"))
-                        if passed:
-                            next_survivors.append(sid)
-                        else:
-                            # mark later stages not_run
-                            for later in STAGES[STAGES.index(stage_key) + 1:]:
-                                if later not in enabled:
-                                    stages_by_sid[sid][later] = {
-                                        "stage": later,
-                                        "label": STAGE_LABELS.get(later, later),
-                                        "status": "skipped", "passed": False,
-                                        "tests_requested": 0, "tests_run": 0,
-                                        "checks": [], "checks_passed": 0,
-                                        "checks_total": 0, "pass_rate": 0.0,
-                                        "metrics": {}, "extra": {},
-                                    }
-                                else:
-                                    stages_by_sid[sid][later] = {
-                                        "stage": later,
-                                        "label": STAGE_LABELS.get(later, later),
-                                        "status": "not_run", "passed": False,
-                                        "tests_requested": 0, "tests_run": 0,
-                                        "checks": [], "checks_passed": 0,
-                                        "checks_total": 0, "pass_rate": 0.0,
-                                        "metrics": {}, "extra": {},
-                                    }
-                            completed += 1
-                            with st.lock:
-                                st.strategies_done = completed
-                                st.survivors = len(next_survivors)
-                                st.recent.append({
-                                    "strategy_id": sid,
-                                    "survival": False,
-                                    "pass_rate": 0.0,
-                                    "tests_run": int(result_stage.get(
-                                        "tests_run", 0)),
-                                    "is_sharpe": (row.get("metrics_is") or {})
-                                    .get("sharpe"),
-                                    "oos_sharpe": (row.get("metrics_oos") or {})
-                                    .get("sharpe"),
-                                    "stages": {
-                                        k: {"status": v.get("status"),
-                                            "passed": v.get("passed")}
-                                        for k, v in
-                                        stages_by_sid[sid].items()
-                                    },
-                                })
-                                st.current = None
-                            store.update_stress(
-                                st.stress_id,
-                                stats_json=json.dumps(st.stats()))
-
-                    survivors_ids = next_survivors
                     with st.lock:
-                        st.survivors = len(survivors_ids)
-                    store.update_stress(st.stress_id,
-                                        stats_json=json.dumps(st.stats()))
+                        st.current = {
+                            "strategy_id": sid, "stage": stage_key,
+                            "stage_index": STAGES.index(stage_key) + 1,
+                            "stage_tests_run": 0,
+                            "stage_tests_requested": 0,
+                            "stages_done": completed,
+                            "tests_requested": planned_tests(
+                                cfg, len(p["alternates"])),
+                        }
+                    result_stage = runner_for(
+                        stage_key, p, pool, progress_cb, st.stop)
+                    stages[stage_key] = result_stage
+                for key in STAGES:
+                    if key not in stages:
+                        stages[key] = blank_stage(
+                            key, "skipped" if key not in enabled
+                            else "not_run")
+                passed = bool(enabled) and all(
+                    stages[k].get("passed") for k in enabled)
+                total_run = sum(int(s.get("tests_run", 0))
+                                for s in stages.values())
+                checks_total = sum(int(s.get("checks_total", 0))
+                                   for s in stages.values())
+                checks_passed = sum(int(s.get("checks_passed", 0))
+                                    for s in stages.values())
+                pass_rate = (round(checks_passed / checks_total, 4)
+                             if checks_total else 0.0)
+                with st.lock:
+                    completed += 1
+                    if passed:
+                        survivor_set.add(sid)
+                    st.strategies_done = completed
+                    st.survivors = len(survivor_set)
+                    st.recent.append({
+                        "strategy_id": sid,
+                        "survival": passed,
+                        "pass_rate": pass_rate,
+                        "tests_run": total_run,
+                        "is_sharpe": (row.get("metrics_is") or {})
+                        .get("sharpe"),
+                        "oos_sharpe": (row.get("metrics_oos") or {})
+                        .get("sharpe"),
+                        "stages": {
+                            k: {"status": v.get("status"),
+                                "passed": v.get("passed")}
+                            for k, v in stages.items()
+                        },
+                    })
+                    if (st.current
+                            and st.current.get("strategy_id") == sid):
+                        st.current = None
+                with persist_lock:
+                    store.update_stress(
+                        st.stress_id,
+                        stats_json=json.dumps(st.stats()))
 
-                # Survivors that cleared all stages.
-                survivor_set = set(survivors_ids)
+            strategy_workers = max(1, min(workers, max(1, len(prepared))))
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                if prepared:
+                    with ThreadPoolExecutor(
+                            max_workers=strategy_workers) as strategy_pool:
+                        futures = [strategy_pool.submit(run_one, p)
+                                   for p in prepared]
+                        for fut in futures:
+                            fut.result()
+            st.strategies_total = len(prepared)
+            with st.lock:
+                st.strategies_total = len(prepared)
+                st.survivors = len(survivor_set)
 
             # Fill stages for strategies that never entered (if any) and
             # disabled stages for all.
@@ -600,36 +579,6 @@ class StressManager:
                         bank_id, p["row"], p["spec"], stages, metrics)
                 with st.lock:
                     st.survivors = survivors
-                    for p in prepared:
-                        if p["sid"] not in survivor_set:
-                            continue
-                        row = p["row"]
-                        stages = stages_by_sid[p["sid"]]
-                        total_run = sum(int(s.get("tests_run", 0))
-                                        for s in stages.values())
-                        checks_total = sum(
-                            int(s.get("checks_total", 0)) for s in
-                            stages.values())
-                        checks_passed = sum(
-                            int(s.get("checks_passed", 0)) for s in
-                            stages.values())
-                        pass_rate = (round(checks_passed / checks_total, 4)
-                                     if checks_total else 0.0)
-                        st.recent.append({
-                            "strategy_id": p["sid"],
-                            "survival": True,
-                            "pass_rate": pass_rate,
-                            "tests_run": total_run,
-                            "is_sharpe": (row.get("metrics_is") or {}).get(
-                                "sharpe"),
-                            "oos_sharpe": (row.get("metrics_oos") or {}).get(
-                                "sharpe"),
-                            "stages": {
-                                k: {"status": v.get("status"),
-                                    "passed": v.get("passed")}
-                                for k, v in stages.items()
-                            },
-                        })
                 st.strategies_done = len(prepared)
                 with st.lock:
                     st.strategies_done = len(prepared)
@@ -648,6 +597,14 @@ class StressManager:
                                 finished_at=datetime.now(),
                                 stats_json=json.dumps(st.stats()),
                                 bank_id=bank_id)
+            try:
+                from .notifications import stress_finished
+                stress_finished(
+                    st.stress_id, getattr(st, "name", st.stress_id), final,
+                    st.strategies_done, st.strategies_total, st.survivors,
+                    st.tests_run)
+            except Exception:  # noqa: BLE001
+                pass
             self._clear_cache_if_configured()
         except Exception as exc:  # noqa: BLE001
             traceback.print_exc()
@@ -658,6 +615,14 @@ class StressManager:
             store.update_stress(st.stress_id, status="failed",
                                 finished_at=datetime.now(), error=st.error,
                                 stats_json=json.dumps(st.stats()))
+            try:
+                from .notifications import stress_finished
+                stress_finished(
+                    st.stress_id, getattr(st, "name", st.stress_id), "failed",
+                    st.strategies_done, st.strategies_total, st.survivors,
+                    st.tests_run, st.error)
+            except Exception:  # noqa: BLE001
+                pass
 
     # ----------------------------------------------------------------- helpers
     @staticmethod

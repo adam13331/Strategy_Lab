@@ -115,6 +115,9 @@ def archive_strategy(strategy_id: str, name: str | None = None,
     spec = gen.get("spec") or {}
     archive_id = "arc_" + uuid.uuid4().hex[:10]
     permanent_bank = store.ensure_hall_of_fame()
+    if store.get_bank_strategy(permanent_bank, strategy_id):
+        raise ValueError(
+            f"Strategy {strategy_id} is already in the Hall of Fame")
     store.add_bank_strategy(permanent_bank, {
         "strategy_id": strategy_id,
         "source_run_id": gen.get("run_id") or "",

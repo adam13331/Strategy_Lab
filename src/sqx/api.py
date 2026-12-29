@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -53,12 +54,23 @@ from .schemas import (
     IndicatorParityRequest,
     PermanentPortfolioRequest,
     PermanentPortfolioExportRequest,
+    PortfolioBacktestRequest,
 )
 from .store import store
 from .strategy import GenerateConfig, default_config, describe
 from .templates import delete_template, list_templates, save_template
 
-app = FastAPI(title="SQX Strategy Lab", version="0.1.0")
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    try:
+        from .notifications import start_poller
+        start_poller()
+    except Exception:  # noqa: BLE001 - notifications are optional
+        pass
+    yield
+
+
+app = FastAPI(title="SQX Strategy Lab", version="0.1.0", lifespan=_lifespan)
 app.add_middleware(
     CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"],
 )
@@ -78,8 +90,12 @@ def _settings_payload() -> dict[str, Any]:
     from .engine import indicator_cache_stats
     from . import rust_engine
     rt = load_runtime()
+    settings = dict(rt.__dict__)
+    token_set = bool(str(settings.get("notify_telegram_token") or "").strip())
+    settings["notify_telegram_token"] = ""  # never send the bot token back
     return {
-        "settings": rt.__dict__,
+        "settings": settings,
+        "notify_token_set": token_set,
         "system": {
             "cpu_count": os.cpu_count() or 1,
             "total_ram_mb": _total_ram_mb(),
@@ -112,17 +128,57 @@ def get_settings() -> dict[str, Any]:
 
 @app.post("/api/settings")
 def put_settings(req: SettingsRequest) -> dict[str, Any]:
-    from .runtime import RuntimeSettings, save_runtime
-    if req.performance not in ("low_memory", "balanced", "high_throughput"):
+    from .runtime import RuntimeSettings, load_runtime, save_runtime
+    current = load_runtime()
+    provided = set(req.model_fields_set)
+
+    def value(name: str) -> Any:
+        return getattr(req, name) if name in provided else getattr(current, name)
+
+    performance = (req.performance if "performance" in provided
+                   else current.performance)
+    if performance not in ("low_memory", "balanced", "high_throughput"):
         raise HTTPException(400, "performance must be low_memory, balanced or high_throughput")
+    # A blank token keeps the stored one; an omitted field keeps everything.
+    new_token = (str(req.notify_telegram_token or "").strip()
+                 if "notify_telegram_token" in provided else "")
+    token = new_token or current.notify_telegram_token
+    chat_id = (str(req.notify_telegram_chat_id or "").strip()
+               if "notify_telegram_chat_id" in provided
+               else current.notify_telegram_chat_id)
     save_runtime(RuntimeSettings(
-        max_ram_mb=max(0, req.max_ram_mb),
-        performance=req.performance,
-        workers=max(0, req.workers),
-        clear_cache_after_run=bool(req.clear_cache_after_run),
-        rust_only=bool(req.rust_only),
+        max_ram_mb=max(0, int(value("max_ram_mb"))),
+        performance=performance,
+        workers=max(0, int(value("workers"))),
+        clear_cache_after_run=bool(value("clear_cache_after_run")),
+        rust_only=bool(value("rust_only")),
+        terminal_path=current.terminal_path,
+        notify_enabled=bool(value("notify_enabled")),
+        notify_telegram_token=token,
+        notify_telegram_chat_id=chat_id,
+        notify_generation=bool(value("notify_generation")),
+        notify_accept=bool(value("notify_accept")),
+        notify_stress=bool(value("notify_stress")),
+        notify_mt5=bool(value("notify_mt5")),
     ))
+    try:
+        from .notifications import start_poller
+        start_poller()
+    except Exception:  # noqa: BLE001
+        pass
     return _settings_payload()
+
+
+@app.post("/api/settings/notifications/test")
+def test_notification() -> dict[str, Any]:
+    from .notifications import test_notification as send_test
+    return send_test()
+
+
+@app.post("/api/settings/notifications/detect-chat")
+def detect_notification_chat() -> dict[str, Any]:
+    from .notifications import detect_chats
+    return detect_chats()
 
 
 @app.post("/api/settings/clear-cache")
@@ -302,13 +358,12 @@ def indicators() -> dict[str, Any]:
 
 @app.get("/api/indicators/export")
 def export_indicators() -> Response:
-    """Download the MQL5 indicator sources exported EAs attach with iCustom.
+    """Download the self-contained SQX_Indicators folder for MQL5.
 
-    The archive mirrors the MQL5 data folder (``Indicators/`` plus the shared
-    ``Include/`` header the volume-profile indicators need), so it extracts
-    straight over ``File > Open Data Folder``.  ``SqCOT`` and
-    ``CommercialsIndex`` are left out: they are not in the catalogue, so no
-    strategy can reference them, and they need the COT CSV reader header.
+    The archive extracts to one ``SQX_Indicators`` folder with every catalogue
+    source (SQX ports and MT5 built-ins).  Paste that folder into
+    ``MQL5/Indicators`` and compile the files.  Indicators not in the catalogue
+    are left out: no strategy can reference them.
     """
     import io
     import zipfile
@@ -322,29 +377,27 @@ def export_indicators() -> Response:
     files = sorted(p for p in src.glob("*.mq5") if p.stem in INDICATORS)
     if not files:
         raise HTTPException(404, "Indicator sources not found")
-    display = src / "Include" / "SqVPDisplay.mqh"
     readme = (
         "SQX Strategy Lab - MQL5 indicator pack\r\n"
         "\r\n"
-        "Extract this archive into the MetaTrader 5 data folder\r\n"
-        "(MT5: File > Open Data Folder).  It contains Indicators/*.mq5 and the\r\n"
-        "shared Include/SqVPDisplay.mqh header.\r\n"
+        f"This self-contained folder has all {len(files)} indicator sources used\r\n"
+        "by exported EAs: the SQX ports plus MetaTrader 5 built-ins (MACD, RSI,\r\n"
+        "Bollinger Bands, MFI, OBV, Awesome Oscillator, Ultimate Oscillator,\r\n"
+        "DeMarker, TRIX, Alligator, Donchian Channel).\r\n"
         "\r\n"
-        "iCustom() only loads compiled .ex5 files, so after extracting open\r\n"
-        "MQL5/Indicators in MetaEditor, select every Sq*.mq5 and press F7.\r\n"
-        "The EA must run in the same terminal whose data folder you used.\r\n"
+        "Copy the SQX_Indicators folder into MQL5/Indicators (MT5: File > Open\r\n"
+        "Data Folder).  Keep every .mq5 file together in that folder.  Exported\r\n"
+        "EAs find the indicators in this folder or in the Indicators root.\r\n"
+        "\r\n"
+        "iCustom() only loads compiled .ex5 files, so open\r\n"
+        "MQL5/Indicators/SQX_Indicators in MetaEditor, select every .mq5 file\r\n"
+        "and press F7.  The EA must run in the same terminal data folder.\r\n"
     )
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for path in files:
-            zf.write(path, f"Indicators/{path.name}")
-        if display.exists():
-            # Volume-profile sources include "../Include/SqVPDisplay.mqh",
-            # which MetaEditor resolves under Indicators/Include on some
-            # builds and under the MQL5 Include root on others.
-            zf.write(display, "Include/SqVPDisplay.mqh")
-            zf.write(display, "Indicators/Include/SqVPDisplay.mqh")
-        zf.writestr("README.txt", readme)
+            zf.write(path, f"SQX_Indicators/{path.name}")
+        zf.writestr("SQX_Indicators/README.txt", readme)
     return Response(
         content=buf.getvalue(),
         media_type="application/zip",
@@ -791,7 +844,15 @@ def export_strategy_ea(bank_id: str | None = None, strategy_id: str = "") -> Res
         raise HTTPException(404, "Strategy not found")
     from .mql5_ea import build_ea
 
-    code = build_ea(rec.get("spec", {}) or {}, strategy_id)
+    indicator_dir = ""
+    try:
+        raw = mt5_prefs.terminal_path()
+        if raw:
+            indicator_dir = check_terminal(raw)["indicators"].get("folder") or ""
+    except Exception:  # noqa: BLE001 - a bad folder must not block the download
+        indicator_dir = ""
+    code = build_ea(rec.get("spec", {}) or {}, strategy_id,
+                    indicator_dir=indicator_dir)
     return Response(
         content=code,
         media_type="text/plain",
@@ -839,6 +900,8 @@ def add_to_hall_of_fame(strategy_id: str, source: str = "run") -> dict[str, Any]
         src_run = rec.get("run_id")
         spec = rec.get("spec")
     hof = store.ensure_hall_of_fame()
+    if store.get_bank_strategy(hof, strategy_id):
+        raise HTTPException(409, f"Strategy {strategy_id} is already in the Hall of Fame")
     # copy files if present
     import shutil
     from .settings import bank_dir, result_dir
@@ -885,7 +948,9 @@ def archive_strategy(strategy_id: str, req: ArchiveRequest
     try:
         return save_archive(strategy_id, req.name, req.bank_id)
     except ValueError as exc:
-        raise HTTPException(404, str(exc)) from exc
+        msg = str(exc)
+        raise HTTPException(409 if "already in the Hall of Fame" in msg else 404,
+                            msg) from exc
 
 
 @app.get("/api/archives")
@@ -906,12 +971,14 @@ def get_archive(archive_id: str) -> dict[str, Any]:
 
 GRID_SORTS = {"score", "trades", "symbol", "strategy_id", "sharpe",
               "return_dd", "net_return", "profit_factor", "win_rate",
-              "max_dd", "stagnation_days", "avg_trade", "correlation_max"}
+              "max_dd", "stagnation_days", "avg_trade", "t_score",
+              "t_entry", "t_exit", "correlation_max"}
 
 # Metrics the grid can filter on with a min/max range.
 GRID_METRICS = {"sharpe", "return_dd", "profit_factor", "net_return",
                 "max_dd", "win_rate", "stagnation_days", "trades",
-                "avg_trade", "score", "correlation_max"}
+                "avg_trade", "t_score", "t_entry", "t_exit", "score",
+                "correlation_max"}
 
 
 def _parse_filters(raw: list[str] | None) -> list[tuple[str, str, float | None, float | None]]:
@@ -1126,6 +1193,10 @@ def import_strategy(req: ImportStrategyRequest) -> dict[str, Any]:
     bank_id = req.bank_id
     if not bank_id:
         bank_id = store.ensure_hall_of_fame()
+    bank = store.get_bank(bank_id) or {}
+    if (bank.get("group") == "hall_of_fame"
+            and store.get_bank_strategy(bank_id, sid)):
+        raise HTTPException(409, f"Strategy {sid} is already in the Hall of Fame")
     store.add_bank_strategy(bank_id, {
         "strategy_id": sid,
         "source_run_id": s.get("source_run_id", "imported"),
@@ -1444,7 +1515,33 @@ def portfolio_compose_permanent(req: PermanentPortfolioRequest) -> dict[str, Any
             prop_rules=req.prop_rules,
             shuffle_rounds=req.shuffle_rounds,
             seed=req.seed,
+            weight_bounds=req.weight_bounds,
+            weight_shuffles=req.weight_shuffles,
+            use_vol_target=req.use_vol_target,
         )
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/portfolio/backtest")
+def portfolio_backtest(req: PortfolioBacktestRequest) -> dict[str, Any]:
+    """Run the selected portfolio EA in the MT5 Backtester."""
+    from .mt5_backtest import manager as mt5_manager
+    if not req.strategy_ids:
+        raise HTTPException(400, "Select at least one archived strategy")
+    if not req.weights:
+        raise HTTPException(400, "Portfolio weights are missing")
+    settings = req.model_dump()
+    settings["strategy_ids"] = ["portfolio"]
+    settings["portfolio"] = {
+        "strategy_ids": req.strategy_ids,
+        "weights": req.weights,
+        "exposure": req.exposure,
+        "label": req.label or "Portfolio MT5 test",
+    }
+    try:
+        return mt5_manager.start(
+            settings, req.label or "Portfolio MT5 test")
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(400, str(exc)) from exc
 
@@ -1517,6 +1614,7 @@ def portfolio_compose_mt5(req: Mt5PortfolioRequest) -> dict[str, Any]:
             min_strategies=max(1, req.min_strategies),
             max_strategies=max(1, req.max_strategies),
             profile_rules=req.profile_rules,
+            use_vol_target=req.use_vol_target,
         )
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(400, str(exc)) from exc
@@ -1529,10 +1627,14 @@ def portfolio_compose(req: PortfolioRequest) -> dict[str, Any]:
             req.bank_id, req.strategy_ids,
             max_corr=min(0.99, max(-0.99, req.max_corr)),
             vol_target=min(1.0, max(0.01, req.vol_target)),
+            use_vol_target=req.use_vol_target,
             min_months=max(2, req.min_months),
             min_strategies=max(1, req.min_strategies),
             max_strategies=max(1, req.max_strategies),
             profile_rules=req.profile_rules,
+            weight_bounds=req.weight_bounds,
+            weight_shuffles=req.weight_shuffles,
+            exposure=min(2.0, max(0.01, req.exposure)),
         )
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(400, str(exc)) from exc
@@ -1552,11 +1654,12 @@ def portfolio_export_ea(req: PortfolioExportRequest) -> Response:
         recs.append((rec, sid))
     from .mql5_ea import build_portfolio_ea
     indicator_dir = ""
-    if req.path:
-        try:
-            indicator_dir = check_terminal(req.path)["indicators"].get("folder") or ""
-        except Exception:  # noqa: BLE001 - a bad folder must not block the download
-            indicator_dir = ""
+    try:
+        raw = (req.path or "").strip() or mt5_prefs.terminal_path()
+        if raw:
+            indicator_dir = check_terminal(raw)["indicators"].get("folder") or ""
+    except Exception:  # noqa: BLE001 - a bad folder must not block the download
+        indicator_dir = ""
     code = build_portfolio_ea(
         [r.get("spec") or {} for r, _ in recs],
         [sid for _, sid in recs],

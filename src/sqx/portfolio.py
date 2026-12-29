@@ -1,9 +1,12 @@
-"""Compose low-correlation portfolios from stress-tested strategy banks.
+"""Institutional-style portfolio composer for stress-tested strategy banks.
 
-Strategies are selected greedily on their monthly profit/loss correlation, then
-combined with different sizing schemes (equal, inverse volatility and a dynamic
-volatility-targeted variant) so the caller can compare stability, return and
-drawdown side by side.
+Strategies are selected with a monthly P&L correlation limit. Candidate
+weights are then built from an equal baseline, bounded risk parity, constrained
+minimum variance and maximum Sharpe optimizers, and bounded weight shuffles.
+The covariance matrix is shrunk toward its diagonal to reduce estimation noise.
+Every candidate is evaluated on full history and on a held-out out-of-sample
+tail, with optional volatility targeting, trade-shuffle drawdown, prop-firm
+simulation and risk-contribution reporting.
 """
 
 from __future__ import annotations
@@ -13,8 +16,6 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from .profiles import (DEFAULT_PROFILE,
-                       evaluate as evaluate_profile, get_profile)
 from .settings import bank_dir
 from .store import store
 
@@ -158,33 +159,135 @@ def _avg_pair_corr(corr: pd.DataFrame, ids: list[str]) -> float:
     return float(np.mean(vals)) if vals else 0.0
 
 
-def _risk_parity_weights(sub: pd.DataFrame) -> dict[str, float]:
-    """Equal risk contribution weights from the return covariance matrix."""
+def _shrunk_cov(sub: pd.DataFrame) -> tuple[np.ndarray, float]:
+    """Annualised Ledoit-Wolf covariance matrix shrunk toward its diagonal.
+
+    Returns ``(covariance, shrinkage)``.  Shrinkage keeps the optimizer and
+    risk contribution numbers stable when strategies are correlated or the
+    history is short.
+    """
+    ids = list(sub.columns)
+    n = len(ids)
+    if n == 0:
+        return np.zeros((0, 0), dtype=float), 0.0
+    x = np.nan_to_num(sub[ids].to_numpy(dtype=float), nan=0.0,
+                      posinf=0.0, neginf=0.0)
+    t = x.shape[0]
+    if t < 2:
+        return np.eye(n, dtype=float) * 1e-8, 1.0
+    xc = x - x.mean(axis=0)
+    sample = (xc.T @ xc) / float(t)
+    mu = float(np.trace(sample)) / n
+    target = mu * np.eye(n, dtype=float)
+    x2 = xc * xc
+    phi_mat = (x2.T @ x2) / float(t) - sample * sample
+    pi = float(np.sum(phi_mat))
+    rho = float(np.sum(np.diag(phi_mat)))
+    gamma = float(np.sum((target - sample) ** 2))
+    if gamma <= 1e-18:
+        shrink = 0.0
+    else:
+        shrink = max(0.0, min(1.0, (pi - rho) / (float(t) * gamma)))
+    cov = (1.0 - shrink) * sample + shrink * target
+    cov = 0.5 * (cov + cov.T)
+    return cov * TRADING_DAYS, shrink
+
+
+def _objective_score(w: np.ndarray, mu: np.ndarray, cov: np.ndarray,
+                     objective: str) -> float:
+    variance = float(w @ cov @ w)
+    if objective == "min_variance":
+        return -max(variance, 0.0)
+    vol = float(np.sqrt(max(variance, 1e-18)))
+    return float(w @ mu) / vol
+
+
+def _optimize_weights(sub: pd.DataFrame, bounds: dict[str, tuple[float, float]],
+                      objective: str) -> dict[str, float]:
+    """Projected-gradient optimizer with hard weight bounds and full investment."""
     ids = list(sub.columns)
     n = len(ids)
     if n == 0:
         return {}
     if n == 1:
         return {ids[0]: 1.0}
-    cov = sub.cov().to_numpy(dtype=float) * TRADING_DAYS
-    cov = np.nan_to_num(cov, nan=0.0)
+    cov, _ = _shrunk_cov(sub)
+    x = np.nan_to_num(sub[ids].to_numpy(dtype=float), nan=0.0,
+                      posinf=0.0, neginf=0.0)
+    mu = x.mean(axis=0) * TRADING_DAYS
+    w = np.array(_project_weights(
+        ids, {sid: 1.0 / n for sid in ids}, bounds), dtype=float)
+
+    def project(values: np.ndarray) -> np.ndarray:
+        raw = {ids[i]: float(max(0.0, values[i])) for i in range(n)}
+        return np.array(_project_weights(ids, raw, bounds), dtype=float)
+
+    def gradient(vec: np.ndarray) -> np.ndarray:
+        variance = max(float(vec @ cov @ vec), 1e-18)
+        if objective == "min_variance":
+            return -2.0 * (cov @ vec)
+        vol = float(np.sqrt(variance))
+        mean = float(vec @ mu)
+        return mu / vol - mean * (cov @ vec) / (vol ** 3)
+
+    current = _objective_score(w, mu, cov, objective)
+    scale = max(1e-6, float(np.max(np.abs(np.diag(cov)))),
+                float(np.max(np.abs(mu))))
+    step = 0.25 / scale
+    for _ in range(220):
+        grad = gradient(w)
+        if float(np.max(np.abs(grad))) < 1e-10:
+            break
+        improved = False
+        trial_step = step
+        for _ in range(18):
+            candidate = project(w + trial_step * grad)
+            score = _objective_score(candidate, mu, cov, objective)
+            if score > current + 1e-12:
+                w, current = candidate, score
+                step = min(trial_step * 1.15, 10.0 / scale)
+                improved = True
+                break
+            trial_step *= 0.5
+        if not improved:
+            step *= 0.5
+            if step < 1e-10 / scale:
+                break
+    return {sid: float(w[i]) for i, sid in enumerate(ids)}
+
+
+def _risk_parity_weights(sub: pd.DataFrame,
+                         bounds: dict[str, tuple[float, float]] | None = None
+                         ) -> dict[str, float]:
+    """Equal risk contribution weights from the shrunk covariance matrix."""
+    ids = list(sub.columns)
+    n = len(ids)
+    if n == 0:
+        return {}
+    if n == 1:
+        return {ids[0]: 1.0}
+    cov, _ = _shrunk_cov(sub)
     diag = np.diag(cov)
     if np.all(diag <= 0):
-        return {sid: 1.0 / n for sid in ids}
-    x = 1.0 / np.maximum(diag, 1e-18)
-    x = x / x.sum()
-    for _ in range(200):
-        port_var = float(x @ cov @ x)
-        if port_var <= 1e-18:
-            break
-        marginal = cov @ x
-        contrib = x * marginal
-        target = port_var / n
-        x = x * np.sqrt(target / np.maximum(contrib, 1e-18))
-        total = x.sum()
-        if total <= 1e-18:
-            break
-        x = x / total
+        x = np.full(n, 1.0 / n)
+    else:
+        x = 1.0 / np.maximum(diag, 1e-18)
+        x = x / x.sum()
+        for _ in range(200):
+            port_var = float(x @ cov @ x)
+            if port_var <= 1e-18:
+                break
+            marginal = cov @ x
+            contrib = x * marginal
+            target = port_var / n
+            x = x * np.sqrt(target / np.maximum(contrib, 1e-18))
+            total = x.sum()
+            if total <= 1e-18:
+                break
+            x = x / total
+    if bounds:
+        x = np.array(_project_weights(
+            ids, {sid: float(x[i]) for i, sid in enumerate(ids)}, bounds))
     return {sid: float(w) for sid, w in zip(ids, x)}
 
 
@@ -195,8 +298,7 @@ def _risk_contributions(weights: dict[str, float],
     if not ids:
         return {}
     w = np.array([float(weights[sid]) for sid in ids], dtype=float)
-    cov = daily[ids].cov().to_numpy(dtype=float) * TRADING_DAYS
-    cov = np.nan_to_num(cov, nan=0.0)
+    cov, _ = _shrunk_cov(daily[ids])
     port_var = float(w @ cov @ w)
     if port_var <= 1e-18:
         return {sid: round(1.0 / len(ids), 4) for sid in ids}
@@ -213,35 +315,143 @@ def _diversification_ratio(weights: dict[str, float],
     if not ids:
         return 1.0
     w = np.array([float(weights[sid]) for sid in ids], dtype=float)
-    vols = daily[ids].std(ddof=1).to_numpy(dtype=float)
-    port = daily[ids].to_numpy(dtype=float) @ w
-    port_vol = float(np.std(port, ddof=1)) if len(port) > 1 else 0.0
-    if port_vol <= 1e-18:
+    cov, _ = _shrunk_cov(daily[ids])
+    port_var = float(w @ cov @ w)
+    if port_var <= 1e-18:
         return 1.0
-    return float(np.sum(np.abs(w) * vols) / port_vol)
+    port_vol = float(np.sqrt(max(port_var, 1e-18)))
+    weighted_vol = float(np.sum(np.abs(w) * np.sqrt(
+        np.maximum(np.diag(cov), 0.0))))
+    return weighted_vol / port_vol
 
 
-def _weights(mode: str, ids: list[str], daily: pd.DataFrame,
-             vol_target: float) -> tuple[dict[str, float], float]:
+def _inverse_vol_weights(ids: list[str], daily: pd.DataFrame) -> dict[str, float]:
+    """Internal helper only: used to score how a candidate adds to a basket."""
     n = len(ids)
-    if mode == "risk_parity":
-        weights = _risk_parity_weights(daily[ids])
-        exposure = 1.0
-        return weights, exposure
     vols = {sid: float(daily[sid].std(ddof=1)) for sid in ids}
-    if mode == "equal" or all(v <= 0 for v in vols.values()):
-        weights = {sid: 1.0 / n for sid in ids}
-    else:
-        inv = {sid: (1.0 / vols[sid] if vols[sid] > 0 else 0.0) for sid in ids}
-        total = sum(inv.values()) or n
-        weights = {sid: (inv[sid] / total if total else 1.0 / n) for sid in ids}
-    exposure = 1.0
-    if mode == "vol_target":
-        raw = (daily[ids] * pd.Series(weights)).sum(axis=1)
-        vol = float(raw.std(ddof=1)) * np.sqrt(TRADING_DAYS)
-        if vol > 1e-9:
-            exposure = min(MAX_LEVERAGE, vol_target / vol)
-    return weights, exposure
+    if all(v <= 1e-12 for v in vols.values()):
+        return {sid: 1.0 / n for sid in ids}
+    inv = {sid: (1.0 / vols[sid] if vols[sid] > 0 else 0.0) for sid in ids}
+    total = sum(inv.values()) or n
+    return {sid: (inv[sid] / total if total else 1.0 / n) for sid in ids}
+
+
+def _normalize_bounds(ids: list[str],
+                      raw: dict[str, Any] | None) -> dict[str, tuple[float, float]]:
+    """Per-strategy minimum and maximum weight as fractions of 100%."""
+    raw = raw or {}
+    out: dict[str, tuple[float, float]] = {}
+    for sid in ids:
+        value = raw.get(sid)
+        if isinstance(value, dict):
+            try:
+                lo = float(value.get("min", 0.0) or 0.0)
+                hi = float(value.get("max", 1.0))
+            except (TypeError, ValueError):
+                lo, hi = 0.0, 1.0
+        elif isinstance(value, (list, tuple)) and len(value) == 2:
+            try:
+                lo, hi = float(value[0]), float(value[1])
+            except (TypeError, ValueError):
+                lo, hi = 0.0, 1.0
+        else:
+            lo, hi = 0.0, 1.0
+        lo = max(0.0, min(1.0, lo))
+        hi = max(0.0, min(1.0, hi))
+        if hi < lo:
+            lo, hi = hi, lo
+        out[sid] = (lo, hi)
+    if ids:
+        if sum(lo for lo, _ in out.values()) > 1.0 + 1e-9:
+            raise ValueError(
+                "The minimum weights add up to more than 100%. Lower the minimums.")
+        if sum(hi for _, hi in out.values()) < 1.0 - 1e-9:
+            raise ValueError(
+                "The maximum weights add up to less than 100%. Raise the maximums.")
+    return out
+
+
+def _project_weights(ids: list[str], raw: dict[str, float],
+                     bounds: dict[str, tuple[float, float]]) -> list[float]:
+    """Clamp and redistribute weights so they respect bounds and sum to 1."""
+    n = len(ids)
+    if not n:
+        return []
+    lo = [bounds[sid][0] for sid in ids]
+    hi = [bounds[sid][1] for sid in ids]
+    w = [max(lo[i], min(hi[i], float(raw.get(sid, 1.0 / n))))
+         for i, sid in enumerate(ids)]
+    for _ in range(80):
+        diff = 1.0 - sum(w)
+        if abs(diff) < 1e-12:
+            break
+        if diff > 0:
+            room = [hi[i] - w[i] for i in range(n)]
+        else:
+            room = [w[i] - lo[i] for i in range(n)]
+        total = sum(room)
+        if total <= 1e-12:
+            break
+        for i in range(n):
+            if room[i] > 0:
+                w[i] += diff * (room[i] / total)
+        w = [max(lo[i], min(hi[i], w[i])) for i in range(n)]
+    diff = 1.0 - sum(w)
+    if abs(diff) > 1e-12:
+        order = range(n) if diff < 0 else range(n - 1, -1, -1)
+        for i in order:
+            if diff > 0 and w[i] < hi[i] - 1e-12:
+                step = min(diff, hi[i] - w[i])
+                w[i] += step
+                diff -= step
+            elif diff < 0 and w[i] > lo[i] + 1e-12:
+                step = min(-diff, w[i] - lo[i])
+                w[i] -= step
+                diff += step
+            if abs(diff) < 1e-12:
+                break
+    total = sum(w)
+    if total > 0 and abs(total - 1.0) > 1e-12:
+        w = [value / total for value in w]
+    return w
+
+
+def _equal_allowed(ids: list[str],
+                   bounds: dict[str, tuple[float, float]]) -> bool:
+    if not ids:
+        return False
+    target = 1.0 / len(ids)
+    return all(lo - 1e-9 <= target <= hi + 1e-9
+               for lo, hi in (bounds[sid] for sid in ids))
+
+
+def _next_shuffled_weights(ids: list[str], w: list[float],
+                           bounds: dict[str, tuple[float, float]],
+                           rng: np.random.Generator) -> list[float]:
+    """Move weight between random pairs while staying inside every bound."""
+    n = len(ids)
+    if n < 2:
+        return list(w)
+    lo = [bounds[sid][0] for sid in ids]
+    hi = [bounds[sid][1] for sid in ids]
+    done = 0
+    steps = max(12, n * 8)
+    for _ in range(steps * 6):
+        if done >= steps:
+            break
+        i, j = rng.choice(n, size=2, replace=False)
+        if rng.random() < 0.5:
+            i, j = j, i
+        cap = min(w[i] - lo[i], hi[j] - w[j])
+        if cap <= 1e-9:
+            continue
+        amount = float(rng.uniform(0.0, cap))
+        if amount <= 1e-9:
+            continue
+        w[i] -= amount
+        w[j] += amount
+        done += 1
+    return w
 
 
 def _correlation_clusters(ids: list[str], corr: pd.DataFrame,
@@ -440,9 +650,12 @@ def _build_portfolios(daily: dict[str, pd.Series],
                       shuffle_rounds: int = 2000,
                       seed: int = 2026,
                       prop_rules: dict[str, Any] | None = None,
-                      manual_weights: dict[str, float] | None = None,
-                      manual_exposure: float = 1.0) -> dict[str, Any]:
-    """Select low-correlation strategies and build the portfolio variants."""
+                      weight_bounds: dict[str, Any] | None = None,
+                      weight_shuffles: int = 30,
+                      exposure: float = 1.0,
+                      use_vol_target: bool = False,
+                      **_ignored: Any) -> dict[str, Any]:
+    """Select low-correlation strategies and compare bounded weight sets."""
     if not daily:
         raise ValueError(
             "None of the selected strategies has enough monthly history to compose")
@@ -498,8 +711,7 @@ def _build_portfolios(daily: dict[str, pd.Series],
 
     def _marginal_gain(sid: str) -> float:
         trial = selected + [sid]
-        weights, _ = _weights("inverse_vol", trial, daily_frame,
-                              vol_target)
+        weights = _inverse_vol_weights(trial, daily_frame)
         div = _diversification_ratio(weights, daily_frame)
         rets = (daily_frame[trial] * pd.Series(weights)).sum(axis=1)
         std = float(rets.std(ddof=1))
@@ -545,61 +757,128 @@ def _build_portfolios(daily: dict[str, pd.Series],
     selected_corr = mdf[selected].corr(min_periods=min_months)
     avg_corr = _avg_pair_corr(selected_corr, selected)
 
-    def _entry(mode: str, label: str, weights: dict[str, float],
-               exposure: float) -> dict[str, Any]:
-        rets = (ddf[selected] * pd.Series(weights)).sum(axis=1) * exposure
+    bounds = _normalize_bounds(selected, weight_bounds)
+    try:
+        exp = max(0.01, min(MAX_LEVERAGE, float(exposure or 1.0)))
+    except (TypeError, ValueError):
+        exp = 1.0
+    try:
+        target_vol = max(0.01, min(1.0, float(vol_target or 0.12)))
+    except (TypeError, ValueError):
+        target_vol = 0.12
+    target_shuffles = max(1, min(200, int(weight_shuffles or 30)))
+
+    # Fit risk models on the first 70% and keep the last 30% as a holdout.
+    split_idx = max(1, int(len(ddf) * 0.7))
+    train_ddf = ddf.iloc[:split_idx]
+    oos_ddf = ddf.iloc[split_idx:] if len(ddf) - split_idx >= 10 else ddf.iloc[0:0]
+    oos_start = str(oos_ddf.index[0].date()) if len(oos_ddf) else None
+    fit_ddf = train_ddf if len(train_ddf) >= 2 else ddf
+    _, shrink = _shrunk_cov(fit_ddf)
+
+    def _entry(entry_id: str, label: str, method: str,
+               weights: dict[str, float], exp_value: float) -> dict[str, Any]:
+        base_rets = (ddf[selected] * pd.Series(weights)).sum(axis=1)
+        exposure_use = float(exp_value)
+        if use_vol_target:
+            train_base = (fit_ddf[selected] * pd.Series(weights)).sum(axis=1)
+            realized = float(train_base.std(ddof=1)) * np.sqrt(TRADING_DAYS)
+            if realized > 1e-12:
+                exposure_use = max(0.01, min(MAX_LEVERAGE,
+                                           target_vol / realized))
+        rets = base_rets * exposure_use
         metrics = _metrics(rets)
-        metrics["exposure"] = round(float(exposure), 3)
+        metrics["exposure"] = round(float(exposure_use), 3)
         metrics["trades"] = int(sum(
             (info[sid]["trades"] or 0) for sid in selected))
         metrics["avg_corr"] = round(avg_corr, 3)
         metrics["diversification_ratio"] = round(
-            _diversification_ratio(weights, ddf), 3)
-        profiled = evaluate_profile(DEFAULT_PROFILE, metrics, profile_rules)
+            _diversification_ratio(weights, fit_ddf), 3)
+        if use_vol_target:
+            metrics["vol_target"] = round(target_vol * 100, 2)
+        oos_metrics: dict[str, Any] = {}
+        if len(oos_ddf) >= 10:
+            oos_base = (oos_ddf[selected] * pd.Series(weights)).sum(axis=1)
+            om = _metrics(oos_base * exposure_use)
+            oos_metrics = {k: om[k] for k in (
+                "net_return", "ann_return", "ann_vol", "sharpe", "sortino",
+                "max_dd", "return_dd", "months")}
         return {
-            "id": mode,
+            "id": entry_id,
             "label": label,
+            "method": method,
             "weights": {sid: round(float(w), 4) for sid, w in weights.items()},
-            "risk_contribution": _risk_contributions(weights, ddf),
+            "risk_contribution": _risk_contributions(weights, fit_ddf),
             "metrics": metrics,
-            "score": profiled["score"],
-            "profile": profiled,
+            "oos_metrics": oos_metrics,
             "equity": _equity_points(rets),
             "trade_shuffle": _trade_shuffle(
-                trades_by_id, selected, weights, exposure, base,
+                trades_by_id, selected, weights, exposure_use, base,
                 strategy_bases, shuffle_rounds, seed),
             "prop": simulate_prop(rets, base, prop_rules, seed),
         }
 
     portfolios: list[dict[str, Any]] = []
-    for mode, label in (
-        ("equal", "Equal weight"),
-        ("inverse_vol", "Inverse volatility"),
-        ("risk_parity", "Equal risk contribution"),
-        ("vol_target", f"Volatility target {vol_target * 100:.0f}%"),
-    ):
-        weights, exposure = _weights(mode, selected, ddf, vol_target)
-        portfolios.append(_entry(mode, label, weights, exposure))
+    seen: set[tuple[float, ...]] = set()
 
-    if manual_weights:
-        manual: dict[str, float] = {}
-        for sid in selected:
-            try:
-                manual[sid] = max(0.0, float(manual_weights.get(sid, 0.0)))
-            except (TypeError, ValueError):
-                manual[sid] = 0.0
-        total = sum(manual.values())
-        if total > 0:
-            weights = {sid: value / total for sid, value in manual.items()}
-            try:
-                exposure = max(0.01, min(MAX_LEVERAGE,
-                                       float(manual_exposure or 1.0)))
-            except (TypeError, ValueError):
-                exposure = 1.0
-            portfolios.append(_entry("custom", "Custom weights",
-                                     weights, exposure))
+    def add_weights(entry_id: str, label: str, method: str,
+                    values: list[float]) -> None:
+        values = [max(0.0, float(v)) for v in values]
+        if sum(values) <= 0:
+            return
+        values = [v / sum(values) for v in values]
+        key = tuple(round(v, 4) for v in values)
+        if key in seen:
+            return
+        seen.add(key)
+        weights = {sid: values[i] for i, sid in enumerate(selected)}
+        portfolios.append(_entry(entry_id, label, method, weights, exp))
 
-    best = max(portfolios, key=lambda p: p["score"])
+    base_weights = _project_weights(
+        selected, {sid: 1.0 / len(selected) for sid in selected}, bounds)
+    if _equal_allowed(selected, bounds):
+        add_weights("equal", "Equal weight (baseline)", "equal", base_weights)
+
+    rp = _risk_parity_weights(train_ddf, bounds)
+    add_weights("risk_parity", "Risk parity (bounded)", "risk_parity",
+                [rp.get(sid, 0.0) for sid in selected])
+    mv = _optimize_weights(train_ddf, bounds, "min_variance")
+    add_weights("min_variance", "Minimum variance (constrained)", "min_variance",
+                [mv.get(sid, 0.0) for sid in selected])
+    ms = _optimize_weights(train_ddf, bounds, "max_sharpe")
+    add_weights("max_sharpe", "Maximum Sharpe (constrained)", "max_sharpe",
+                [ms.get(sid, 0.0) for sid in selected])
+
+    rng = np.random.default_rng(int(seed or 2026))
+    current = list(base_weights)
+    shuffle_count = 0
+    attempts = 0
+    max_attempts = max(40, target_shuffles * 20)
+    while shuffle_count < target_shuffles and attempts < max_attempts:
+        attempts += 1
+        current = _next_shuffled_weights(selected, current, bounds, rng)
+        values = [round(v, 4) for v in current]
+        diff = round(1.0 - sum(values), 4)
+        if abs(diff) > 1e-9:
+            j = int(rng.integers(0, len(values)))
+            values[j] = round(values[j] + diff, 4)
+        ok = all(bounds[sid][0] - 1e-3 <= values[i]
+                 <= bounds[sid][1] + 1e-3
+                 for i, sid in enumerate(selected))
+        if not ok or sum(values) <= 0:
+            continue
+        key = tuple(values)
+        if key in seen:
+            continue
+        shuffle_count += 1
+        seen.add(key)
+        weights = {sid: values[i] for i, sid in enumerate(selected)}
+        portfolios.append(_entry(
+            f"shuffle_{shuffle_count}",
+            f"Weight set {shuffle_count}", "shuffle", weights, exp))
+
+    best = max(portfolios, key=lambda p: float(
+        (p.get("metrics") or {}).get("sharpe") or -1e9))
     months_index = mdf.index
     return {
         "base_balance": base,
@@ -609,7 +888,10 @@ def _build_portfolios(daily: dict[str, pd.Series],
             "months": int(len(months_index)),
         },
         "max_corr": max_corr,
-        "vol_target": vol_target,
+        "vol_target": target_vol,
+        "use_vol_target": bool(use_vol_target),
+        "covariance_shrinkage": round(float(shrink), 4),
+        "oos_start": oos_start,
         "strategies": list(info.values()),
         "selected": selected,
         "clusters": [[sid for sid in members if sid in daily]
@@ -624,7 +906,9 @@ def _build_portfolios(daily: dict[str, pd.Series],
         },
         "portfolios": portfolios,
         "best": best["id"],
-        "profile": get_profile(),
+        "weight_bounds": {sid: {"min": bounds[sid][0],
+                                "max": bounds[sid][1]} for sid in selected},
+        "weight_shuffles": target_shuffles,
         "prop_rules": normalize_prop_rules(prop_rules),
         "shuffle_rounds": max(50, min(20000, int(shuffle_rounds or 2000))),
     }
@@ -634,7 +918,11 @@ def compose(bank_id: str, strategy_ids: list[str] | None = None,
             max_corr: float = 0.5, vol_target: float = 0.12,
             min_months: int = 6,
             min_strategies: int = 1, max_strategies: int = 999,
-            profile_rules: dict[str, Any] | None = None) -> dict[str, Any]:
+            profile_rules: dict[str, Any] | None = None,
+            weight_bounds: dict[str, Any] | None = None,
+            weight_shuffles: int = 30,
+            exposure: float = 1.0,
+            use_vol_target: bool = False) -> dict[str, Any]:
     bank = store.get_bank(bank_id)
     if not bank:
         raise ValueError("Strategy bank not found")
@@ -689,6 +977,8 @@ def compose(bank_id: str, strategy_ids: list[str] | None = None,
         max_corr=max_corr, vol_target=vol_target, min_months=min_months,
         min_strategies=min_strategies, max_strategies=max_strategies,
         profile_rules=profile_rules,
+        weight_bounds=weight_bounds, weight_shuffles=weight_shuffles,
+        exposure=exposure, use_vol_target=use_vol_target,
     )
     out["bank_id"] = bank_id
     out["bank_name"] = bank.get("name")

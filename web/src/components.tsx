@@ -313,47 +313,214 @@ export function SplitRail({ is, oos }: { is: number; oos: number }) {
 }
 
 /* ------------------------------------------------------------------- chart */
-type EquityPoint = { ts: string; equity: number; segment?: string };
+export type EquityPoint = { ts: string; equity?: number; [key: string]: any };
+export type ChartSeries = {
+  key: string; label: string; color?: string; dashed?: boolean;
+};
 
-export function LineChart({ data, splitTs, height = 260, label = "Equity curve" }: {
+const DEFAULT_SERIES: ChartSeries[] = [
+  { key: "equity", label: "Equity", color: "#d3d9db" },
+];
+
+const fmtEquity = (v: number) => Number(v).toLocaleString(undefined, {
+  minimumFractionDigits: 2, maximumFractionDigits: 2,
+});
+
+/* Interactive equity chart: wheel zoom, drag pan, double-click reset, and a
+   hover crosshair with the exact date and value(s) under the cursor. */
+export function LineChart({ data, splitTs, height = 260, label = "Equity curve",
+  series, valueFormat }: {
   data: EquityPoint[]; splitTs?: string; height?: number; label?: string;
+  series?: ChartSeries[]; valueFormat?: (v: number) => string;
 }) {
+  const lines = useMemo<ChartSeries[]>(() =>
+    series && series.length ? series : DEFAULT_SERIES, [series]);
+  const formatValue = valueFormat || fmtEquity;
+  const W = 1000, P = { l: 64, r: 16, t: 18, b: 26 };
+  const wrapRef = React.useRef<HTMLDivElement | null>(null);
+  const svgRef = React.useRef<SVGSVGElement | null>(null);
+  const dragRef = React.useRef<{ startX: number; lo: number; hi: number } | null>(null);
+  const [view, setView] = React.useState({ lo: 0, hi: 1 });
+  const [hover, setHover] = React.useState<{ index: number; x: number; y: number } | null>(null);
+  const dataKey = `${data.length}:${data[0]?.ts ?? ""}:${data[data.length - 1]?.ts ?? ""}:${splitTs ?? ""}`;
+
+  React.useEffect(() => { setView({ lo: 0, hi: 1 }); setHover(null); }, [dataKey]);
+
   const chart = useMemo(() => {
     if (!data.length) return null;
-    const W = 1000, H = height, P = { l: 58, r: 14, t: 16, b: 26 };
-    const maxPts = 900;
-    const step = Math.max(1, Math.floor(data.length / maxPts));
-    const pts = data.filter((_, i) => i % step === 0 || i === data.length - 1);
-    const vals = pts.map((d) => d.equity);
-    let lo = Math.min(...vals), hi = Math.max(...vals);
-    const pad = (hi - lo) * 0.08 || Math.max(1, hi * 0.01);
-    lo -= pad; hi += pad;
-    const x = (i: number) => P.l + (i / Math.max(1, pts.length - 1)) * (W - P.l - P.r);
-    const y = (v: number) => P.t + (1 - (v - lo) / Math.max(1e-9, hi - lo)) * (H - P.t - P.b);
-    const path = pts.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(d.equity).toFixed(1)}`).join(" ");
-    const area = `${path} L${x(pts.length - 1)},${H - P.b} L${P.l},${H - P.b} Z`;
-
-    const boundary = (ts?: string) => {
-      if (!ts) return null;
-      const idx = pts.findIndex((d) => d.ts >= ts);
-      return idx > 0 ? idx : null;
-    };
-    const oosIdx = boundary(splitTs);
-    const grid = [0, 0.25, 0.5, 0.75, 1].map((f) => ({ y: y(lo + (hi - lo) * f), v: lo + (hi - lo) * f }));
-
-    const bands: { x0: number; x1: number; cls: string; name: string }[] = [];
-    const firstOos = oosIdx ?? pts.length;
-    bands.push({ x0: P.l, x1: x(firstOos), cls: "band-is", name: "IS" });
-    if (oosIdx !== null) {
-      bands.push({ x0: x(oosIdx), x1: x(pts.length - 1), cls: "band-oos", name: "OOS" });
+    const n = data.length, maxIndex = Math.max(0, n - 1);
+    let lo = Math.max(0, Math.min(0.999, view.lo));
+    let hi = Math.min(1, Math.max(lo + 1e-4, view.hi));
+    if (hi > 1) { hi = 1; lo = Math.max(0, Math.min(lo, hi - 1e-4)); }
+    const i0 = Math.max(0, Math.floor(lo * maxIndex));
+    let i1 = Math.min(maxIndex, Math.ceil(hi * maxIndex));
+    if (i1 <= i0) i1 = Math.min(maxIndex, i0 + 1);
+    const span = Math.max(1, i1 - i0);
+    const maxPts = 1200;
+    const stride = Math.max(1, Math.ceil((i1 - i0 + 1) / maxPts));
+    const pts: { idx: number; row: EquityPoint }[] = [];
+    for (let i = i0; i <= i1; i += stride) pts.push({ idx: i, row: data[i] });
+    if (pts[pts.length - 1]?.idx !== i1) pts.push({ idx: i1, row: data[i1] });
+    const values: number[] = [];
+    for (let i = i0; i <= i1; i += stride) {
+      for (const s of lines) {
+        const v = Number(data[i]?.[s.key]);
+        if (Number.isFinite(v)) values.push(v);
+      }
     }
-    return { W, H, P, path, area, grid, bands, oosIdx, x, pts };
-  }, [data, splitTs, height]);
+    if (!values.length) return null;
+    let yLo = Math.min(...values), yHi = Math.max(...values);
+    const pad = (yHi - yLo) * 0.08 || Math.max(1, Math.abs(yHi) * 0.01);
+    yLo -= pad; yHi += pad;
+    const H = height;
+    const xOf = (idx: number) => P.l + ((idx - i0) / span) * (W - P.l - P.r);
+    const yOf = (v: number) => P.t + (1 - (v - yLo) / Math.max(1e-9, yHi - yLo)) * (H - P.t - P.b);
+    const paths = lines.map((s) => {
+      let started = false;
+      const seg: string[] = [];
+      for (const p of pts) {
+        const v = Number(p.row[s.key]);
+        if (!Number.isFinite(v)) { started = false; continue; }
+        seg.push(`${started ? "L" : "M"}${xOf(p.idx).toFixed(1)},${yOf(v).toFixed(1)}`);
+        started = true;
+      }
+      return { series: s, path: seg.join(" ") };
+    });
+    let area = "";
+    if (lines.length === 1) {
+      const s = lines[0];
+      const seg: string[] = [];
+      for (const p of pts) {
+        const v = Number(p.row[s.key]);
+        if (!Number.isFinite(v)) continue;
+        seg.push(`${seg.length ? "L" : "M"}${xOf(p.idx).toFixed(1)},${yOf(v).toFixed(1)}`);
+      }
+      if (seg.length) {
+        area = `${seg.join(" ")} L${xOf(pts[pts.length - 1].idx).toFixed(1)},${H - P.b} L${xOf(pts[0].idx).toFixed(1)},${H - P.b} Z`;
+      }
+    }
+    const oosFound = splitTs ? data.findIndex((d) => String(d.ts) >= String(splitTs)) : -1;
+    const oosIdx = oosFound > 0 ? oosFound : -1;
+    const bands: { x0: number; x1: number; cls: string; name: string }[] = [];
+    const xSplit = oosIdx > 0 ? xOf(Math.min(i1, Math.max(i0, oosIdx))) : xOf(i1);
+    bands.push({ x0: xOf(i0), x1: Math.max(xOf(i0), xSplit), cls: "band-is", name: "IS" });
+    if (oosIdx > 0 && oosIdx < i1) {
+      bands.push({ x0: xOf(Math.max(i0, oosIdx)), x1: xOf(i1), cls: "band-oos", name: "OOS" });
+    }
+    const grid = [0, 0.25, 0.5, 0.75, 1].map((f) => ({
+      y: yOf(yLo + (yHi - yLo) * f), v: yLo + (yHi - yLo) * f,
+    }));
+    return { W, H, P, pts, paths, area, grid, bands, oosIdx, i0, i1, xOf, yOf };
+  }, [data, view, height, splitTs, lines]);
+
+  React.useEffect(() => {
+    const el = svgRef.current;
+    if (!el || !data.length) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      if (!rect.width) return;
+      const xView = ((e.clientX - rect.left) / rect.width) * W;
+      const t = Math.max(0, Math.min(1, (xView - P.l) / (W - P.l - P.r)));
+      setView((cur) => {
+        const lo = Math.max(0, Math.min(1, cur.lo));
+        const hi = Math.max(lo + 1e-4, Math.min(1, cur.hi));
+        const span = hi - lo;
+        const minSpan = Math.min(1, 4 / Math.max(2, data.length));
+        const factor = e.deltaY < 0 ? 0.8 : 1.25;
+        const newSpan = Math.max(minSpan, Math.min(1, span * factor));
+        const anchor = lo + t * span;
+        let newLo = anchor - t * newSpan;
+        let newHi = newLo + newSpan;
+        if (newLo < 0) { newLo = 0; newHi = newSpan; }
+        if (newHi > 1) { newHi = 1; newLo = 1 - newSpan; }
+        return { lo: newLo, hi: newHi };
+      });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [data.length]);
+
+  const localPos = (clientX: number, clientY: number) => {
+    const wrap = wrapRef.current;
+    if (!wrap) return { x: 0, y: 0 };
+    const rect = wrap.getBoundingClientRect();
+    return { x: clientX - rect.left, y: clientY - rect.top };
+  };
+  function zoomBy(factor: number) {
+    setView((cur) => {
+      const span = Math.max(1e-4, cur.hi - cur.lo);
+      const minSpan = Math.min(1, 4 / Math.max(2, data.length));
+      const newSpan = Math.max(minSpan, Math.min(1, span * factor));
+      const center = (cur.lo + cur.hi) / 2;
+      let lo = center - newSpan / 2, hi = center + newSpan / 2;
+      if (lo < 0) { lo = 0; hi = newSpan; }
+      if (hi > 1) { hi = 1; lo = 1 - newSpan; }
+      return { lo, hi };
+    });
+  }
+  function onPointerMove(e: React.PointerEvent<SVGSVGElement>) {
+    const svg = svgRef.current;
+    if (!svg || !chart) return;
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width) return;
+    const drag = dragRef.current;
+    if (drag) {
+      const dx = e.clientX - drag.startX;
+      const span = drag.hi - drag.lo;
+      const plotPx = rect.width * (W - P.l - P.r) / W;
+      const shift = -(dx / Math.max(1, plotPx)) * span;
+      let lo = drag.lo + shift, hi = drag.hi + shift;
+      if (lo < 0) { lo = 0; hi = span; }
+      if (hi > 1) { hi = 1; lo = 1 - span; }
+      setView({ lo, hi });
+      return;
+    }
+    const xView = ((e.clientX - rect.left) / rect.width) * W;
+    const t = Math.max(0, Math.min(1, (xView - P.l) / (W - P.l - P.r)));
+    const idx = Math.round(chart.i0 + t * (chart.i1 - chart.i0));
+    const pos = localPos(e.clientX, e.clientY);
+    setHover({ index: Math.max(chart.i0, Math.min(chart.i1, idx)), x: pos.x, y: pos.y });
+  }
+  function onPointerDown(e: React.PointerEvent<SVGSVGElement>) {
+    const svg = svgRef.current;
+    if (!svg) return;
+    try { svg.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    dragRef.current = { startX: e.clientX, lo: view.lo, hi: view.hi };
+  }
+  function endDrag(e: React.PointerEvent<SVGSVGElement>) {
+    dragRef.current = null;
+    const svg = svgRef.current;
+    if (svg) { try { svg.releasePointerCapture(e.pointerId); } catch { /* ignore */ } }
+  }
 
   if (!chart) return <div className="empty-chart">No equity data</div>;
+  const hoverRow = hover ? data[hover.index] : null;
+  const hoverX = hover ? chart.xOf(hover.index) : 0;
+  const zoomed = view.lo > 1e-6 || view.hi < 1 - 1e-6;
+  const wrapWidth = wrapRef.current?.clientWidth ?? 320;
   return (
-    <div className="chart">
-      <svg viewBox={`0 0 ${chart.W} ${chart.H}`} role="img" aria-label={label}>
+    <div className="chart" ref={wrapRef}>
+      {lines.length > 1 && (
+        <div className="chart-legend">
+          {lines.map((s) => (
+            <span key={s.key}>
+              <b style={{ color: s.color || "#d3d9db" }}>{s.dashed ? "--" : "—"}</b>{" "}{s.label}
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="chart-tools">
+        <button type="button" onClick={() => zoomBy(0.7)} title="Zoom in" aria-label="Zoom in">+</button>
+        <button type="button" onClick={() => zoomBy(1.4)} title="Zoom out" aria-label="Zoom out">−</button>
+        <button type="button" onClick={() => setView({ lo: 0, hi: 1 })} disabled={!zoomed}
+          title="Reset zoom">Reset</button>
+      </div>
+      <svg ref={svgRef} viewBox={`0 0 ${chart.W} ${chart.H}`} role="img" aria-label={label}
+        onPointerMove={onPointerMove} onPointerDown={onPointerDown}
+        onPointerUp={endDrag} onPointerCancel={endDrag}
+        onPointerLeave={() => { if (!dragRef.current) setHover(null); }}
+        onDoubleClick={() => setView({ lo: 0, hi: 1 })}>
         {chart.bands.map((b) => (
           <rect key={b.name} x={b.x0} y={chart.P.t}
             width={Math.max(0, b.x1 - b.x0)} height={chart.H - chart.P.t - chart.P.b}
@@ -363,24 +530,64 @@ export function LineChart({ data, splitTs, height = 260, label = "Equity curve" 
           <g key={i}>
             <line x1={chart.P.l} x2={chart.W - chart.P.r} y1={g.y} y2={g.y} className="grid-line" />
             <text x={chart.P.l - 8} y={g.y + 3.5} textAnchor="end" className="axis">
-              {g.v.toFixed(0)}
+              {g.v.toLocaleString(undefined, { maximumFractionDigits: 0 })}
             </text>
           </g>
         ))}
-        <path d={chart.area} className="eq-area" />
-        <path d={chart.path} className="eq-line" />
-        {chart.oosIdx !== null && (
+        {chart.area && <path d={chart.area} className="eq-area" />}
+        {chart.paths.map(({ series: s, path }) => path && (
+          <path key={s.key} d={path} fill="none"
+            className={lines.length === 1 ? "eq-line" : undefined}
+            stroke={lines.length === 1 ? undefined : (s.color || "#d3d9db")}
+            strokeWidth={1.6} strokeLinejoin="round"
+            strokeDasharray={s.dashed ? "4 3" : undefined} />
+        ))}
+        {chart.oosIdx > 0 && chart.oosIdx >= chart.i0 && chart.oosIdx <= chart.i1 && (
           <g>
-            <line x1={chart.x(chart.oosIdx)} x2={chart.x(chart.oosIdx)} y1={chart.P.t}
-              y2={chart.H - chart.P.b} className="split-line" />
-            <text x={chart.x(chart.oosIdx) + 5} y={chart.P.t + 11} className="split-label">OOS</text>
+            <line x1={chart.xOf(chart.oosIdx)} x2={chart.xOf(chart.oosIdx)}
+              y1={chart.P.t} y2={chart.H - chart.P.b} className="split-line" />
+            <text x={chart.xOf(chart.oosIdx) + 5} y={chart.P.t + 11}
+              className="split-label">OOS</text>
           </g>
         )}
-        <text x={chart.P.l} y={chart.H - 7} className="axis">{data[0].ts.slice(0, 10)}</text>
+        {hover && hoverRow && (
+          <g pointerEvents="none">
+            <line x1={hoverX} x2={hoverX} y1={chart.P.t}
+              y2={chart.H - chart.P.b} className="chart-crosshair" />
+            {lines.map((s) => {
+              const v = Number(hoverRow[s.key]);
+              if (!Number.isFinite(v)) return null;
+              return (
+                <circle key={s.key} cx={hoverX} cy={chart.yOf(v)} r={3.5}
+                  fill={s.color || "#d3d9db"} stroke="#0d1112" strokeWidth={1} />
+              );
+            })}
+          </g>
+        )}
+        <text x={chart.P.l} y={chart.H - 7} className="axis">
+          {String(data[chart.i0]?.ts ?? "").slice(0, 10)}
+        </text>
         <text x={chart.W - chart.P.r} y={chart.H - 7} textAnchor="end" className="axis">
-          {data[data.length - 1].ts.slice(0, 10)}
+          {String(data[chart.i1]?.ts ?? "").slice(0, 10)}
         </text>
       </svg>
+      {hover && hoverRow && (
+        <div className="chart-tooltip" style={{
+          left: Math.max(8, Math.min(hover.x + 14, wrapWidth - 170)),
+          top: Math.max(8, hover.y - 12),
+        }}>
+          <div className="tt-date">{String(hoverRow.ts)}</div>
+          {lines.map((s) => {
+            const v = Number(hoverRow[s.key]);
+            return (
+              <div className="tt-row" key={s.key}>
+                <span style={{ color: s.color || "#d3d9db" }}>{s.label}</span>
+                <b>{Number.isFinite(v) ? formatValue(v) : "—"}</b>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

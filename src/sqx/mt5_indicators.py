@@ -1,10 +1,11 @@
-"""StrategyQuant MT5 custom indicators, ported bar-for-bar.
+"""StrategyQuant MT5 custom indicators and selected MT5 built-in ports.
 
-Each function mirrors the ``OnCalculate`` loop of the matching ``Sq*.mq5`` file
-in ``custom_indicators/MetaTrader5/Indicators``.  Indicator ids are the MQL5
-file names, and parameter order follows the ``input`` declarations, because the
-EA exporter calls ``iCustom(_Symbol, _Period, "<id>", <params in order>)`` and
-expects the same buffers.
+Each function mirrors the ``OnCalculate`` loop of its matching ``.mq5`` file in
+``data/sq_source``.  Indicator ids are the MQL5 file names, and parameter order
+follows the ``input`` declarations, because the EA exporter calls
+``iCustom(_Symbol, _Period, "<id>", <params in order>)`` and expects the same
+buffers.  The ``MT5*`` specs at the end of the registry cover the built-in
+indicators SQX does not ship.
 
 Conventions
 -----------
@@ -347,19 +348,37 @@ def _period_keys(t: Array, kind: int) -> Array:
 
 
 def _sq_pivots(df: pd.DataFrame, start_hour=8, start_minute=20,
-               days_to_plot=0, preload_bars=116, ts=None, **_):
-    """Literal SqPivots, including the MT5 tester two-phase call.
+               days_to_plot=0, ts=None, **_):
+    """Floor pivots from the previous session that starts at HH:MM.
 
-    MT5's tester first calls OnCalculate on the preloaded bars and then once
-    on the full series (prev_calculated = preload_bars); the persistent
-    ``PreviousClosingBar`` / ``PreviousClosingTime`` / ``PreviousHigh`` state
-    carries over, which is what the MT5 dump shows.  ``preload_bars=0`` runs
-    a single pass over the series.
+    ``DaysToPlot`` only limits how many days the MT5 indicator draws on the
+    chart.  During a tester run the EA reads the indicator on every new signal
+    bar, while the indicator is updated incrementally, so every bar sees the
+    pivots of the session before it.  Reproducing the chart-side two-phase
+    bulk calculation here would freeze the levels for older bars.
     """
-    res = _k.pivots_mt5(_high(df), _low(df), _close(df), _epoch(df, ts),
-                        int(start_hour) * 60 + int(start_minute),
-                        int(days_to_plot), int(preload_bars))
-    return {key: res[i] for i, key in enumerate(("p", "r1", "r2", "r3", "s1", "s2", "s3"))}
+    n = len(df)
+    h, l, c = _high(df), _low(df), _close(df)
+    t = _epoch(df, ts)
+    offset = (int(start_hour) * 60 + int(start_minute)) * 60
+    runs = _runs((t - offset) // _SECONDS_PER_DAY)
+    keys = ("p", "r1", "r2", "r3", "s1", "s2", "s3")
+    out = {k: np.zeros(n, dtype=np.float64) for k in keys}
+    for r in range(1, len(runs)):
+        s, e = runs[r]
+        ps, pe = runs[r - 1]
+        ph = float(np.max(h[ps:pe]))
+        pl = float(np.min(l[ps:pe]))
+        pc = float(c[pe - 1])
+        p = (ph + pl + pc) / 3.0
+        out["p"][s:e] = p
+        out["r1"][s:e] = 2 * p - pl
+        out["s1"][s:e] = 2 * p - ph
+        out["r2"][s:e] = p + (ph - pl)
+        out["s2"][s:e] = p - (ph - pl)
+        out["r3"][s:e] = p + 2 * (ph - pl)
+        out["s3"][s:e] = p - 2 * (ph - pl)
+    return out
 
 
 def _sq_fibo(df: pd.DataFrame, fibo_range=1, x=0, fibo_level=61.8,
@@ -485,251 +504,215 @@ def _sq_lowest_in_range(df: pd.DataFrame, time_from="00:00", time_to="00:00",
     return {"value": _range_extremes(t, time_from, time_to, _low(df), False)}
 
 
-# --------------------------------------------------------- profile ports
-_PROFILE_KEYS = [
-    "poc", "vah", "val", "ibh", "ibl",
-    "hvn1", "hvn2", "hvn3", "hvn4", "hvn5",
-    "lvn1", "lvn2", "lvn3", "lvn4", "lvn5",
-    "vpoc", "vvah", "vval", "bull_poc", "bear_poc",
-    "total_volume", "total_bull_volume", "total_bear_volume",
-    "delta", "delta_poc", "delta_va", "profile_range",
-    "poc_pct_up", "poc_pct_down",
-]
+# ------------------------------------------------------- built-in MT5 ports
+def _mt5_series(df: pd.DataFrame, values: Array) -> pd.Series:
+    return pd.Series(values, index=df.index, dtype=float)
 
 
-def _tick_size(df: pd.DataFrame, override: float = 0.0) -> float:
-    if override and float(override) > 0:
-        return float(override)
-    closes = np.unique(_close(df))
-    diffs = np.diff(closes)
-    diffs = diffs[diffs > 0]
-    return float(diffs.min()) if len(diffs) else 1e-5
+def _mt5_masked_ema(values: pd.Series, period: int) -> pd.Series:
+    n = max(1, int(period))
+    return values.ewm(span=n, adjust=False, min_periods=n).mean()
 
 
-def _profile_block(h: Array, l: Array, o: Array, c: Array, vol: Array,
-                   bars: Array, rows: int, bin_mode: int, ticks_per_bin: int,
-                   tick: float, va_pct: float, hvn_count: int, hvn_thr: float,
-                   lvn_thr: float, enable_lvn: bool,
-                   start_time: float, end_time: float, ib_seconds: int) -> dict[str, float] | None:
-    """One session of SqVolumeProfile: bins, POC, value area, HVN/LVN, totals."""
-    vals = _k.profile_block(
-        h, l, o, c, vol, _PROFILE_CLOCK,
-        np.asarray(bars, dtype=np.int64), int(rows), int(bin_mode),
-        int(ticks_per_bin), float(tick), float(va_pct), int(hvn_count),
-        float(hvn_thr), float(lvn_thr), bool(enable_lvn),
-        float(start_time), float(end_time), int(ib_seconds))
-    if vals[31] < 0.5:
-        return None
-    block = {key: float(vals[i]) for i, key in enumerate(_PROFILE_KEYS)}
-    block["session_high"] = float(vals[29])
-    block["session_low"] = float(vals[30])
-    return block
+def _mt5_macd(df: pd.DataFrame, fast: int = 12, slow: int = 26,
+              signal: int = 9, price: int = 1, **_):
+    p = _mt5_series(df, _price(df, price))
+    fast_n, slow_n = max(1, int(fast)), max(1, int(slow))
+    sig_n = max(1, int(signal))
+    line = _mt5_masked_ema(p, fast_n) - _mt5_masked_ema(p, slow_n)
+    sig = line.rolling(sig_n, min_periods=sig_n).mean()
+    return {"macd": line.to_numpy(float), "signal": sig.to_numpy(float),
+            "hist": (line - sig).to_numpy(float)}
 
 
-_PROFILE_CLOCK = np.zeros(0, dtype=np.int64)
+def _mt5_rsi(df: pd.DataFrame, period: int = 14, price: int = 1, **_):
+    p = _price(df, price)
+    n = len(p)
+    out = np.full(n, np.nan)
+    p_n = max(1, int(period))
+    if n <= p_n:
+        return {"rsi": out}
+    diff = np.diff(p)
+    up = np.where(diff > 0, diff, 0.0)
+    dn = np.where(diff < 0, -diff, 0.0)
+    avg_up = float(up[:p_n].sum()) / p_n
+    avg_dn = float(dn[:p_n].sum()) / p_n
+
+    def value(u: float, d: float) -> float:
+        if d != 0.0:
+            return 100.0 - 100.0 / (1.0 + u / d)
+        return 100.0 if u != 0.0 else 50.0
+
+    out[p_n] = value(avg_up, avg_dn)
+    for i in range(p_n + 1, n):
+        avg_up = (avg_up * (p_n - 1) + up[i - 1]) / p_n
+        avg_dn = (avg_dn * (p_n - 1) + dn[i - 1]) / p_n
+        out[i] = value(avg_up, avg_dn)
+    return {"rsi": out}
 
 
-def _fill_profile_series(t: Array, groups: list[Array], a: int, h: Array, l: Array,
-                         o: Array, c: Array, vol: Array, rows: int, bin_mode: int,
-                         ticks_per_bin: int, tick: float, va_pct: float,
-                         hvn_count: int, hvn_thr: float, lvn_thr: float,
-                         enable_lvn: bool, ib_default: int, ib_minutes: int,
-                         extra: Callable[[int], dict[str, float]] | None = None,
-                         ) -> dict[str, Array]:
-    """Assign the previous session's profile to every bar of the next session."""
-    n = a
-    out = {k: np.zeros(n, dtype=np.float64) for k in _PROFILE_KEYS}
-    prev_poc = prev_mid = 0.0
-    blocks: list[dict[str, float] | None] = []
-    ib_seconds = int(ib_minutes) * 60 if int(ib_minutes) > 0 else ib_default
-    for g, bars in enumerate(groups):
-        start_time = float(t[bars[0]])
-        end_time = float(t[bars[-1]]) + 1.0
-        block = _profile_block(h, l, o, c, vol, bars, rows, bin_mode, ticks_per_bin,
-                               tick, va_pct, hvn_count, hvn_thr, lvn_thr,
-                               enable_lvn, start_time, end_time, ib_seconds)
-        if block is not None:
-            mid = (block["vah"] + block["val"]) / 2.0
-            block["delta_poc"] = block["poc"] - prev_poc if prev_poc else 0.0
-            block["delta_va"] = mid - prev_mid if prev_mid else 0.0
-            prev_poc, prev_mid = block["poc"], mid
-            if extra is not None and g > 0:
-                block.update(extra(g - 1))
-        blocks.append(block)
-
-    for g in range(len(groups)):
-        if g == 0:
-            continue
-        block = blocks[g - 1]
-        if block is None:
-            continue
-        start = int(groups[g][0])
-        stop = int(groups[g + 1][0]) if g + 1 < len(groups) else n
-        for key in _PROFILE_KEYS:
-            if key in block:
-                out[key][start:stop] = block[key]
-    return out
+def _mt5_bb(df: pd.DataFrame, period: int = 20, deviations: float = 2.0,
+            price: int = 1, **_):
+    p = _mt5_series(df, _price(df, price))
+    p_n = max(2, int(period))
+    dev = float(deviations)
+    mid = p.rolling(p_n, min_periods=p_n).mean()
+    sd = p.rolling(p_n, min_periods=p_n).std(ddof=0)
+    up = mid + dev * sd
+    lo = mid - dev * sd
+    span = (up - lo).to_numpy(float)
+    mid_v = mid.to_numpy(float)
+    price_v = p.to_numpy(float)
+    pctb = np.full(len(p), np.nan)
+    width = np.full(len(p), np.nan)
+    ok_span = np.isfinite(span) & (span != 0)
+    pctb[ok_span] = (price_v[ok_span] - lo.to_numpy(float)[ok_span]) / span[ok_span]
+    ok_mid = np.isfinite(mid_v) & (mid_v != 0)
+    width[ok_mid] = span[ok_mid] / mid_v[ok_mid]
+    return {"mid": mid_v, "upper": up.to_numpy(float),
+            "lower": lo.to_numpy(float), "percent_b": pctb,
+            "width_ratio": width}
 
 
-def _profile_groups(t: Array, kind: int) -> list[Array]:
-    groups = [np.arange(s, e) for s, e in _runs(_period_keys(t, kind))]
-    out = []
-    for g in groups:
-        keep = [int(b) for b in g
-                if pd.Timestamp(int(t[b]), unit="s", tz="UTC").dayofweek != 6]
-        if keep:
-            out.append(np.asarray(keep, dtype=np.int64))
-    return out
+def _mt5_mfi(df: pd.DataFrame, period: int = 14, **_):
+    h, l, c, v = _high(df), _low(df), _close(df), _volume(df)
+    n = len(c)
+    p_n = max(1, int(period))
+    tp = (h + l + c) / 3.0
+    mf = tp * v
+    prev = np.empty(n, dtype=float)
+    if n:
+        prev[0] = np.nan
+        prev[1:] = tp[:-1]
+    pos = np.where(tp > prev, mf, 0.0)
+    neg = np.where(tp < prev, mf, 0.0)
+    if n:
+        pos[0] = np.nan
+        neg[0] = np.nan
+    sp = pd.Series(pos).rolling(p_n, min_periods=p_n).sum().to_numpy(float)
+    sn = pd.Series(neg).rolling(p_n, min_periods=p_n).sum().to_numpy(float)
+    out = np.full(n, np.nan)
+    valid = np.isfinite(sp) & np.isfinite(sn)
+    out[valid] = 100.0
+    pos_flow = valid & (sn > 0)
+    out[pos_flow] = 100.0 - 100.0 / (1.0 + sp[pos_flow] / sn[pos_flow])
+    return {"mfi": out}
 
 
-def _sq_volume_profile(df: pd.DataFrame, session_type=1, profile_rows=150,
-                       bin_size_mode=2, ticks_per_bin=3, value_area_pct=70.0,
-                       hvn_count=5, hvn_threshold_pct=20, lvn_threshold_pct=40,
-                       enable_lvn=0, enable_vcp=0, cluster_spread=6.0,
-                       max_cluster_centers=2, pivot_method=1, pivot_pct=0.5,
-                       pivot_ticks=50, pivot_atr_multiple=1.5, pivot_atr_period=14,
-                       ib_minutes=0, tick_size_override=0.0, show_profile=1,
-                       show_va_shading=1, show_ib_box=1, show_level_labels=1,
-                       show_stats=0, max_display_sess=15, ts=None, **_):
-    """SqVolumeProfile: previous day/week/month/year volume profile levels."""
-    res = _k.vp_profile_mt5(
-        _epoch(df, ts), _high(df), _low(df), _open(df), _close(df), _volume(df),
-        int(session_type), int(profile_rows), int(bin_size_mode),
-        int(ticks_per_bin), _tick_size(df, tick_size_override),
-        float(value_area_pct), int(hvn_count), float(hvn_threshold_pct),
-        float(lvn_threshold_pct), bool(enable_lvn), int(ib_minutes))
-    return {key: res[:, i] for i, key in enumerate(_PROFILE_KEYS)}
+def _mt5_obv(df: pd.DataFrame, period: int = 20, **_):
+    c, v = _close(df), _volume(df)
+    n = len(c)
+    p_n = max(1, int(period))
+    obv = np.zeros(n, dtype=float)
+    if n:
+        obv[0] = v[0]
+        for i in range(1, n):
+            if c[i] > c[i - 1]:
+                obv[i] = obv[i - 1] + v[i]
+            elif c[i] < c[i - 1]:
+                obv[i] = obv[i - 1] - v[i]
+            else:
+                obv[i] = obv[i - 1]
+    denom = pd.Series(v).rolling(p_n, min_periods=p_n).sum().to_numpy(float)
+    obv_s = pd.Series(obv)
+    delta = (obv_s - obv_s.shift(p_n)).to_numpy(float)
+    slope = np.full(n, np.nan)
+    ok = np.isfinite(denom) & np.isfinite(delta) & (denom != 0)
+    slope[ok] = delta[ok] / denom[ok]
+    return {"obv": obv, "obv_slope": slope}
 
 
-def _hour_windows(t: Array, start_min: int, end_min: int) -> list[Array]:
-    starts, ends = _session_windows(t, start_min, end_min)
-    groups: list[Array] = []
-    for s, e in zip(starts, ends):
-        lo = int(np.searchsorted(t, s, side="left"))
-        hi = int(np.searchsorted(t, e, side="left"))
-        if hi > lo:
-            groups.append(np.arange(lo, hi))
-    return groups
+def _mt5_ao(df: pd.DataFrame, fast: int = 5, slow: int = 34, **_):
+    hl2 = _mt5_series(df, (_high(df) + _low(df)) / 2.0)
+    f_n, s_n = max(1, int(fast)), max(1, int(slow))
+    ao = (hl2.rolling(f_n, min_periods=f_n).mean()
+          - hl2.rolling(s_n, min_periods=s_n).mean())
+    return {"ao": ao.to_numpy(float)}
 
 
-def _sq_volume_profile_custom_hours(df: pd.DataFrame, session_start_hours=8,
-                                    session_start_minutes=0, session_end_hours=16,
-                                    session_end_minutes=0, session_mode=1,
-                                    profile_rows=150, bin_size_mode=2,
-                                    ticks_per_bin=3, value_area_pct=70.0,
-                                    hvn_count=5, hvn_threshold_pct=20,
-                                    lvn_threshold_pct=40, enable_lvn=0,
-                                    enable_vcp=0, cluster_spread=6.0,
-                                    max_cluster_centers=2, ib_minutes=0,
-                                    tick_size_override=0.0, show_profile=1,
-                                    show_va_shading=1, show_ib_box=1,
-                                    show_level_labels=1, show_stats=0,
-                                    max_display_sess=15, ts=None, **_):
-    """SqVolumeProfileCustomHours: profile of the previous HH:MM window."""
-    res = _k.vp_custom_hours_mt5(
-        _epoch(df, ts), _high(df), _low(df), _open(df), _close(df), _volume(df),
-        int(session_start_hours), int(session_start_minutes),
-        int(session_end_hours), int(session_end_minutes), int(session_mode),
-        int(profile_rows), int(bin_size_mode), int(ticks_per_bin),
-        _tick_size(df, tick_size_override), float(value_area_pct),
-        int(hvn_count), float(hvn_threshold_pct), float(lvn_threshold_pct),
-        bool(enable_lvn), int(ib_minutes))
-    return {key: res[:, i] for i, key in enumerate(_PROFILE_KEYS)}
+def _mt5_ultimate(df: pd.DataFrame, p1: int = 7, p2: int = 14,
+                  p3: int = 28, **_):
+    h, l, c = _high(df), _low(df), _close(df)
+    n = len(c)
+    pc = np.empty(n, dtype=float)
+    if n:
+        pc[0] = np.nan
+        pc[1:] = c[:-1]
+    low_min = np.minimum(l, pc)
+    high_max = np.maximum(h, pc)
+    bp = c - low_min
+    tr = high_max - low_min
+    if n:
+        bp[0] = np.nan
+        tr[0] = np.nan
+
+    def avg(period: int) -> np.ndarray:
+        p_n = max(1, int(period))
+        sb = pd.Series(bp).rolling(p_n, min_periods=p_n).sum()
+        st = pd.Series(tr).rolling(p_n, min_periods=p_n).sum()
+        ratio = sb / st.replace(0, np.nan)
+        return ratio.to_numpy(float)
+
+    a1, a2, a3 = avg(p1), avg(p2), avg(p3)
+    return {"uo": 100.0 * (4.0 * a1 + 2.0 * a2 + a3) / 7.0}
 
 
-_SESSION_NAMES = ["london", "new_york", "sydney", "tokyo"]
+def _mt5_demarker(df: pd.DataFrame, period: int = 14, **_):
+    h, l = _high(df), _low(df)
+    n = len(h)
+    p_n = max(1, int(period))
+    dmax = np.zeros(n, dtype=float)
+    dmin = np.zeros(n, dtype=float)
+    if n > 1:
+        dmax[1:] = np.maximum(h[1:] - h[:-1], 0.0)
+        dmin[1:] = np.maximum(l[:-1] - l[1:], 0.0)
+    up = pd.Series(dmax).rolling(p_n, min_periods=p_n).mean().to_numpy(float)
+    dn = pd.Series(dmin).rolling(p_n, min_periods=p_n).mean().to_numpy(float)
+    out = np.full(n, np.nan)
+    valid = np.isfinite(up) & np.isfinite(dn)
+    denom = up + dn
+    nz = valid & (denom != 0)
+    out[nz] = up[nz] / denom[nz]
+    out[valid & (denom == 0)] = 0.0
+    return {"demarker": out}
 
 
-def _sq_volume_profile_multi_session(
-        df: pd.DataFrame, enable_london=1, london_start_hour=7, london_start_min=0,
-        london_end_hour=16, london_end_min=0, enable_new_york=1,
-        new_york_start_hour=13, new_york_start_min=0, new_york_end_hour=22,
-        new_york_end_min=0, enable_sydney=0, sydney_start_hour=21,
-        sydney_start_min=0, sydney_end_hour=6, sydney_end_min=0,
-        enable_tokyo=1, tokyo_start_hour=0, tokyo_start_min=0,
-        tokyo_end_hour=9, tokyo_end_min=0, session_mode=1, profile_rows=150,
-        bin_size_mode=2, ticks_per_bin=3, value_area_pct=70.0, hvn_count=5,
-        hvn_threshold_pct=20, lvn_threshold_pct=40, enable_lvn=0,
-        enable_vcp=0, cluster_spread=6.0, max_cluster_centers=2, ib_minutes=0,
-        tick_size_override=0.0, show_profile=1, show_va_shading=1,
-        show_ib_box=1, show_level_labels=1, show_stats=0, max_display_sess=15,
-        ts=None, **_):
-    """SqVolumeProfileMultiSession: previous day plus London/NY/Sydney/Tokyo."""
-    en = np.array([int(bool(enable_london)), int(bool(enable_new_york)),
-                   int(bool(enable_sydney)), int(bool(enable_tokyo))],
-                  dtype=np.int64)
-    sh = np.array([london_start_hour, new_york_start_hour, sydney_start_hour,
-                   tokyo_start_hour], dtype=np.int64)
-    sm = np.array([london_start_min, new_york_start_min, sydney_start_min,
-                   tokyo_start_min], dtype=np.int64)
-    eh = np.array([london_end_hour, new_york_end_hour, sydney_end_hour,
-                   tokyo_end_hour], dtype=np.int64)
-    em = np.array([london_end_min, new_york_end_min, sydney_end_min,
-                   tokyo_end_min], dtype=np.int64)
-    res = _k.vp_multi_session_mt5(
-        _epoch(df, ts), _high(df), _low(df), _open(df), _close(df), _volume(df),
-        en, sh, sm, eh, em, int(session_mode), int(profile_rows),
-        int(bin_size_mode), int(ticks_per_bin), _tick_size(df, tick_size_override),
-        float(value_area_pct), int(hvn_count), float(hvn_threshold_pct),
-        float(lvn_threshold_pct), bool(enable_lvn), int(ib_minutes))
-    out = {key: res[:, i] for i, key in enumerate(_PROFILE_KEYS)}
-    for s, name in enumerate(_SESSION_NAMES):
-        for q, suffix in enumerate(("poc", "vah", "val")):
-            out[f"{name}_{suffix}"] = res[:, 29 + s * 3 + q]
-    return out
+def _mt5_trix(df: pd.DataFrame, period: int = 14, signal: int = 9,
+              price: int = 1, **_):
+    p = _mt5_series(df, _price(df, price))
+    p_n, s_n = max(1, int(period)), max(1, int(signal))
+    e1 = _mt5_masked_ema(p, p_n)
+    e2 = _mt5_masked_ema(e1, p_n)
+    e3 = _mt5_masked_ema(e2, p_n)
+    prev = e3.shift(1)
+    e3v = e3.to_numpy(float)
+    pv = prev.to_numpy(float)
+    trix = np.full(len(p), np.nan)
+    ok = np.isfinite(e3v) & np.isfinite(pv) & (pv != 0)
+    trix[ok] = 100.0 * (e3v[ok] - pv[ok]) / pv[ok]
+    sig = pd.Series(trix).rolling(s_n, min_periods=s_n).mean().to_numpy(float)
+    return {"trix": trix, "signal": sig}
 
 
-def _tpo_block(h: Array, l: Array, bars: Array, rows: int, bin_mode: int,
-               ticks_per_bin: int, tick: float, va_pct: float,
-               bracket_secs: int, start_time: float, end_time: float,
-               ib_seconds: int) -> dict[str, float] | None:
-    """One session of SqTPOProfile: bracket masks, POC/VA, tails, shape, ledges."""
-    vals = _k.tpo_block(h, l, _PROFILE_CLOCK, np.asarray(bars, dtype=np.int64),
-                        int(rows), int(bin_mode), int(ticks_per_bin), float(tick),
-                        float(va_pct), int(bracket_secs), float(start_time),
-                        float(end_time), int(ib_seconds))
-    if vals[15] < 0.5:
-        return None
-    return {key: float(vals[i]) for i, key in enumerate(_TPO_KEYS)}
+def _mt5_alligator(df: pd.DataFrame, jaw: int = 13, teeth: int = 8,
+                   lips: int = 5, price: int = 5, **_):
+    p = _mt5_series(df, _price(df, price))
+
+    def smma(period: int) -> Array:
+        p_n = max(1, int(period))
+        return p.ewm(alpha=1.0 / p_n, adjust=False,
+                     min_periods=p_n).mean().to_numpy(float)
+
+    return {"jaw": smma(jaw), "teeth": smma(teeth), "lips": smma(lips)}
 
 
-_TPO_KEYS = ["poc", "vah", "val", "poor_high", "poor_low", "excess_high",
-             "excess_low", "single_prints", "buying_tail", "selling_tail",
-             "shape", "ledge_up", "ledge_down", "ibh", "ibl"]
-
-
-def _sq_tpo_profile(df: pd.DataFrame, session_type=2, profile_rows=50,
-                    bin_size_mode=1, ticks_per_bin=1, value_area_pct=70.0,
-                    use_custom_hours=0, start_hour=0, start_minute=0,
-                    end_hour=23, end_minute=59, show_profile=1,
-                    show_va_shading=1, show_ib_box=1, show_level_labels=1,
-                    bracket_min_daily=30, bracket_min_weekly=240,
-                    bracket_min_monthly=720, bracket_min_yearly=720,
-                    tick_size_override=0.0, max_display_sess=15, ts=None, **_):
-    """SqTPOProfile: previous session's TPO distribution levels."""
-    kind = int(session_type)
-    if kind in (1, 6):
-        bracket_secs = 60
-        ib_secs = 900
-    elif kind in (3, 8):
-        bracket_secs = int(bracket_min_weekly) * 60
-        ib_secs = 43200
-    elif kind in (4, 9):
-        bracket_secs = int(bracket_min_monthly) * 60
-        ib_secs = 86400
-    elif kind in (5, 10):
-        bracket_secs = int(bracket_min_yearly) * 60
-        ib_secs = 518400
-    else:
-        bracket_secs = int(bracket_min_daily) * 60
-        ib_secs = 3600
-    res = _k.tpo_profile_mt5(
-        _epoch(df, ts), _high(df), _low(df), kind, int(profile_rows),
-        int(bin_size_mode), int(ticks_per_bin), _tick_size(df, tick_size_override),
-        float(value_area_pct), int(bool(use_custom_hours)), int(start_hour),
-        int(start_minute), int(end_hour), int(end_minute), int(bracket_secs),
-        int(ib_secs))
-    return {key: res[:, i] for i, key in enumerate(_TPO_KEYS)}
+def _mt5_donchian(df: pd.DataFrame, period: int = 20, **_):
+    p_n = max(1, int(period))
+    h = _mt5_series(df, _high(df))
+    l = _mt5_series(df, _low(df))
+    up = h.rolling(p_n, min_periods=p_n).max().shift(1).to_numpy(float)
+    lo = l.rolling(p_n, min_periods=p_n).min().shift(1).to_numpy(float)
+    return {"upper": up, "mid": (up + lo) / 2.0, "lower": lo}
 
 
 # ------------------------------------------------------------------- registry
@@ -1081,202 +1064,6 @@ _spec(
 
 
 
-_spec(
-    id="SqVolumeProfile", label="SQX Volume Profile", category="Volume",
-    description="Previous session volume profile: POC, value area, HVN/LVN, IB, delta.",
-    params=[("session_type", "Session type (1-4 previous, 5-8 actual, 9-10 swing)", 1, 1, 10, 1, True, None),
-            ("profile_rows", "Profile rows", 150, 10, 500, 1, True, None),
-            ("bin_size_mode", "Bin size mode (1 range, 2 ticks)", 2, 1, 2, 1, True, None),
-            ("ticks_per_bin", "Ticks per bin", 3, 1, 1000, 1, True, None),
-            ("value_area_pct", "Value area %", 70.0, 30, 95, 0.5, False, None),
-            ("hvn_count", "HVN nodes", 5, 1, 10, 1, True, None),
-            ("hvn_threshold_pct", "HVN threshold %", 20, 10, 90, 1, True, None),
-            ("lvn_threshold_pct", "LVN threshold %", 40, 10, 90, 1, True, None),
-            ("enable_lvn", "Enable LVN (0/1)", 0, 0, 1, 1, True, None),
-            ("enable_vcp", "Enable VCP (0/1)", 0, 0, 1, 1, True, None),
-            ("cluster_spread", "VCP sigma", 6.0, 0.5, 20.0, 0.5, False, None),
-            ("max_cluster_centers", "VCP peaks", 2, 1, 10, 1, True, None),
-            ("pivot_method", "ZigZag pivot method", 1, 1, 3, 1, True, None),
-            ("pivot_pct", "Pivot reversal %", 0.5, 0.1, 10.0, 0.1, False, None),
-            ("pivot_ticks", "Pivot reversal ticks", 50, 1, 1000, 1, True, None),
-            ("pivot_atr_multiple", "Pivot ATR multiple", 1.5, 0.1, 10.0, 0.1, False, None),
-            ("pivot_atr_period", "Pivot ATR period", 14, 2, 100, 1, True, None),
-            ("ib_minutes", "IB override (minutes)", 0, 0, 1440, 1, True, None),
-            ("tick_size_override", "Tick size override", 0.0, 0, 1000, 0.00001, False, None),
-            ("show_profile", "Show profile (0/1)", 1, 0, 1, 1, True, None),
-            ("show_va_shading", "Show VA shading (0/1)", 1, 0, 1, 1, True, None),
-            ("show_ib_box", "Show IB box (0/1)", 1, 0, 1, 1, True, None),
-            ("show_level_labels", "Show level labels (0/1)", 1, 0, 1, 1, True, None),
-            ("show_stats", "Show stats (0/1)", 0, 0, 1, 1, True, None),
-            ("max_display_sess", "Max display sessions", 15, 1, 50, 1, True, None)],
-    outputs=[("poc", "POC", "price"), ("vah", "VAH", "price"), ("val", "VAL", "price"),
-             ("ibh", "IB high", "price"), ("ibl", "IB low", "price"),
-             ("hvn1", "HVN 1", "price"), ("hvn2", "HVN 2", "price"),
-             ("hvn3", "HVN 3", "price"), ("hvn4", "HVN 4", "price"),
-             ("hvn5", "HVN 5", "price"),
-             ("lvn1", "LVN 1", "price"), ("lvn2", "LVN 2", "price"),
-             ("lvn3", "LVN 3", "price"), ("lvn4", "LVN 4", "price"),
-             ("lvn5", "LVN 5", "price"),
-             ("vpoc", "VPOC", "price"), ("vvah", "VVAH", "price"),
-             ("vval", "VVAL", "price"), ("bull_poc", "Bull POC", "price"),
-             ("bear_poc", "Bear POC", "price"),
-             ("total_volume", "Total volume", "level"), ("total_bull_volume", "Bull volume", "level"),
-             ("total_bear_volume", "Bear volume", "level"), ("delta", "Delta", "level"),
-             ("delta_poc", "Delta POC", "level"), ("delta_va", "Delta VA", "level"),
-             ("profile_range", "Profile range", "level"),
-             ("poc_pct_up", "POC % from high", "level"), ("poc_pct_down", "POC % from low", "level")],
-    warmup=300, volume=True, fn=_sq_volume_profile,
-)
-_spec(
-    id="SqVolumeProfileCustomHours", label="SQX Volume Profile (hours)", category="Volume",
-    description="Volume profile of the previous fixed HH:MM session window.",
-    params=[("session_start_hours", "Session start hour", 8, 0, 23, 1, True, None),
-            ("session_start_minutes", "Session start minute", 0, 0, 59, 1, True, None),
-            ("session_end_hours", "Session end hour", 16, 0, 23, 1, True, None),
-            ("session_end_minutes", "Session end minute", 0, 0, 59, 1, True, None),
-            ("session_mode", "Session mode (1 previous, 2 actual)", 1, 1, 2, 1, True, None),
-            ("profile_rows", "Profile rows", 150, 10, 500, 1, True, None),
-            ("bin_size_mode", "Bin size mode (1 range, 2 ticks)", 2, 1, 2, 1, True, None),
-            ("ticks_per_bin", "Ticks per bin", 3, 1, 1000, 1, True, None),
-            ("value_area_pct", "Value area %", 70.0, 30, 95, 0.5, False, None),
-            ("hvn_count", "HVN nodes", 5, 1, 10, 1, True, None),
-            ("hvn_threshold_pct", "HVN threshold %", 20, 10, 90, 1, True, None),
-            ("lvn_threshold_pct", "LVN threshold %", 40, 10, 90, 1, True, None),
-            ("enable_lvn", "Enable LVN (0/1)", 0, 0, 1, 1, True, None),
-            ("enable_vcp", "Enable VCP (0/1)", 0, 0, 1, 1, True, None),
-            ("cluster_spread", "VCP sigma", 6.0, 0.5, 20.0, 0.5, False, None),
-            ("max_cluster_centers", "VCP peaks", 2, 1, 10, 1, True, None),
-            ("ib_minutes", "IB override (minutes)", 0, 0, 1440, 1, True, None),
-            ("tick_size_override", "Tick size override", 0.0, 0, 1000, 0.00001, False, None),
-            ("show_profile", "Show profile (0/1)", 1, 0, 1, 1, True, None),
-            ("show_va_shading", "Show VA shading (0/1)", 1, 0, 1, 1, True, None),
-            ("show_ib_box", "Show IB box (0/1)", 1, 0, 1, 1, True, None),
-            ("show_level_labels", "Show level labels (0/1)", 1, 0, 1, 1, True, None),
-            ("show_stats", "Show stats (0/1)", 0, 0, 1, 1, True, None),
-            ("max_display_sess", "Max display sessions", 15, 1, 50, 1, True, None)],
-    outputs=[("poc", "POC", "price"), ("vah", "VAH", "price"), ("val", "VAL", "price"),
-             ("ibh", "IB high", "price"), ("ibl", "IB low", "price"),
-             ("hvn1", "HVN 1", "price"), ("hvn2", "HVN 2", "price"),
-             ("hvn3", "HVN 3", "price"), ("hvn4", "HVN 4", "price"),
-             ("hvn5", "HVN 5", "price"),
-             ("lvn1", "LVN 1", "price"), ("lvn2", "LVN 2", "price"),
-             ("lvn3", "LVN 3", "price"), ("lvn4", "LVN 4", "price"),
-             ("lvn5", "LVN 5", "price"),
-             ("vpoc", "VPOC", "price"), ("vvah", "VVAH", "price"),
-             ("vval", "VVAL", "price"), ("bull_poc", "Bull POC", "price"),
-             ("bear_poc", "Bear POC", "price"),
-             ("total_volume", "Total volume", "level"), ("total_bull_volume", "Bull volume", "level"),
-             ("total_bear_volume", "Bear volume", "level"), ("delta", "Delta", "level"),
-             ("delta_poc", "Delta POC", "level"), ("delta_va", "Delta VA", "level"),
-             ("profile_range", "Profile range", "level"),
-             ("poc_pct_up", "POC % from high", "level"), ("poc_pct_down", "POC % from low", "level")],
-    warmup=300, volume=True, fn=_sq_volume_profile_custom_hours,
-)
-_spec(
-    id="SqTPOProfile", label="SQX TPO Profile", category="Volume",
-    description="Previous session TPO profile: POC, value area, tails, shape, ledges, IB.",
-    params=[("session_type", "Session type (2 day, 3 week, 4 month, 5 year)", 2, 2, 5, 1, True, None),
-            ("profile_rows", "Profile rows", 50, 10, 500, 1, True, None),
-            ("bin_size_mode", "Bin size mode (1 range, 2 ticks)", 1, 1, 2, 1, True, None),
-            ("ticks_per_bin", "Ticks per bin", 1, 1, 1000, 1, True, None),
-            ("value_area_pct", "Value area %", 70.0, 30, 95, 0.5, False, None),
-            ("use_custom_hours", "Use custom hours (0/1)", 0, 0, 1, 1, True, None),
-            ("start_hour", "Start hour", 0, 0, 23, 1, True, None),
-            ("start_minute", "Start minute", 0, 0, 59, 1, True, None),
-            ("end_hour", "End hour", 23, 0, 23, 1, True, None),
-            ("end_minute", "End minute", 59, 0, 59, 1, True, None),
-            ("show_profile", "Show profile (0/1)", 1, 0, 1, 1, True, None),
-            ("show_va_shading", "Show VA shading (0/1)", 1, 0, 1, 1, True, None),
-            ("show_ib_box", "Show IB box (0/1)", 1, 0, 1, 1, True, None),
-            ("show_level_labels", "Show level labels (0/1)", 1, 0, 1, 1, True, None),
-            ("bracket_min_daily", "Bracket minutes (daily)", 30, 1, 720, 1, True, None),
-            ("bracket_min_weekly", "Bracket minutes (weekly)", 240, 1, 1440, 1, True, None),
-            ("bracket_min_monthly", "Bracket minutes (monthly)", 720, 1, 1440, 1, True, None),
-            ("bracket_min_yearly", "Bracket minutes (yearly)", 720, 1, 1440, 1, True, None),
-            ("tick_size_override", "Tick size override", 0.0, 0, 1000, 0.00001, False, None),
-            ("max_display_sess", "Max display sessions", 15, 1, 50, 1, True, None)],
-    outputs=[("poc", "TPO POC", "price"), ("vah", "TPO VAH", "price"),
-             ("val", "TPO VAL", "price"), ("poor_high", "Poor high", "level"),
-             ("poor_low", "Poor low", "level"), ("excess_high", "Excess high", "level"),
-             ("excess_low", "Excess low", "level"), ("single_prints", "Single prints", "level"),
-             ("buying_tail", "Buying tail", "level"), ("selling_tail", "Selling tail", "level"),
-             ("shape", "Profile shape", "level"), ("ledge_up", "Ledge up", "price"),
-             ("ledge_down", "Ledge down", "price"), ("ibh", "IB high", "price"),
-             ("ibl", "IB low", "price")],
-    warmup=300, volume=True, fn=_sq_tpo_profile,
-)
-
-
-_spec(
-    id="SqVolumeProfileMultiSession", label="SQX Volume Profile (sessions)", category="Volume",
-    description="Previous day profile plus London, New York, Sydney and Tokyo session profiles.",
-    params=[("enable_london", "Enable London (0/1)", 1, 0, 1, 1, True, None),
-            ("london_start_hour", "London start hour", 7, 0, 23, 1, True, None),
-            ("london_start_min", "London start minute", 0, 0, 59, 1, True, None),
-            ("london_end_hour", "London end hour", 16, 0, 23, 1, True, None),
-            ("london_end_min", "London end minute", 0, 0, 59, 1, True, None),
-            ("enable_new_york", "Enable New York (0/1)", 1, 0, 1, 1, True, None),
-            ("new_york_start_hour", "New York start hour", 13, 0, 23, 1, True, None),
-            ("new_york_start_min", "New York start minute", 0, 0, 59, 1, True, None),
-            ("new_york_end_hour", "New York end hour", 22, 0, 23, 1, True, None),
-            ("new_york_end_min", "New York end minute", 0, 0, 59, 1, True, None),
-            ("enable_sydney", "Enable Sydney (0/1)", 0, 0, 1, 1, True, None),
-            ("sydney_start_hour", "Sydney start hour", 21, 0, 23, 1, True, None),
-            ("sydney_start_min", "Sydney start minute", 0, 0, 59, 1, True, None),
-            ("sydney_end_hour", "Sydney end hour", 6, 0, 23, 1, True, None),
-            ("sydney_end_min", "Sydney end minute", 0, 0, 59, 1, True, None),
-            ("enable_tokyo", "Enable Tokyo (0/1)", 1, 0, 1, 1, True, None),
-            ("tokyo_start_hour", "Tokyo start hour", 0, 0, 23, 1, True, None),
-            ("tokyo_start_min", "Tokyo start minute", 0, 0, 59, 1, True, None),
-            ("tokyo_end_hour", "Tokyo end hour", 9, 0, 23, 1, True, None),
-            ("tokyo_end_min", "Tokyo end minute", 0, 0, 59, 1, True, None),
-            ("session_mode", "Session mode (1 previous, 2 actual)", 1, 1, 2, 1, True, None),
-            ("profile_rows", "Profile rows", 150, 10, 500, 1, True, None),
-            ("bin_size_mode", "Bin size mode (1 range, 2 ticks)", 2, 1, 2, 1, True, None),
-            ("ticks_per_bin", "Ticks per bin", 3, 1, 1000, 1, True, None),
-            ("value_area_pct", "Value area %", 70.0, 30, 95, 0.5, False, None),
-            ("hvn_count", "HVN nodes", 5, 1, 10, 1, True, None),
-            ("hvn_threshold_pct", "HVN threshold %", 20, 10, 90, 1, True, None),
-            ("lvn_threshold_pct", "LVN threshold %", 40, 10, 90, 1, True, None),
-            ("enable_lvn", "Enable LVN (0/1)", 0, 0, 1, 1, True, None),
-            ("enable_vcp", "Enable VCP (0/1)", 0, 0, 1, 1, True, None),
-            ("cluster_spread", "VCP sigma", 6.0, 0.5, 20.0, 0.5, False, None),
-            ("max_cluster_centers", "VCP peaks", 2, 1, 10, 1, True, None),
-            ("ib_minutes", "IB override (minutes)", 0, 0, 1440, 1, True, None),
-            ("tick_size_override", "Tick size override", 0.0, 0, 1000, 0.00001, False, None),
-            ("show_profile", "Show profile (0/1)", 1, 0, 1, 1, True, None),
-            ("show_va_shading", "Show VA shading (0/1)", 1, 0, 1, 1, True, None),
-            ("show_ib_box", "Show IB box (0/1)", 1, 0, 1, 1, True, None),
-            ("show_level_labels", "Show level labels (0/1)", 1, 0, 1, 1, True, None),
-            ("show_stats", "Show stats (0/1)", 0, 0, 1, 1, True, None),
-            ("max_display_sess", "Max display sessions", 15, 1, 50, 1, True, None)],
-    outputs=[("poc", "POC", "price"), ("vah", "VAH", "price"), ("val", "VAL", "price"),
-             ("ibh", "IB high", "price"), ("ibl", "IB low", "price"),
-             ("hvn1", "HVN 1", "price"), ("hvn2", "HVN 2", "price"),
-             ("hvn3", "HVN 3", "price"), ("hvn4", "HVN 4", "price"),
-             ("hvn5", "HVN 5", "price"),
-             ("lvn1", "LVN 1", "price"), ("lvn2", "LVN 2", "price"),
-             ("lvn3", "LVN 3", "price"), ("lvn4", "LVN 4", "price"),
-             ("lvn5", "LVN 5", "price"),
-             ("vpoc", "VPOC", "price"), ("vvah", "VVAH", "price"),
-             ("vval", "VVAL", "price"), ("bull_poc", "Bull POC", "price"),
-             ("bear_poc", "Bear POC", "price"),
-             ("total_volume", "Total volume", "level"), ("total_bull_volume", "Bull volume", "level"),
-             ("total_bear_volume", "Bear volume", "level"), ("delta", "Delta", "level"),
-             ("delta_poc", "Delta POC", "level"), ("delta_va", "Delta VA", "level"),
-             ("profile_range", "Profile range", "level"),
-             ("poc_pct_up", "POC % from high", "level"), ("poc_pct_down", "POC % from low", "level"),
-             ("london_poc", "London POC", "price"), ("london_vah", "London VAH", "price"),
-             ("london_val", "London VAL", "price"),
-             ("new_york_poc", "New York POC", "price"), ("new_york_vah", "New York VAH", "price"),
-             ("new_york_val", "New York VAL", "price"),
-             ("sydney_poc", "Sydney POC", "price"), ("sydney_vah", "Sydney VAH", "price"),
-             ("sydney_val", "Sydney VAL", "price"),
-             ("tokyo_poc", "Tokyo POC", "price"), ("tokyo_vah", "Tokyo VAH", "price"),
-             ("tokyo_val", "Tokyo VAL", "price")],
-    warmup=300, volume=True, fn=_sq_volume_profile_multi_session,
-)
-
 # ------------------------------------------------- ports added for the SQX set
 def _sq_hull(df: pd.DataFrame, period: int = 20, divisor: float = 2.0,
              price: int = 1, **_):
@@ -1359,6 +1146,111 @@ _spec(
              ("span_b", "Senkou span B", "price"),
              ("chikou", "Chikou span", "price")],
     warmup=120, volume=False, fn=_sq_ichimoku,
+)
+
+# Built-in MetaTrader 5 indicators not covered by the SQX set.  Each has a
+# matching self-contained .mq5 source in data/sq_source so exported EAs attach
+# it with iCustom.
+_spec(
+    id="MT5MACD", label="MT5 MACD", category="Trend",
+    description="MetaTrader 5 built-in MACD: EMA fast/slow line, SMA signal and histogram.",
+    params=[("fast", "Fast EMA period", 12, 5, 30, 1, True, None),
+            ("slow", "Slow EMA period", 26, 15, 60, 1, True, None),
+            ("signal", "Signal SMA period", 9, 3, 20, 1, True, None),
+            ("price", "Applied price", 1, 1, 7, 1, True, None)],
+    outputs=[("macd", "MACD", "level", [0]),
+             ("signal", "Signal", "level", [0]),
+             ("hist", "Histogram", "level", [0])],
+    warmup=120, volume=False, fn=_mt5_macd,
+)
+_spec(
+    id="MT5RSI", label="MT5 RSI", category="Momentum",
+    description="MetaTrader 5 built-in RSI with Wilder smoothing.",
+    params=[("period", "Period", 14, 5, 40, 1, True, None),
+            ("price", "Applied price", 1, 1, 7, 1, True, None)],
+    outputs=[("rsi", "RSI", "level", [20, 30, 50, 70, 80])],
+    warmup=100, volume=False, fn=_mt5_rsi,
+)
+_spec(
+    id="MT5BB", label="MT5 Bollinger Bands", category="Volatility",
+    description="MetaTrader 5 built-in Bollinger Bands with %B and band width.",
+    params=[("period", "Period", 20, 5, 80, 1, True, None),
+            ("deviations", "Deviations", 2.0, 1.0, 4.0, 0.25, False, None),
+            ("price", "Applied price", 1, 1, 7, 1, True, None)],
+    outputs=[("mid", "Middle", "price"),
+             ("upper", "Upper", "price"),
+             ("lower", "Lower", "price"),
+             ("percent_b", "%B", "level", [0, 0.2, 0.5, 0.8, 1]),
+             ("width_ratio", "Width ratio", "level", [0.02, 0.05, 0.1, 0.2])],
+    warmup=120, volume=False, fn=_mt5_bb,
+)
+_spec(
+    id="MT5MFI", label="MT5 MFI", category="Momentum",
+    description="MetaTrader 5 built-in Money Flow Index (volume weighted RSI).",
+    params=[("period", "Period", 14, 5, 40, 1, True, None)],
+    outputs=[("mfi", "MFI", "level", [20, 50, 80])],
+    warmup=100, volume=True, fn=_mt5_mfi,
+)
+_spec(
+    id="MT5OBV", label="MT5 OBV", category="Volume",
+    description="MetaTrader 5 built-in On Balance Volume plus its normalized slope.",
+    params=[("period", "Slope period", 20, 5, 60, 1, True, None)],
+    outputs=[("obv", "OBV", "level", [0]),
+             ("obv_slope", "OBV slope", "level", [-0.1, 0, 0.1])],
+    warmup=100, volume=True, fn=_mt5_obv,
+)
+_spec(
+    id="MT5AO", label="MT5 Awesome Oscillator", category="Momentum",
+    description="MetaTrader 5 built-in Awesome Oscillator on median price.",
+    params=[("fast", "Fast period", 5, 2, 15, 1, True, None),
+            ("slow", "Slow period", 34, 15, 80, 1, True, None)],
+    outputs=[("ao", "AO", "level", [0])],
+    warmup=120, volume=False, fn=_mt5_ao,
+)
+_spec(
+    id="MT5Ultimate", label="MT5 Ultimate Oscillator", category="Momentum",
+    description="MetaTrader 5 built-in Ultimate Oscillator on three horizons.",
+    params=[("p1", "Fast period", 7, 2, 20, 1, True, None),
+            ("p2", "Middle period", 14, 5, 40, 1, True, None),
+            ("p3", "Slow period", 28, 10, 80, 1, True, None)],
+    outputs=[("uo", "UO", "level", [30, 50, 70])],
+    warmup=120, volume=False, fn=_mt5_ultimate,
+)
+_spec(
+    id="MT5DeMarker", label="MT5 DeMarker", category="Momentum",
+    description="MetaTrader 5 built-in DeMarker oscillator.",
+    params=[("period", "Period", 14, 5, 40, 1, True, None)],
+    outputs=[("demarker", "DeMarker", "level", [0.3, 0.5, 0.7])],
+    warmup=100, volume=False, fn=_mt5_demarker,
+)
+_spec(
+    id="MT5TRIX", label="MT5 TRIX", category="Momentum",
+    description="MetaTrader 5 built-in TRIX triple smooth rate of change and signal.",
+    params=[("period", "EMA period", 14, 3, 50, 1, True, None),
+            ("signal", "Signal period", 9, 2, 30, 1, True, None),
+            ("price", "Applied price", 1, 1, 7, 1, True, None)],
+    outputs=[("trix", "TRIX", "level", [-0.2, 0, 0.2]),
+             ("signal", "Signal", "level", [-0.2, 0, 0.2])],
+    warmup=150, volume=False, fn=_mt5_trix,
+)
+_spec(
+    id="MT5Alligator", label="MT5 Alligator", category="Trend",
+    description="MetaTrader 5 built-in Alligator: jaw, teeth and lips SMMA lines (unshifted).",
+    params=[("jaw", "Jaw period", 13, 5, 40, 1, True, None),
+            ("teeth", "Teeth period", 8, 3, 30, 1, True, None),
+            ("lips", "Lips period", 5, 2, 20, 1, True, None),
+            ("price", "Applied price", 5, 1, 7, 1, True, None)],
+    outputs=[("jaw", "Jaw", "price"), ("teeth", "Teeth", "price"),
+             ("lips", "Lips", "price")],
+    warmup=120, volume=False, fn=_mt5_alligator,
+)
+_spec(
+    id="MT5Donchian", label="MT5 Donchian Channel", category="Volatility",
+    description="Donchian channel of the previous N bars, for breakout rules.",
+    params=[("period", "Period", 20, 5, 100, 1, True, None)],
+    outputs=[("upper", "Upper", "price"), ("mid", "Middle", "price"),
+             ("lower", "Lower", "price")],
+    warmup=120, volume=False, fn=_mt5_donchian,
 )
 
 

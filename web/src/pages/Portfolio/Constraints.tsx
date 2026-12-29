@@ -1,18 +1,26 @@
 import React from "react";
-import { Field, Num, Section } from "../../components";
+import { Field, Num, Section, Toggle } from "../../components";
 
-/* The limits that decide which strategies can share a portfolio. The profile
-   above supplies the scoring rules and its thresholds; these three control the
-   selection itself. */
+/* The limits that decide which strategies can share a portfolio and how
+   the weight shuffles are generated. */
 export function Constraints({ maxCorr, setMaxCorr, minStrategies,
-  setMinStrategies, maxStrategies, setMaxStrategies, composing, canCompose,
-  onCompose }: {
+  setMinStrategies, maxStrategies, setMaxStrategies, weightShuffles,
+  setWeightShuffles, exposure, setExposure, useVolTarget, setUseVolTarget,
+  volTarget, setVolTarget, composing, canCompose, onCompose }: {
   maxCorr: number;
   setMaxCorr: (value: number) => void;
   minStrategies: number;
   setMinStrategies: (value: number) => void;
   maxStrategies: number;
   setMaxStrategies: (value: number) => void;
+  weightShuffles: number;
+  setWeightShuffles: (value: number) => void;
+  exposure: number;
+  setExposure: (value: number) => void;
+  useVolTarget: boolean;
+  setUseVolTarget: (value: boolean) => void;
+  volTarget: number;
+  setVolTarget: (value: number) => void;
   composing: boolean;
   canCompose: boolean;
   onCompose: () => void;
@@ -47,6 +55,25 @@ export function Constraints({ maxCorr, setMaxCorr, minStrategies,
             <Num value={maxStrategies} min={1} max={50} step={1}
               onChange={setMaxStrategies} />
           </div>
+        </Field>
+        <Field label="Weight shuffles"
+          hint="How many random weight sets to compare. Each set respects every strategy's min and max weight.">
+          <Num value={weightShuffles} min={1} max={200} step={1}
+            onChange={setWeightShuffles} />
+        </Field>
+        <Field label="Volatility target"
+          hint="When on, each candidate is scaled to this annual volatility. Exposure is capped at 2.0×.">
+          <div className="row-actions">
+            <Toggle value={useVolTarget} onChange={setUseVolTarget}
+              label={useVolTarget ? "On" : "Off"} />
+            <Num value={volTarget} min={1} max={100} step={1}
+              onChange={setVolTarget} suffix="%" />
+          </div>
+        </Field>
+        <Field label="Fixed exposure"
+          hint="Used when volatility target is off. 1.0 means normal sizing.">
+          <Num value={exposure} min={0.01} max={2} step={0.05}
+            onChange={setExposure} />
         </Field>
         <div className="form-action">
           <button className="btn primary" onClick={onCompose}

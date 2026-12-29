@@ -247,23 +247,43 @@ def test_pipeline_runs_all_stages_and_survives_loose_thresholds():
     assert cost_extra["baseline_commission_per_lot"] > 0
 
 
-def test_pipeline_stops_after_first_failed_stage():
+def test_pipeline_runs_every_stage_after_a_failed_stage():
+    """A failed stage does not hide the verdicts of the later stages."""
     ctx = make_ctx(800)
     spec = make_spec(ctx)
     cfg = loose_config()
-    failed = {
-        "stage": "parameter_sensitivity", "label": "Parameter sensitivity",
-        "status": "failed", "passed": False, "tests_requested": 15,
-        "tests_run": 15, "checks": [], "checks_passed": 0, "checks_total": 0,
-        "metrics": {}, "extra": {},
-    }
-    with patch("sqx.stress.pipeline.run_parameter_stage", return_value=failed):
+    called: list[str] = []
+
+    def stage_result(key: str, passed: bool) -> dict:
+        called.append(key)
+        return {
+            "stage": key, "label": key,
+            "status": "passed" if passed else "failed", "passed": passed,
+            "tests_requested": 1, "tests_run": 1, "checks": [],
+            "checks_passed": 0, "checks_total": 0, "pass_rate": 0.0,
+            "metrics": {}, "extra": {},
+        }
+
+    with patch("sqx.stress.pipeline.run_parameter_stage",
+               side_effect=lambda *a, **k: stage_result("parameter_sensitivity", False)), \
+            patch("sqx.stress.pipeline.run_price_cost_stage",
+                  side_effect=lambda *a, **k: stage_result("price_cost_sensitivity", True)), \
+            patch("sqx.stress.pipeline.run_shuffle_stage",
+                  side_effect=lambda *a, **k: stage_result("trade_shuffling", True)), \
+            patch("sqx.stress.pipeline.run_monte_carlo_stage",
+                  side_effect=lambda *a, **k: stage_result("monte_carlo", True)), \
+            patch("sqx.stress.pipeline.run_cross_market_stage",
+                  side_effect=lambda *a, **k: stage_result("cross_market_validation", True)):
         res = run_pipeline(spec, ctx, cfg, alternates=[])
     assert res["survival"] is False
     assert res["stages"]["parameter_sensitivity"]["status"] == "failed"
+    assert len(called) == 5
+    assert set(called) == {"parameter_sensitivity", "price_cost_sensitivity",
+                           "trade_shuffling", "monte_carlo",
+                           "cross_market_validation"}
     for key in ("price_cost_sensitivity", "trade_shuffling", "monte_carlo",
                 "cross_market_validation"):
-        assert res["stages"][key]["status"] == "not_run"
+        assert res["stages"][key]["status"] == "passed"
 
 
 def test_pipeline_marks_later_stages_when_disabled():

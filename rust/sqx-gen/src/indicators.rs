@@ -47,11 +47,11 @@ fn ewm(x: &[f64], alpha: f64, minp: usize) -> Vec<f64> {
     out
 }
 
-fn ewm_span(x: &[f64], n: usize) -> Vec<f64> {
+pub(crate) fn ewm_span(x: &[f64], n: usize) -> Vec<f64> {
     ewm(x, 2.0 / (n as f64 + 1.0), n)
 }
 
-fn ewm_alpha_n(x: &[f64], n: usize) -> Vec<f64> {
+pub(crate) fn ewm_alpha_n(x: &[f64], n: usize) -> Vec<f64> {
     ewm(x, 1.0 / n as f64, n)
 }
 
@@ -82,7 +82,7 @@ fn roll_sum(x: &[f64], n: usize, minp: usize) -> Vec<f64> {
 /// zero (add/remove of unequal magnitudes does not cancel exactly), which
 /// matters wherever a zero denominator means NaN: `mfi` would report ~100
 /// instead of NaN on a window with no down-ticks, and `cmf` likewise.
-fn roll_sum_exact(x: &[f64], n: usize, minp: usize) -> Vec<f64> {
+pub(crate) fn roll_sum_exact(x: &[f64], n: usize, minp: usize) -> Vec<f64> {
     let len = x.len();
     let mut out = vec![NAN; len];
     for i in 0..len {
@@ -104,7 +104,7 @@ fn roll_sum_exact(x: &[f64], n: usize, minp: usize) -> Vec<f64> {
     out
 }
 
-fn roll_mean(x: &[f64], n: usize, minp: usize) -> Vec<f64> {
+pub(crate) fn roll_mean(x: &[f64], n: usize, minp: usize) -> Vec<f64> {
     let len = x.len();
     let mut out = vec![NAN; len];
     let mut sum = 0.0;
@@ -129,7 +129,7 @@ fn roll_mean(x: &[f64], n: usize, minp: usize) -> Vec<f64> {
 /// `roll_var`, so rolling std agrees with the Python engine to the last bits
 /// rather than merely to mathematical equality (the two differ by up to 5e-9,
 /// which %B and the width ratios then amplify).
-fn roll_std0(x: &[f64], n: usize, minp: usize) -> Vec<f64> {
+pub(crate) fn roll_std0(x: &[f64], n: usize, minp: usize) -> Vec<f64> {
     let len = x.len();
     let mut out = vec![NAN; len];
     let mut mean = 0.0f64;
@@ -201,11 +201,11 @@ fn roll_extreme(x: &[f64], n: usize, minp: usize, want_max: bool) -> Vec<f64> {
     out
 }
 
-fn roll_max(x: &[f64], n: usize) -> Vec<f64> {
+pub(crate) fn roll_max(x: &[f64], n: usize) -> Vec<f64> {
     roll_extreme(x, n, n, true)
 }
 
-fn roll_min(x: &[f64], n: usize) -> Vec<f64> {
+pub(crate) fn roll_min(x: &[f64], n: usize) -> Vec<f64> {
     roll_extreme(x, n, n, false)
 }
 

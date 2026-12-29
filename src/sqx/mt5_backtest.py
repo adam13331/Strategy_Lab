@@ -36,7 +36,8 @@ import numpy as np
 import pandas as pd
 
 from .instruments import base_symbol, infer
-from .mql5_ea import TF_ENUM, build_ea, indicator_names, sanitize_spec
+from .mql5_ea import (TF_ENUM, _scale_portfolio_spec, build_ea,
+                      build_portfolio_ea, indicator_names, sanitize_spec)
 from .parity import compare_trades, load_trade_journal
 from .bars import BARS
 from .settings import DATA_DIR, PARQUET_DIR
@@ -257,15 +258,20 @@ def _reference_run(spec: dict[str, Any], symbol: str, timeframe: str,
 
     inst = _instrument(symbol)
     hours_key = json.dumps(inst.get("market_hours"), sort_keys=True)
-    key = (symbol, timeframe, hours_key)
+    session = {**Session().model_dump(), **(spec.get("session") or {})}
+    # The context carries the session mask and the execution grid, so both
+    # belong in the key: another strategy or run with a different session must
+    # not reuse a context built for this one.
+    precision = (spec.get("meta") or {}).get("precision")
+    exec_tf = execution_timeframe(timeframe, precision)
+    key = (symbol, timeframe, hours_key,
+           json.dumps(session, sort_keys=True), exec_tf)
     with _CTX_LOCK:
         ctx = _CTX_CACHE.get(key)
     if ctx is None:
-        session = {**Session().model_dump(), **(spec.get("session") or {})}
-        precision = (spec.get("meta") or {}).get("precision")
         ctx = load_context(
             symbol, timeframe, 0, session,
-            execution_timeframe=execution_timeframe(timeframe, precision))
+            execution_timeframe=exec_tf)
         with _CTX_LOCK:
             _CTX_CACHE[key] = ctx
 
@@ -431,10 +437,17 @@ def _verdict(parity: dict[str, Any], summary: dict[str, Any],
                  (counts.get("side_flips") or 0)
     corr = summary.get("equity_correlation")
     corr_part = max(0.0, min(100.0, float(corr))) if corr is not None else 0.0
-    metric_parts = [m["similarity"] for m in (summary.get("metrics") or {}).values()
-                    if m.get("similarity") is not None]
-    metric_part = float(np.mean(metric_parts)) if metric_parts else 0.0
-    score = round(match * 50 + corr_part * 0.3 + metric_part * 0.2, 2)
+    # Similarity is only the trade-count match and the equity correlation.
+    # Net return, drawdown, profit factor and Sharpe are shown separately and
+    # do not change this percentage.
+    trades_metric = (summary.get("metrics") or {}).get("trades") or {}
+    trade_sim = trades_metric.get("similarity")
+    if trade_sim is None and counts.get("python") is not None \
+            and counts.get("mt5") is not None:
+        trade_sim = _metric_similarity(counts.get("python"), counts.get("mt5"))
+    trade_part = (max(0.0, min(100.0, float(trade_sim)))
+                  if trade_sim is not None else 0.0)
+    score = round((trade_part + corr_part) / 2.0, 2)
     passed = (total > 0 and match >= threshold and structural == 0
               and corr_part >= 90.0)
     return ("pass" if passed else "fail"), score
@@ -541,6 +554,11 @@ class Mt5Backtest:
         self._set(status="running", started_at=time.time())
         store.update_mt5_run(self.mt5_run_id, status="running", started_at=_now())
         try:
+            from .notifications import mt5_started
+            mt5_started(self.mt5_run_id, self.name, len(self.strategies))
+        except Exception:  # noqa: BLE001
+            pass
+        try:
             done = {r.get("strategy_id") for r in self.results
                     if r.get("status") in ("done", "failed", "skipped")}
             for strategy_id in self.strategies:
@@ -585,8 +603,20 @@ class Mt5Backtest:
         }
         store.update_mt5_run(self.mt5_run_id, status=status, stats=stats,
                              finished_at=_now(), error=self.error)
+        try:
+            from .notifications import mt5_finished
+            mt5_finished(
+                self.mt5_run_id, self.name, status,
+                int(stats.get("strategies_done") or 0),
+                int(stats.get("strategies_total") or 0),
+                int(stats.get("passed") or 0),
+                float(stats.get("elapsed") or 0), self.error)
+        except Exception:  # noqa: BLE001
+            pass
 
     def _one(self, strategy_id: str) -> dict[str, Any]:
+        if isinstance(self.settings.get("portfolio"), dict):
+            return self._one_portfolio(strategy_id)
         settings = self.settings
         bank_id = settings.get("bank_id") or ""
         rec = store.get_bank_strategy(bank_id, strategy_id) if bank_id else None
@@ -698,9 +728,6 @@ class Mt5Backtest:
             f"InpLotsPer10K={sizing_block['lot_per_10k']}\r\n"
             f"InpFixedRiskMoney={sizing_block['fixed_risk_money']}\r\n"
             f"InpServerOffsetHours={offset}\r\n"
-            f"InpSpreadPips={float(settings.get('spread_pips') or 0)}\r\n"
-            f"InpSlippagePips={float(settings.get('slippage_pips') or 0)}\r\n"
-            f"InpCommissionPerLot={float(settings.get('commission_per_lot') or 0)}\r\n"
             f"InpTradesFile={journal_name(strategy_id)}\r\n"
             "InpJournal=true\r\n"
         )
@@ -880,6 +907,364 @@ class Mt5Backtest:
             "data_symbol": symbol,
             "tester_symbol": tester_symbol,
             "timeframe": timeframe,
+            "status": "done" if error is None else "failed",
+            "verdict": verdict,
+            "similarity": score,
+            "summary": summary,
+            "parity": parity,
+            "sizing": parity["sizing"],
+            "error": error,
+        }
+
+    def _one_portfolio(self, strategy_id: str) -> dict[str, Any]:
+        """Run one composed portfolio EA in the MT5 tester and compare it
+        trade by trade with the combined SQX engine reference runs."""
+        settings = self.settings
+        pcfg = settings.get("portfolio") or {}
+        archive_ids = [str(s) for s in (pcfg.get("strategy_ids") or [])
+                       if str(s).strip()]
+        if not archive_ids:
+            raise ValueError("The portfolio has no strategies")
+        from .permanent_portfolio import _latest_archives
+        records = _latest_archives()
+        missing = [sid for sid in archive_ids if sid not in records]
+        if missing:
+            raise ValueError(
+                "Archived strategy not found: " + ", ".join(missing))
+
+        raw_weights = {}
+        for sid in archive_ids:
+            try:
+                raw_weights[sid] = max(0.0, float(
+                    (pcfg.get("weights") or {}).get(sid, 0.0)))
+            except (TypeError, ValueError):
+                raw_weights[sid] = 0.0
+        total = sum(raw_weights.values())
+        if total <= 1e-12:
+            weights = {sid: 1.0 / len(archive_ids) for sid in archive_ids}
+        else:
+            weights = {sid: raw_weights[sid] / total for sid in archive_ids}
+        try:
+            exposure = max(0.01, min(2.0, float(pcfg.get("exposure") or 1.0)))
+        except (TypeError, ValueError):
+            exposure = 1.0
+        label = str(pcfg.get("label") or "Portfolio")
+
+        specs = []
+        tfs: list[str] = []
+        symbols: list[str] = []
+        for sid in archive_ids:
+            rec = records[sid]
+            spec = sanitize_spec(rec.get("spec") or {})
+            tf = str(rec.get("timeframe") or spec.get("timeframe") or "").upper()
+            if tf not in TF_ENUM:
+                raise ValueError(f"Strategy {sid} has no usable timeframe")
+            specs.append(spec)
+            tfs.append(tf)
+            symbols.append(str(rec.get("symbol") or spec.get("symbol") or ""))
+        first_symbol = next((s for s in symbols if s), "")
+        tester_symbol = (settings.get("symbol") or first_symbol).strip()
+        if not tester_symbol:
+            raise ValueError("Enter the MT5 chart symbol for the portfolio")
+        data_choice = (settings.get("data_symbol") or first_symbol
+                       or tester_symbol).strip()
+        data_symbols = [resolve_data_symbol(data_choice, tf) for tf in tfs]
+
+        chk = check_terminal(settings.get("path") or prefs.terminal_path())
+        if not chk["mql5"]["ok"]:
+            raise ValueError("The MQL5 data folder was not found; check the folder")
+        mql5 = Path(chk["mql5"]["path"])
+        names: list[str] = []
+        for spec in specs:
+            for name in indicator_names(spec):
+                if name not in names:
+                    names.append(name)
+        ind_res = ensure_sq_indicators(
+            mql5, chk["metaeditor"]["path"],
+            chk["indicators"].get("folder") or "", names)
+        bad_ind = {k: v for k, v in ind_res.items() if not v.get("ok")}
+        if bad_ind:
+            detail = "; ".join(
+                f"{k}: {v.get('error') or (v.get('log') or '')[-120:]}"
+                for k, v in bad_ind.items())
+            raise ValueError("The SQX indicator did not build: " + detail)
+
+        use_strategy_sizing = bool(settings.get("use_strategy_sizing", True))
+        base_lots = float(settings.get("lots") or 0.1)
+        self._set(current={"strategy_id": strategy_id, "stage": "reference"})
+        ref_frames: list[pd.DataFrame] = []
+        starts: list[int] = []
+        ends: list[int] = []
+        inst = _instrument(data_symbols[0])
+        for i, (sid, spec, tf, data_symbol) in enumerate(
+                zip(archive_ids, specs, tfs, data_symbols)):
+            factor = max(0.0, float(weights.get(sid, 0.0)) * exposure)
+            if use_strategy_sizing:
+                ref_spec = _scale_portfolio_spec(spec, factor)
+                ref_settings = {**settings, "use_strategy_sizing": True}
+            else:
+                ref_spec = spec
+                ref_settings = {**settings, "use_strategy_sizing": False,
+                                "lots": base_lots * factor}
+            ref = _reference_run(ref_spec, data_symbol, tf, ref_settings)
+            frame = _window(ref["trades"], settings)
+            if not frame.empty:
+                frame = frame.copy()
+                frame["module"] = sid
+                ref_frames.append(frame)
+            starts.append(int(ref["start_ts"]))
+            ends.append(int(ref["end_ts"]))
+            if i == 0:
+                inst = ref["instrument"]
+        if ref_frames:
+            py = pd.concat(ref_frames, ignore_index=True).sort_values(
+                ["entry_ts", "exit_ts"]).reset_index(drop=True)
+        else:
+            py = pd.DataFrame(columns=[
+                "entry_ts", "exit_ts", "side", "entry", "exit", "lots",
+                "profit", "reason"])
+        pip = float(inst.get("pip_size") or 0.0001)
+        artifacts = artifact_dir(self.mt5_run_id, strategy_id)
+
+        self._set(current={"strategy_id": strategy_id, "stage": "compile"})
+        stem = _file_stem(strategy_id)
+        experts = mql5 / "Experts" / "SQX"
+        experts.mkdir(parents=True, exist_ok=True)
+        source = experts / f"{stem}.mq5"
+        source.write_text(build_portfolio_ea(
+            specs, archive_ids,
+            indicator_dir=chk["indicators"].get("folder") or "",
+            weights=weights, exposure=exposure))
+        ex5 = source.with_suffix(".ex5")
+        compiled = {"compiled": bool(ex5.exists()), "log": "", "error": None}
+        if (not ex5.exists()) or source.stat().st_mtime > ex5.stat().st_mtime:
+            compiled = compile_ea(chk["metaeditor"]["path"], source, mql5)
+        if not ex5.exists():
+            raise ValueError("The portfolio expert did not compile: "
+                             + (compiled.get("error")
+                                or (compiled.get("log") or "")[-400:]
+                                or "no .ex5 produced"))
+
+        data_dir = mql5.parent
+        reports = data_dir / "SQX_reports"
+        reports.mkdir(parents=True, exist_ok=True)
+        tester_dir = mql5 / "Profiles" / "Tester"
+        tester_dir.mkdir(parents=True, exist_ok=True)
+        report_stem = f"{self.mt5_run_id}_{stem}"
+        report_candidates = [
+            folder / f"{report_stem}{ext}"
+            for folder in (reports,
+                           Path(chk["terminal"]["path"]).parent / "SQX_reports")
+            for ext in (".htm", ".html", ".xml")]
+        for candidate in report_candidates:
+            try:
+                candidate.unlink()
+            except OSError:
+                pass
+        module_keys = [f"{strategy_id}_{i}" for i in range(len(archive_ids))]
+        journals_before: dict[int, float] = {}
+        for i, key in enumerate(module_keys):
+            jp = find_journal(mql5, key)
+            journals_before[i] = jp.stat().st_mtime if jp else 0.0
+
+        offset = int(settings.get("server_offset_hours") or 0)
+        set_path = tester_dir / f"{stem}.set"
+        lines_set: list[str] = []
+        for i, sid in enumerate(archive_ids):
+            factor = max(0.0, float(weights.get(sid, 0.0)) * exposure)
+            lines_set += [
+                f"s{i}_InpTimeframe={TF_ENUM_VALUE[tfs[i]]}",
+                f"s{i}_InpServerOffsetHours={offset}",
+                f"s{i}_InpTradesFile={journal_name(module_keys[i])}",
+                f"s{i}_InpJournal=true",
+            ]
+            if not use_strategy_sizing:
+                lines_set += [
+                    f"s{i}_InpSizing=0",
+                    f"s{i}_InpLots={base_lots * factor}",
+                ]
+        set_path.write_bytes(("\r\n".join(lines_set) + "\r\n").encode("utf-8"))
+
+        first_day = datetime.fromtimestamp(min(starts), tz=timezone.utc).date()
+        last_day = datetime.fromtimestamp(max(ends), tz=timezone.utc).date()
+        start = _mt5_date(settings.get("from_date") or "", first_day)
+        end = _mt5_date(settings.get("to_date") or "", last_day)
+        if offset:
+            shift_start = datetime.strptime(start, "%Y.%m.%d")
+            shift_end = datetime.strptime(end, "%Y.%m.%d")
+            start = (shift_start + pd.Timedelta(hours=offset)).strftime("%Y.%m.%d")
+            end = (shift_end + pd.Timedelta(hours=offset)).strftime("%Y.%m.%d")
+
+        windows = _needs_win_paths(chk["terminal"]["path"])
+        report_name = (f"SQX_reports\\{report_stem}" if windows
+                       else f"SQX_reports/{report_stem}")
+        ini = mql5.parent / "SQX_runs" / f"{report_stem}.ini"
+        ini.parent.mkdir(parents=True, exist_ok=True)
+        lines: list[str] = []
+        login = (settings.get("login") or "").strip()
+        password = (settings.get("password") or "").strip()
+        server = (settings.get("server") or "").strip()
+        if login or password or server:
+            lines.append("[Common]")
+            if login:
+                lines.append(f"Login={login}")
+            if password:
+                lines.append(f"Password={password}")
+            if server:
+                lines.append(f"Server={server}")
+        lines += [
+            "[Tester]", f"Expert=SQX\\{stem}",
+            f"ExpertParameters={stem}.set",
+            f"Symbol={tester_symbol}", "Period=M1",
+            f"Model={int(settings.get('model') or 1)}",
+            "Optimization=0", "ForwardMode=0", "ExecutionMode=0",
+            f"FromDate={start}", f"ToDate={end}",
+            f"Deposit={float(settings.get('deposit') or 10000):.0f}",
+            f"Currency={(inst.get('account_currency') or 'USD')}",
+            f"Leverage={settings.get('leverage') or '1:30'}",
+            "Visual=0", f"Report={report_name}",
+            "ReplaceReport=1", "ShutdownTerminal=1",
+        ]
+        ini.write_text("\n".join(lines) + "\n")
+
+        launch = {"finished": False, "error": None}
+        started = time.time()
+        if settings.get("launch", True):
+            self._set(current={"strategy_id": strategy_id, "stage": "tester"})
+            started = time.time()
+
+            def ready() -> bool:
+                if any(_report_complete(p) for p in report_candidates):
+                    return True
+                return bool(_tester_reason(str(mql5.parent), started))
+
+            launch = launch_tester(
+                ini_path=ini,
+                terminal_path=chk["terminal"]["path"] or "",
+                wine_prefix=_wine_prefix(Path(chk["terminal"]["path"] or ".")),
+                launcher_dir=artifacts,
+                wait_for=ready,
+                timeout=float(settings.get("timeout_sec") or 1800),
+                stop_event=self._stop,
+            )
+            if launch.get("stopped"):
+                self._stop.set()
+            if not launch.get("finished"):
+                fresh = False
+                for jp in [find_journal(mql5, k) for k in module_keys]:
+                    if jp and jp.stat().st_mtime >= started - 1:
+                        fresh = True
+                        break
+                if fresh or any(_report_complete(p) for p in report_candidates):
+                    launch["finished"] = True
+
+        self._set(current={"strategy_id": strategy_id, "stage": "compare"})
+        report_file = next((p for p in report_candidates if p.is_file()), None)
+        report_info = parse_tester_report(report_file) if report_file else None
+        journal_paths: list[Path] = []
+        mt5_frames: list[pd.DataFrame] = []
+        for i, key in enumerate(module_keys):
+            jp = find_journal(mql5, key)
+            if jp is None or (journals_before.get(i, 0.0)
+                              and jp.stat().st_mtime <= journals_before[i]):
+                continue
+            journal_paths.append(jp)
+            frame = load_trade_journal(jp)
+            if not frame.empty:
+                mt5_frames.append(frame)
+        mt5_trades = (pd.concat(mt5_frames, ignore_index=True)
+                      if mt5_frames else pd.DataFrame())
+        if offset and not mt5_trades.empty:
+            mt5_trades["entry_ts"] = mt5_trades["entry_ts"] - offset * 3600
+            mt5_trades["exit_ts"] = mt5_trades["exit_ts"] - offset * 3600
+        if not mt5_trades.empty:
+            mt5_trades = _window(mt5_trades, settings).sort_values(
+                ["entry_ts", "exit_ts"]).reset_index(drop=True)
+
+        portfolio_info = {
+            "label": label, "strategies": archive_ids,
+            "weights": {sid: round(weights[sid], 6) for sid in archive_ids},
+            "exposure": round(exposure, 3),
+            "use_strategy_sizing": use_strategy_sizing,
+        }
+        tol = {**DEFAULT_SETTINGS["tolerances"], **(settings.get("tolerances") or {})}
+        if mt5_trades.empty:
+            summary = {
+                "py": sizing.trade_metrics(py, float(settings.get("deposit") or 10000)),
+                "mt5": sizing.trade_metrics(pd.DataFrame(), float(settings.get("deposit") or 10000)),
+                "metrics": {}, "equity": [], "equity_correlation": None,
+                "pip_size": pip, "portfolio": portfolio_info,
+            }
+            reason = (_tester_reason(str(mql5.parent), started)
+                      if settings.get("launch", True) else "")
+            if report_info and report_info.get("trades"):
+                why = (f"The tester ran ({report_info['trades']} trades in its "
+                       "report) but the EA's trade journal was not found; "
+                       "check that InpJournal is on and the terminal's Common "
+                       "Files folder is readable.")
+            elif reason:
+                why = f"The tester failed: {reason}"
+            elif launch.get("finished"):
+                why = "The tester produced no trades and no journal."
+            else:
+                why = "The terminal did not finish."
+            parity = {"passed": False,
+                      "counts": {"python": len(py), "mt5": 0, "matched": 0},
+                      "message": launch.get("error") or why}
+            verdict, score = "fail", 0.0
+            error = parity["message"]
+        else:
+            summary = _summarise(py, mt5_trades,
+                                 float(settings.get("deposit") or 10000), pip)
+            summary["portfolio"] = portfolio_info
+            parity = compare_trades(
+                py, mt5_trades, pip,
+                time_tolerance_sec=int(tol["entry_time_sec"]),
+                price_tolerance_pips=float(tol["price_pips"]),
+                match_window_sec=int(tol["match_window_sec"]),
+            )
+            parity["message"] = None
+            verdict, score = _verdict(parity, summary, float(tol["threshold"]))
+            error = None
+
+        parity["tolerances"] = tol
+        parity["portfolio"] = portfolio_info
+        parity["sizing"] = {
+            "use_strategy_sizing": use_strategy_sizing,
+            "mode": "strategy_weighted" if use_strategy_sizing else "fixed_lot",
+            "lots": base_lots,
+        }
+        parity["launch"] = {k: v for k, v in launch.items() if k != "pid"}
+        parity["report"] = report_info
+        parity["server_offset_hours"] = offset
+        parity["artifacts"] = {
+            "set": str(set_path), "ini": str(ini), "source": str(source),
+            "journals": [str(p) for p in journal_paths],
+            "report": str(report_file) if report_file else None,
+        }
+        for src in [source, set_path, ini, report_file, *journal_paths]:
+            if src is None or not Path(src).is_file():
+                continue
+            try:
+                shutil.copy2(src, artifacts / Path(src).name)
+            except OSError:
+                pass
+        try:
+            (artifacts / "parity.json").write_text(
+                json.dumps(parity, indent=2, default=str))
+            py.to_parquet(artifacts / "reference_trades.parquet", index=False)
+            if not mt5_trades.empty:
+                mt5_trades.to_parquet(artifacts / "mt5_trades.parquet",
+                                      index=False)
+        except Exception:  # noqa: BLE001
+            pass
+
+        return {
+            "strategy_id": strategy_id,
+            "symbol": tester_symbol,
+            "data_symbol": data_symbols[0],
+            "tester_symbol": tester_symbol,
+            "timeframe": "MULTI",
             "status": "done" if error is None else "failed",
             "verdict": verdict,
             "similarity": score,

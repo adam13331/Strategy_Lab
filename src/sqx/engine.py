@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from typing import Any
 
 import numpy as np
@@ -692,16 +693,55 @@ def _simulate(
             eq += sw
             swap_acc += sw
 
-        # an exit blocked by a closed trading session fills at the first
-        # open bar, at that bar's open price
+        # First tick of the bar: fill an exit blocked by a closed session,
+        # otherwise let a broker-side stop or target touched by the open tick
+        # execute before the EA handles the new bar's signal exits.  The MT5
+        # 1 minute OHLC tester fills such a stop at its level, not at the open.
+        early_reason = 0
+        early_px = 0.0
         if pos != 0 and pending_exit != 0 and trade_ok[i] == 1:
-            reason = pending_exit
-            raw = op[i]
+            early_reason = pending_exit
+            early_px = (op[i] - slippage if pos == 1 else
+                        op[i] + spread_arr[i] + slippage)
+        if early_reason == 0 and pos != 0 and trade_ok[i] == 1:
+            stop_lvl = 0.0
+            stop_rsn = 0
             if pos == 1:
-                exit_px = raw - slippage
+                if (trail_mode != 0 and i > entry_i and trail > 0.0
+                        and (sl_mode == 0 or trail > sl)):
+                    stop_lvl = trail
+                    stop_rsn = 3
+                elif sl_mode != 0:
+                    stop_lvl = sl
+                    stop_rsn = 1
+                px_open = op[i] - slippage
+                if stop_rsn != 0 and px_open <= stop_lvl:
+                    early_px = stop_lvl
+                    early_reason = stop_rsn
+                elif tp_mode != 0 and px_open >= tp:
+                    early_px = tp
+                    early_reason = 2
+            else:
+                if (trail_mode != 0 and i > entry_i and trail > 0.0
+                        and (sl_mode == 0 or trail < sl)):
+                    stop_lvl = trail
+                    stop_rsn = 3
+                elif sl_mode != 0:
+                    stop_lvl = sl
+                    stop_rsn = 1
+                px_open = op[i] + spread_arr[i] + slippage
+                if stop_rsn != 0 and px_open >= stop_lvl:
+                    early_px = stop_lvl
+                    early_reason = stop_rsn
+                elif tp_mode != 0 and px_open <= tp:
+                    early_px = tp
+                    early_reason = 2
+        if pos != 0 and early_reason != 0:
+            reason = early_reason
+            exit_px = early_px
+            if pos == 1:
                 pnl = (exit_px - entry_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
             else:
-                exit_px = raw + spread_arr[i] + slippage
                 pnl = (entry_px - exit_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
             eq += pnl - commission * lots_cur
             if trade_n < max_trades:
@@ -968,48 +1008,71 @@ def _simulate(
                     else:
                         pos = 0
 
-        # intrabar exits (prices adjusted to the side of the book)
+        # Intrabar exits on MT5's 1 minute OHLC tick path.  A bullish M1 bar
+        # walks Open -> Low -> High -> Close; a bearish bar walks
+        # Open -> High -> Low -> Close.  This decides whether a stop or a
+        # target on the same bar is reached first.  The trailing stop is only
+        # moved to the broker after the entry bar closes, so it cannot exit
+        # on the entry bar.
         if pos != 0 and trade_ok[i] == 1:
             reason = 0
             exit_px = 0.0
+            stop_lvl = 0.0
+            stop_rsn = 0
             if pos == 1:
-                om = op[i] - slippage
-                lm = lo[i] - slippage
-                hm = hi[i] - slippage
-                if sl_mode != 0 and om <= sl:
-                    exit_px = om
-                    reason = 1
-                elif tp_mode != 0 and om >= tp:
-                    exit_px = om
-                    reason = 2
-                elif sl_mode != 0 and lm <= sl:
-                    exit_px = sl
-                    reason = 1
-                elif tp_mode != 0 and hm >= tp:
-                    exit_px = tp
-                    reason = 2
-                elif trail_mode != 0 and lm <= trail:
-                    exit_px = trail
-                    reason = 3
+                if (trail_mode != 0 and i > entry_i and trail > 0.0
+                        and (sl_mode == 0 or trail > sl)):
+                    stop_lvl = trail
+                    stop_rsn = 3
+                elif sl_mode != 0:
+                    stop_lvl = sl
+                    stop_rsn = 1
             else:
-                om = op[i] + spread_arr[i] + slippage
-                hm = hi[i] + spread_arr[i] + slippage
-                lm = lo[i] + spread_arr[i] + slippage
-                if sl_mode != 0 and om >= sl:
-                    exit_px = om
-                    reason = 1
-                elif tp_mode != 0 and om <= tp:
-                    exit_px = om
-                    reason = 2
-                elif sl_mode != 0 and hm >= sl:
-                    exit_px = sl
-                    reason = 1
-                elif tp_mode != 0 and lm <= tp:
-                    exit_px = tp
-                    reason = 2
-                elif trail_mode != 0 and hm >= trail:
-                    exit_px = trail
-                    reason = 3
+                if (trail_mode != 0 and i > entry_i and trail > 0.0
+                        and (sl_mode == 0 or trail < sl)):
+                    stop_lvl = trail
+                    stop_rsn = 3
+                elif sl_mode != 0:
+                    stop_lvl = sl
+                    stop_rsn = 1
+            bull = cl[i] >= op[i]
+            for k in range(4):
+                if k == 0:
+                    tick = op[i]
+                elif bull:
+                    if k == 1:
+                        tick = lo[i]
+                    elif k == 2:
+                        tick = hi[i]
+                    else:
+                        tick = cl[i]
+                else:
+                    if k == 1:
+                        tick = hi[i]
+                    elif k == 2:
+                        tick = lo[i]
+                    else:
+                        tick = cl[i]
+                if pos == 1:
+                    px = tick - slippage
+                    if stop_rsn != 0 and px <= stop_lvl:
+                        exit_px = stop_lvl
+                        reason = stop_rsn
+                        break
+                    if tp_mode != 0 and px >= tp:
+                        exit_px = tp
+                        reason = 2
+                        break
+                else:
+                    px = tick + spread_arr[i] + slippage
+                    if stop_rsn != 0 and px >= stop_lvl:
+                        exit_px = stop_lvl
+                        reason = stop_rsn
+                        break
+                    if tp_mode != 0 and px <= tp:
+                        exit_px = tp
+                        reason = 2
+                        break
             if reason != 0:
                 if pos == 1:
                     pnl = (exit_px - entry_px) * contract * lots_cur * (1.0 / exit_px if inverse_quote == 1 else 1.0)
@@ -1100,12 +1163,28 @@ def _max_dd(eq: np.ndarray) -> float:
     return float(dd.max())
 
 
+def _t_score(values: np.ndarray) -> float:
+    """One-sample t-statistic: mean / (sample std / sqrt(n))."""
+    arr = np.asarray(values, dtype=np.float64)
+    arr = arr[np.isfinite(arr)]
+    n = len(arr)
+    if n < 2:
+        return 0.0
+    sd = float(arr.std(ddof=1))
+    if not np.isfinite(sd) or sd <= 1e-12:
+        return 0.0
+    return float(arr.mean() / (sd / math.sqrt(n)))
+
+
 def segment_metrics(eq_segment: np.ndarray, base: float, day_ts: np.ndarray,
-                    trade_pnls: np.ndarray, trades: int) -> dict[str, Any]:
+                    trade_pnls: np.ndarray, trades: int,
+                    entry_edges: np.ndarray | None = None,
+                    exit_edges: np.ndarray | None = None) -> dict[str, Any]:
     if len(eq_segment) == 0:
         return {"trades": 0, "net_return": 0.0, "max_dd": 0.0, "return_dd": 0.0,
                 "sharpe": 0.0, "stagnation_days": 0, "profit_factor": 0.0,
-                "win_rate": 0.0, "avg_trade": 0.0}
+                "win_rate": 0.0, "avg_trade": 0.0,
+                "t_score": 0.0, "t_entry": 0.0, "t_exit": 0.0}
     eq = np.concatenate(([base], eq_segment.astype(np.float64)))
     rets = np.diff(eq) / np.where(eq[:-1] == 0, np.nan, eq[:-1])
     rets = rets[np.isfinite(rets)]
@@ -1147,6 +1226,11 @@ def segment_metrics(eq_segment: np.ndarray, base: float, day_ts: np.ndarray,
         "profit_factor": round(pf, 4),
         "win_rate": round(float(len(wins) / len(pnl) * 100), 2) if len(pnl) else 0.0,
         "avg_trade": round(float(pnl.mean()), 4) if len(pnl) else 0.0,
+        "t_score": round(_t_score(pnl), 3),
+        "t_entry": round(_t_score(entry_edges if entry_edges is not None
+                                  else np.array([])), 3),
+        "t_exit": round(_t_score(exit_edges if exit_edges is not None
+                                 else np.array([])), 3),
     }
 
 
@@ -1193,6 +1277,40 @@ def pack_trades(ctx: Context, arrays: tuple[Any, ...]) -> list[dict[str, Any]]:
         }
         for k in range(len(pnls))
     ]
+
+
+def _trade_price_edges(ctx: Context, entries: np.ndarray, exits: np.ndarray,
+                       sides: np.ndarray, entry_px: np.ndarray,
+                       exit_px: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Split each trade's price move into entry and exit timing edges.
+
+    The reference price is the average M1 typical price during the trade.
+    For a long, entry edge is ``(avg - entry) / entry`` and exit edge is
+    ``(exit - avg) / avg``; shorts get the opposite sign.  A prefix sum is
+    cached on the context once so repeated generation attempts stay cheap.
+    """
+    n = len(entries)
+    if n == 0:
+        return np.array([], dtype=np.float64), np.array([], dtype=np.float64)
+    prefix = getattr(ctx, "_m1_typ_prefix", None)
+    if prefix is None:
+        typ = (np.asarray(ctx.m1_high, dtype=np.float64)
+               + np.asarray(ctx.m1_low, dtype=np.float64)
+               + np.asarray(ctx.m1_close, dtype=np.float64)) / 3.0
+        if not np.isfinite(typ).all():
+            typ = np.nan_to_num(typ, nan=0.0, posinf=0.0, neginf=0.0)
+        prefix = np.empty(len(typ) + 1, dtype=np.float64)
+        prefix[0] = 0.0
+        np.cumsum(typ, out=prefix[1:])
+        ctx._m1_typ_prefix = prefix
+    lo = np.minimum(entries, exits).astype(np.int64)
+    hi = np.maximum(entries, exits).astype(np.int64)
+    span = (hi - lo + 1).astype(np.float64)
+    avg = (prefix[hi + 1] - prefix[lo]) / span
+    side = sides.astype(np.float64)
+    entry_edge = side * (avg - entry_px) / entry_px
+    exit_edge = side * (exit_px - avg) / avg
+    return entry_edge, exit_edge
 
 
 def run_backtest(spec: dict[str, Any], ctx: Context, cache: IndicatorCache,
@@ -1412,13 +1530,17 @@ def run_backtest(spec: dict[str, Any], ctx: Context, cache: IndicatorCache,
     entry_days = ctx.m1_day_id[entries] if trade_n else np.array([], dtype=np.int64)
     split_day = ctx.split_day
 
+    entry_edges, exit_edges = _trade_price_edges(
+        ctx, entries, exits, sides, epx, xpx)
+
     is_mask = entry_days < split_day
     oos_mask = entry_days >= split_day
     is_eq = daily_eq[:split_day]
     oos_eq = daily_eq[split_day:]
     base = float(risk["balance"])
     is_metrics = segment_metrics(is_eq, base, ctx.day_ts[:split_day],
-                                 pnls[is_mask], int(is_mask.sum()))
+                                 pnls[is_mask], int(is_mask.sum()),
+                                 entry_edges[is_mask], exit_edges[is_mask])
     if is_only:
         # Only the in-sample verdict matters here: the gate rejects on it, and
         # a survivor is re-run in full by the caller.
@@ -1427,8 +1549,10 @@ def run_backtest(spec: dict[str, Any], ctx: Context, cache: IndicatorCache,
     else:
         oos_base = daily_eq[split_day - 1] if split_day > 0 else base
         oos_metrics = segment_metrics(oos_eq, float(oos_base), ctx.day_ts[split_day:],
-                                      pnls[oos_mask], int(oos_mask.sum()))
-        all_metrics = segment_metrics(daily_eq, base, ctx.day_ts, pnls, trade_n)
+                                      pnls[oos_mask], int(oos_mask.sum()),
+                                      entry_edges[oos_mask], exit_edges[oos_mask])
+        all_metrics = segment_metrics(daily_eq, base, ctx.day_ts, pnls, trade_n,
+                                      entry_edges, exit_edges)
 
     # A rejected candidate's trade list is never read, and packing it costs six
     # ``round()`` calls plus two pandas timestamps per trade (thousands on M1

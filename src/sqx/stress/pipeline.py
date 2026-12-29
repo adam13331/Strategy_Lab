@@ -21,7 +21,11 @@ def run_pipeline(spec: dict[str, Any], ctx: Context, cfg: StressConfig,
                  pool=None,
                  progress: Callable[[str, int], None] | None = None,
                  stop_event=None) -> dict[str, Any]:
-    """Run the enabled stages in order, stopping at the first failed stage."""
+    """Run every enabled stage in order and keep the full verdict.
+
+    A failed stage does not stop the remaining stages: the result set records
+    each stage so the strategy's full robustness picture is visible.
+    """
     alternates = alternates or []
     baseline = _baseline(spec, ctx)
     base = {
@@ -85,15 +89,6 @@ def run_pipeline(spec: dict[str, Any], ctx: Context, cfg: StressConfig,
                 "pass_rate": 0.0, "metrics": {}, "extra": {},
             }
             continue
-        if not all_passed:
-            stages[key] = {
-                "stage": key, "label": STAGE_LABELS[key], "status": "not_run",
-                "passed": False, "tests_requested": 0, "tests_run": 0,
-                "checks": [], "checks_passed": 0, "checks_total": 0,
-                "pass_rate": 0.0, "metrics": {}, "extra": {},
-            }
-            continue
-
         result = runners[key]()
         stages[key] = result
         tests_run += int(result.get("tests_run", 0))

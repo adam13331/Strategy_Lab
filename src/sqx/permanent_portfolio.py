@@ -168,6 +168,9 @@ def compose_permanent(
     prop_rules: dict[str, Any] | None = None,
     shuffle_rounds: int = 2000,
     seed: int = 2026,
+    weight_bounds: dict[str, Any] | None = None,
+    weight_shuffles: int = 30,
+    use_vol_target: bool = False,
 ) -> dict[str, Any]:
     records = _latest_archives()
     wanted = [sid for sid in (strategy_ids or list(records))
@@ -234,7 +237,8 @@ def compose_permanent(
         profile_rules=profile_rules,
         trades_by_id=trades_by_id, strategy_bases=bases,
         shuffle_rounds=shuffle_rounds, seed=seed, prop_rules=prop_rules,
-        manual_weights=weights, manual_exposure=exposure,
+        weight_bounds=weight_bounds, weight_shuffles=weight_shuffles,
+        exposure=exposure, use_vol_target=use_vol_target,
     )
     out["bank_id"] = SOURCE_ID
     out["bank_name"] = SOURCE_NAME

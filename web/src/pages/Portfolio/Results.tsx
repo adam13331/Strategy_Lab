@@ -2,8 +2,7 @@ import React from "react";
 import { fmt, pct } from "../../api";
 import { Badge, LineChart, Section } from "../../components";
 import {
-  METRICS, checkValue, scoreTone,
-  type Composed, type Portfolio,
+  METRICS, type Composed, type Portfolio,
 } from "./types";
 
 function metricValue(p: Portfolio, key: string, isPct?: boolean, digits = 2) {
@@ -12,14 +11,27 @@ function metricValue(p: Portfolio, key: string, isPct?: boolean, digits = 2) {
   return isPct ? pct(v, digits) : fmt(v, digits);
 }
 
-/* The composed result: selection and correlation tables and one card per
-   portfolio variant, including trade shuffle and the prop-firm simulation. */
-export function PortfolioResults({ result, onExport, exporting }: {
+/* The composed result: selection, correlation, a comparison table of all
+   shuffled weight sets, and the detail of the selected candidate. */
+export function PortfolioResults({ result, onExport, exporting, onBacktest }: {
   result: Composed;
   onExport?: (p: Portfolio) => void;
   exporting?: string | null;
+  onBacktest?: (p: Portfolio) => void;
 }) {
   const excluded = result.strategies.filter((s) => !s.included);
+  const ranked = React.useMemo(() => [...result.portfolios].sort((a, b) =>
+    Number(b.metrics.sharpe ?? -1e9) - Number(a.metrics.sharpe ?? -1e9)),
+    [result]);
+  const [selectedId, setSelectedId] = React.useState(result.best);
+  React.useEffect(() => { setSelectedId(result.best); }, [result]);
+  const selected = result.portfolios.find((p) => p.id === selectedId)
+    || ranked[0];
+  const nameOf = React.useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const s of result.strategies) map[s.strategy_id] = s.name || s.strategy_id;
+    return map;
+  }, [result]);
 
   return (
     <>
@@ -90,91 +102,134 @@ export function PortfolioResults({ result, onExport, exporting }: {
         </Section>
       )}
 
-      {result.portfolios.map((p) => (
-        <Section key={p.id} title={p.label}
+      <Section title="Weight comparison"
+        subtitle={`${result.portfolios.length} weight set${result.portfolios.length === 1 ? "" : "s"} inside the min/max limits, sorted by Sharpe ratio. Covariance shrinkage ${pct((result.covariance_shrinkage ?? 0) * 100, 1)}${result.oos_start ? ` · out-of-sample starts ${result.oos_start}` : ""}. Pick a row to see its detail, export it or run it in the MT5 Backtester.`}
+        right={<Badge tone="accent">best Sharpe marked</Badge>}>
+        <div className="table-wrap scroll-pane">
+          <table className="table">
+            <thead>
+              <tr>
+                <th className="num">#</th><th>Weight set</th>
+                <th className="num">Sharpe</th><th className="num">OOS Sharpe</th>
+                <th className="num">Net return</th>
+                <th className="num">Max drawdown</th><th className="num">Return / DD</th>
+                <th className="num">Prop pass</th><th className="num">Shuffle p95</th><th />
+              </tr>
+            </thead>
+            <tbody>
+              {ranked.map((p, i) => (
+                <tr key={p.id} onClick={() => setSelectedId(p.id)}
+                  style={{ cursor: "pointer" }}>
+                  <td className="num mono">{i + 1}</td>
+                  <td>
+                    {p.label}
+                    {result.best === p.id && <> <Badge tone="accent">best</Badge></>}
+                  </td>
+                  <td className="num mono">{fmt(p.metrics.sharpe, 2)}</td>
+                  <td className="num mono">{fmt(p.oos_metrics?.sharpe, 2)}</td>
+                  <td className="num mono">{pct(p.metrics.net_return)}</td>
+                  <td className="num mono">{pct(p.metrics.max_dd)}</td>
+                  <td className="num mono">{fmt(p.metrics.return_dd, 2)}</td>
+                  <td className="num mono">{p.prop?.valid ? pct(p.prop.pass_rate, 1) : "—"}</td>
+                  <td className="num mono">{p.trade_shuffle?.valid ? pct(p.trade_shuffle.p95) : "—"}</td>
+                  <td>
+                    <button className="btn small"
+                      onClick={(e) => { e.stopPropagation(); setSelectedId(p.id); }}>
+                      {selected?.id === p.id ? "Selected" : "Details"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              {!ranked.length && (
+                <tr><td colSpan={10} className="muted">No weight set was generated.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Section>
+
+      {selected && (
+        <Section key={selected.id} title={selected.label}
           right={
             <div className="head-actions">
-              {result.best === p.id && <Badge tone="accent">best</Badge>}
-              <Badge tone={p.profile.all_passed ? "good" : "warn"}>
-                {p.profile.rules_passed}/{p.profile.rules_total} rules
-              </Badge>
-              <Badge tone={scoreTone(p.score)}>score {fmt(p.score, 1)}/100</Badge>
+              {result.best === selected.id && <Badge tone="accent">best Sharpe</Badge>}
+              {onBacktest && (
+                <button className="btn small"
+                  title="Run this portfolio EA in the MT5 Backtester"
+                  onClick={() => onBacktest(selected)}>
+                  Test in MT5 Backtester
+                </button>
+              )}
               {onExport && (
-                <button className="btn small" disabled={exporting === p.id}
+                <button className="btn small" disabled={exporting === selected.id}
                   title="Download one chart-symbol multi-strategy MQ5 Expert Advisor with these weights"
-                  onClick={() => onExport(p)}>
-                  {exporting === p.id ? "Exporting…" : "Export MQ5"}
+                  onClick={() => onExport(selected)}>
+                  {exporting === selected.id ? "Exporting…" : "Export MQ5"}
                 </button>
               )}
             </div>
           }
-          subtitle={`Exposure ${fmt(p.metrics.exposure ?? 1, 2)}× · ${p.metrics.trades ?? 0} trades across ${result.selected.length} strategies.`}>
+          subtitle={`Exposure ${fmt(selected.metrics.exposure ?? 1, 2)}× · ${selected.metrics.trades ?? 0} trades across ${result.selected.length} strategies.`}>
           <div className="stat-grid">
             <div className="stat"><span className="stat-label">Net return</span>
-              <span className="stat-value">{pct(p.metrics.net_return)}</span>
-              <span className="stat-sub">{pct(p.metrics.ann_return)} annualised</span></div>
+              <span className="stat-value">{pct(selected.metrics.net_return)}</span>
+              <span className="stat-sub">{pct(selected.metrics.ann_return)} annualised</span></div>
             <div className="stat"><span className="stat-label">Sharpe</span>
-              <span className="stat-value">{fmt(p.metrics.sharpe)}</span>
-              <span className="stat-sub">Sortino {fmt(p.metrics.sortino)}</span></div>
+              <span className="stat-value">{fmt(selected.metrics.sharpe)}</span>
+              <span className="stat-sub">Sortino {fmt(selected.metrics.sortino)}</span></div>
             <div className="stat"><span className="stat-label">Max drawdown</span>
-              <span className="stat-value">{pct(p.metrics.max_dd)}</span>
-              <span className="stat-sub">Return/DD {fmt(p.metrics.return_dd)}</span></div>
+              <span className="stat-value">{pct(selected.metrics.max_dd)}</span>
+              <span className="stat-sub">Return/DD {fmt(selected.metrics.return_dd)}</span></div>
             <div className="stat"><span className="stat-label">Monthly win rate</span>
-              <span className="stat-value">{pct(p.metrics.monthly_win_rate, 1)}</span>
+              <span className="stat-value">{pct(selected.metrics.monthly_win_rate, 1)}</span>
               <span className="stat-sub">
-                {pct(p.metrics.worst_month)} worst · {pct(p.metrics.best_month)} best
+                {pct(selected.metrics.worst_month)} worst · {pct(selected.metrics.best_month)} best
               </span></div>
           </div>
 
           <div className="stats4" style={{ marginTop: 10 }}>
             <div className="stat">
               <span className="stat-label">Trade-shuffle p95 drawdown</span>
-              <span className="stat-value">{p.trade_shuffle?.valid ? pct(p.trade_shuffle.p95) : "—"}</span>
+              <span className="stat-value">{selected.trade_shuffle?.valid ? pct(selected.trade_shuffle.p95) : "—"}</span>
               <span className="stat-sub">
-                {p.trade_shuffle?.valid
-                  ? `p99 ${pct(p.trade_shuffle.p99)} · ${p.trade_shuffle.rounds} shuffles · ${p.trade_shuffle.trades} trades`
+                {selected.trade_shuffle?.valid
+                  ? `p99 ${pct(selected.trade_shuffle.p99)} · ${selected.trade_shuffle.rounds} shuffles · ${selected.trade_shuffle.trades} trades`
                   : "No trade file for shuffle"}
               </span>
             </div>
             <div className="stat">
               <span className="stat-label">Prop-firm pass rate</span>
-              <span className="stat-value">{p.prop?.valid ? pct(p.prop.pass_rate, 1) : "—"}</span>
+              <span className="stat-value">{selected.prop?.valid ? pct(selected.prop.pass_rate, 1) : "—"}</span>
               <span className="stat-sub">
-                {p.prop?.valid
-                  ? `${p.prop.passed} / ${p.prop.rounds} simulated paths passed`
+                {selected.prop?.valid
+                  ? `${selected.prop.passed} / ${selected.prop.rounds} simulated paths passed`
                   : "Not enough daily history"}
               </span>
             </div>
             <div className="stat">
               <span className="stat-label">Median days to pass</span>
               <span className="stat-value">
-                {p.prop?.valid && p.prop.median_days_to_pass != null
-                  ? fmt(p.prop.median_days_to_pass, 1) : "—"}
+                {selected.prop?.valid && selected.prop.median_days_to_pass != null
+                  ? fmt(selected.prop.median_days_to_pass, 1) : "—"}
               </span>
               <span className="stat-sub">
-                {p.prop ? `max ${p.prop.max_days} days · min ${p.prop.min_trading_days}` : "—"}
+                {selected.prop ? `max ${selected.prop.max_days} days · min ${selected.prop.min_trading_days}` : "—"}
               </span>
             </div>
             <div className="stat">
               <span className="stat-label">Prop rule breaches</span>
               <span className="stat-value" style={{ fontSize: 15 }}>
-                {p.prop?.valid
-                  ? `${p.prop.failed_daily_loss} daily / ${p.prop.failed_total_loss} total / ${p.prop.timeout} timeout`
+                {selected.prop?.valid
+                  ? `${selected.prop.failed_daily_loss} daily / ${selected.prop.failed_total_loss} total / ${selected.prop.timeout} timeout`
                   : "—"}
               </span>
               <span className="stat-sub">
-                {p.prop
-                  ? `target ${p.prop.profit_target_pct}% · daily ${p.prop.max_daily_loss_pct}% · total ${p.prop.max_total_loss_pct}%`
+                {selected.prop
+                  ? `target ${selected.prop.profit_target_pct}% · daily ${selected.prop.max_daily_loss_pct}% · total ${selected.prop.max_total_loss_pct}%`
                   : "—"}
               </span>
             </div>
           </div>
-          {onExport && (
-            <p className="muted small" style={{ marginTop: 8 }}>
-              Export builds one chart-symbol multi-strategy EA with these weights.
-              Attach it to a single chart; every strategy trades that chart symbol.
-            </p>
-          )}
 
           <div className="two-col">
             <div>
@@ -183,59 +238,56 @@ export function PortfolioResults({ result, onExport, exporting }: {
                 {METRICS.map((m) => (
                   <div key={m.key}>
                     <span>{m.label}</span>
-                    <b className="mono">{metricValue(p, m.key, m.pct, m.digits ?? 2)}</b>
+                    <b className="mono">{metricValue(selected, m.key, m.pct, m.digits ?? 2)}</b>
                   </div>
                 ))}
+                {!!selected.oos_metrics && Object.keys(selected.oos_metrics).length > 0 && (
+                  <>
+                    <div><span>Out-of-sample Sharpe</span>
+                      <b className="mono">{fmt(selected.oos_metrics.sharpe, 2)}</b></div>
+                    <div><span>Out-of-sample net return</span>
+                      <b className="mono">{pct(selected.oos_metrics.net_return)}</b></div>
+                    <div><span>Out-of-sample max drawdown</span>
+                      <b className="mono">{pct(selected.oos_metrics.max_dd)}</b></div>
+                  </>
+                )}
+                {selected.metrics.diversification_ratio != null && (
+                  <div><span>Diversification ratio</span>
+                    <b className="mono">{fmt(selected.metrics.diversification_ratio, 2)}</b></div>
+                )}
               </div>
             </div>
             <div>
               <h3 className="eyebrow">Equity (monthly, base 100)</h3>
-              {p.equity.length > 1
-                ? <LineChart data={p.equity} height={210} label={p.label} />
+              {selected.equity.length > 1
+                ? <LineChart data={selected.equity} height={260} label={selected.label} />
                 : <div className="empty small">Not enough history for a curve.</div>}
-              <h3 className="eyebrow" style={{ marginTop: 14 }}>Weights</h3>
-              <div className="chips">
-                {Object.entries(p.weights).map(([sid, w]) => (
-                  <Badge key={sid} tone="neutral">
-                    {sid.slice(-8)} · {pct(w * 100, 1)}
-                  </Badge>
-                ))}
-              </div>
+              <h3 className="eyebrow" style={{ marginTop: 14 }}>Weights and risk contribution</h3>
+              <table className="table">
+                <thead><tr><th>Strategy</th><th className="num">Weight</th>
+                  <th className="num">Risk share</th></tr></thead>
+                <tbody>
+                  {result.selected.map((sid) => (
+                    <tr key={sid}>
+                      <td>{nameOf[sid] || sid}</td>
+                      <td className="num mono">{pct((selected.weights[sid] ?? 0) * 100, 1)}</td>
+                      <td className="num mono">
+                        {selected.risk_contribution?.[sid] != null
+                          ? pct(selected.risk_contribution[sid] * 100, 1) : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="muted small" style={{ marginTop: 10 }}>
+                Export builds one chart-symbol multi-strategy EA with these weights.
+                Test in MT5 Backtester runs the same portfolio EA in MetaTrader 5 and
+                compares it trade by trade with the combined SQX engine.
+              </p>
             </div>
           </div>
-
-          <h3 className="eyebrow" style={{ marginTop: 14 }}>
-            {result.profile.label} metrics
-          </h3>
-          <table className="table">
-            <thead>
-              <tr><th>Metric</th><th>Portfolio</th><th>Threshold</th>
-                <th>Points</th><th /></tr>
-            </thead>
-            <tbody>
-              {p.profile.checks.map((c) => {
-                const off = c.enabled === false || !(c.weight > 0);
-                return (
-                  <tr key={c.key} style={{ opacity: off ? 0.55 : 1 }}>
-                    <td>{c.label}</td>
-                    <td className="mono">{checkValue(c)}</td>
-                    <td className="mono">{c.op} {fmt(c.threshold, 2)}{c.unit}</td>
-                    <td className="mono">{off ? "—" : `${fmt(c.points, 1)}/${c.weight}`}</td>
-                    <td>
-                      {off
-                        ? <span className="muted small">off</span>
-                        : c.ok
-                          ? <Badge tone="good">pass</Badge>
-                          : <Badge tone="bad">breach</Badge>}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-
         </Section>
-      ))}
+      )}
     </>
   );
 }

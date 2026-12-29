@@ -25,7 +25,8 @@ from .strategy import Acceptance, SplitPlan
 from .validation import evaluate, quick_checks
 
 SEGMENT_KEYS = ("trades", "net_return", "max_dd", "sharpe", "profit_factor",
-                "return_dd", "win_rate", "stagnation_days")
+                "return_dd", "win_rate", "stagnation_days",
+                "t_score", "t_entry", "t_exit")
 
 
 class RetestRequest(BaseModel):

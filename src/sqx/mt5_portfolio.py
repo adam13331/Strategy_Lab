@@ -283,7 +283,8 @@ def compose_mt5(strategy_ids: list[str] | None = None,
                 max_corr: float = 0.5, vol_target: float = 0.12,
                 min_months: int = 6,
                 min_strategies: int = 1, max_strategies: int = 999,
-                profile_rules: dict[str, Any] | None = None) -> dict[str, Any]:
+                profile_rules: dict[str, Any] | None = None,
+                use_vol_target: bool = False) -> dict[str, Any]:
     records = {r["strategy_id"]: r for r in store.list_mt5_strategies()}
     wanted = [sid for sid in (strategy_ids or list(records)) if sid in records]
     wanted = wanted[:MAX_STRATEGIES]
@@ -335,7 +336,7 @@ def compose_mt5(strategy_ids: list[str] | None = None,
         daily, monthly, info, base,
         max_corr=max_corr, vol_target=vol_target, min_months=min_months,
         min_strategies=min_strategies, max_strategies=max_strategies,
-        profile_rules=profile_rules,
+        profile_rules=profile_rules, use_vol_target=use_vol_target,
     )
     out["bank_id"] = "mt5_backtests"
     out["bank_name"] = "MT5 backtests"

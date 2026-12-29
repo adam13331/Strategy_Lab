@@ -1,6 +1,7 @@
 import React from "react";
 import { fmt, pct } from "../../api";
 import { DataTable, Section } from "../../components";
+import type { WeightBound } from "./types";
 
 export type PermanentStrategy = {
   strategy_id: string;
@@ -31,24 +32,31 @@ export type PermanentStrategy = {
 /* Permanent archived strategies, one row per strategy. These are frozen
    records saved from a bank with "Save permanent record". */
 export function PermanentStrategies({ rows, loading, selected, onToggle,
-  onSelectAll, onClear, weights, onWeight }: {
+  onSelectAll, onClear, bounds, onBound }: {
   rows: PermanentStrategy[];
   loading: boolean;
   selected: string[];
   onToggle: (id: string) => void;
   onSelectAll: () => void;
   onClear: () => void;
-  weights: Record<string, number>;
-  onWeight: (id: string, value: number) => void;
+  bounds: Record<string, WeightBound>;
+  onBound: (id: string, side: "min" | "max", value: number) => void;
 }) {
+  const boundInput = (id: string, side: "min" | "max") => (
+    <input type="number" min={0} max={100} step={1}
+      style={{ width: 72 }} className="mono"
+      value={bounds[id]?.[side] ?? (side === "min" ? 0 : 100)}
+      onClick={(e) => e.stopPropagation()}
+      onChange={(e) => onBound(id, side, Number(e.target.value))} />
+  );
   return (
     <Section title="Permanent strategies"
-      subtitle="Strategies saved in permanent storage. Pick the ones to combine; edit a weight to add a Custom weights portfolio.">
+      subtitle="Pick the strategies to combine. Set a minimum and maximum weight for each strategy in percent; Compose shuffles weights inside these limits and compares the results.">
       <div className="head-actions" style={{ marginBottom: 12 }}>
         <button className="btn tiny" onClick={onSelectAll} disabled={!rows.length}>Select all</button>
         <button className="btn tiny" onClick={onClear} disabled={!rows.length}>Clear</button>
         <span className="muted small">{selected.length} of {rows.length} selected</span>
-        <span className="muted small">Weights are relative and are normalized on Compose.</span>
+        <span className="muted small">Weight limits are percent of 100%.</span>
       </div>
 
       <DataTable<PermanentStrategy>
@@ -87,14 +95,12 @@ export function PermanentStrategies({ rows, loading, selected, onToggle,
             render: (r) => fmt(r.metrics.return_dd) },
           { key: "months", label: "Months", className: "mono",
             render: (r) => fmt(r.metrics.months, 0) },
-          { key: "weight", label: "Weight", className: "num", render: (r) => (
-            selected.includes(r.strategy_id) ? (
-              <input type="number" min={0} step={0.1}
-                style={{ width: 76 }} className="mono"
-                value={weights[r.strategy_id] ?? 1}
-                onClick={(e) => e.stopPropagation()}
-                onChange={(e) => onWeight(r.strategy_id, Number(e.target.value))} />
-            ) : <span className="muted">—</span>) },
+          { key: "min", label: "Min %", className: "num", render: (r) => (
+            selected.includes(r.strategy_id) ? boundInput(r.strategy_id, "min")
+              : <span className="muted">—</span>) },
+          { key: "max", label: "Max %", className: "num", render: (r) => (
+            selected.includes(r.strategy_id) ? boundInput(r.strategy_id, "max")
+              : <span className="muted">—</span>) },
           { key: "archived_at", label: "Archived", className: "mono",
             render: (r) => String(r.archived_at || r.created_at || "").slice(0, 10) },
         ]}

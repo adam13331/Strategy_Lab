@@ -3,30 +3,22 @@ import { api, fmt } from "../../api";
 import { Badge, ErrorBox, Field, Num, Section } from "../../components";
 import { Constraints } from "./Constraints";
 import { PermanentStrategies, type PermanentStrategy } from "./Mt5Strategies";
-import { ProfileSection, type RuleCfg } from "./ProfileSection";
 import { PortfolioResults } from "./Results";
-import type { Composed, Portfolio, ProfileDef, PropRules } from "./types";
+import type { Composed, Portfolio, PortfolioRunPayload, PropRules, WeightBound } from "./types";
 
 type ComposeBody = {
   strategy_ids: string[];
   max_corr: number;
   vol_target: number;
+  use_vol_target: boolean;
   min_strategies: number;
   max_strategies: number;
-  profile_rules: Record<string, RuleCfg>;
-  weights?: Record<string, number>;
+  weight_bounds: Record<string, { min: number; max: number }>;
+  weight_shuffles: number;
   exposure: number;
   prop_rules: PropRules;
   shuffle_rounds: number;
 };
-
-function rulesFromProfile(p: ProfileDef): Record<string, RuleCfg> {
-  const out: Record<string, RuleCfg> = {};
-  for (const r of p.rules) {
-    out[r.key] = { op: r.op, threshold: r.threshold, weight: r.weight };
-  }
-  return out;
-}
 
 const DEFAULT_PROP: PropRules = {
   profit_target_pct: 10,
@@ -37,21 +29,23 @@ const DEFAULT_PROP: PropRules = {
   rounds: 1000,
 };
 
-/* The portfolio page container: archived strategies, the profile and
-   constraint panels, prop-firm rules, compose and result export. */
-export function PortfolioPage() {
+/* The portfolio page container: archived strategies with weight limits,
+   bounded weight shuffles, prop-firm simulation and export. */
+export function PortfolioPage({ onRunMt5 }: {
+  onRunMt5?: (payload: PortfolioRunPayload) => void;
+}) {
   const [rows, setRows] = useState<PermanentStrategy[]>([]);
   const [rowsLoading, setRowsLoading] = useState(true);
   const [selected, setSelected] = useState<string[]>([]);
-  const [weights, setWeights] = useState<Record<string, number>>({});
-  const [weightsTouched, setWeightsTouched] = useState(false);
+  const [bounds, setBounds] = useState<Record<string, WeightBound>>({});
   const [exposure, setExposure] = useState(1);
+  const [useVolTarget, setUseVolTarget] = useState(false);
+  const [volTarget, setVolTarget] = useState(12);
 
-  const [profile, setProfile] = useState<ProfileDef | null>(null);
-  const [rules, setRules] = useState<Record<string, RuleCfg>>({});
   const [maxCorr, setMaxCorr] = useState(0.5);
   const [minStrategies, setMinStrategies] = useState(1);
   const [maxStrategies, setMaxStrategies] = useState(12);
+  const [weightShuffles, setWeightShuffles] = useState(30);
   const [propRules, setPropRules] = useState<PropRules>(DEFAULT_PROP);
   const [shuffleRounds, setShuffleRounds] = useState(2000);
   const [composing, setComposing] = useState(false);
@@ -72,28 +66,27 @@ export function PortfolioPage() {
     setRowsLoading(false);
   }
 
-  useEffect(() => {
-    loadStrategies();
-    api.get<ProfileDef[]>("/api/portfolio/profiles")
-      .then((list) => {
-        const p = list[0] || null;
-        setProfile(p);
-        setRules(p ? rulesFromProfile(p) : {});
-      })
-      .catch((e) => setError(String(e)));
-  }, []);
+  useEffect(() => { loadStrategies(); }, []);
+
+  function defaultBound(id: string): WeightBound {
+    setBounds((cur) => cur[id] ? cur : { ...cur, [id]: { min: 0, max: 100 } });
+    return { min: 0, max: 100 };
+  }
 
   function toggle(id: string) {
     setSelected((cur) => {
       if (cur.includes(id)) return cur.filter((x) => x !== id);
       return [...cur, id];
     });
-    setWeights((w) => (w[id] === undefined ? { ...w, [id]: 1 } : w));
+    defaultBound(id);
   }
 
-  function setWeight(id: string, value: number) {
-    setWeights((w) => ({ ...w, [id]: Number.isFinite(value) ? Math.max(0, value) : 0 }));
-    setWeightsTouched(true);
+  function setBound(id: string, side: "min" | "max", value: number) {
+    const v = Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0));
+    setBounds((cur) => ({
+      ...cur,
+      [id]: { ...(cur[id] || { min: 0, max: 100 }), [side]: v },
+    }));
   }
 
   function setProp(patch: Partial<PropRules>) {
@@ -107,18 +100,19 @@ export function PortfolioPage() {
       const body: ComposeBody = {
         strategy_ids: selected,
         max_corr: maxCorr,
-        vol_target: 0.12,
+        vol_target: volTarget / 100,
+        use_vol_target: useVolTarget,
         min_strategies: minStrategies,
         max_strategies: maxStrategies,
-        profile_rules: rules,
+        weight_bounds: Object.fromEntries(selected.map((id) => [id, {
+          min: (bounds[id]?.min ?? 0) / 100,
+          max: (bounds[id]?.max ?? 100) / 100,
+        }])),
+        weight_shuffles: weightShuffles,
         exposure,
         prop_rules: propRules,
         shuffle_rounds: shuffleRounds,
       };
-      if (weightsTouched) {
-        body.weights = Object.fromEntries(
-          selected.map((id) => [id, weights[id] ?? 1]));
-      }
       const r = await api.post<Composed, ComposeBody>(
         "/api/portfolio/compose-permanent", body);
       setResult(r);
@@ -160,6 +154,18 @@ export function PortfolioPage() {
     setExporting(null);
   }
 
+  function runInMt5(p: Portfolio) {
+    if (!result || !onRunMt5) return;
+    const first = result.strategies.find((s) => s.strategy_id === result.selected[0]);
+    onRunMt5({
+      strategy_ids: result.selected,
+      weights: p.weights,
+      exposure: p.metrics.exposure ?? 1,
+      label: p.label,
+      symbol: first?.symbol || "",
+    });
+  }
+
   return (
     <div className="page">
       <header className="page-head">
@@ -167,8 +173,10 @@ export function PortfolioPage() {
           <h1>Portfolio Composer</h1>
           <p>
             Build low-correlation portfolios from strategies in permanent storage.
-            Weights, trade-shuffle drawdown and a prop-firm pass rate are calculated
-            before you export one single-symbol, multi-strategy Expert Advisor.
+            Set a minimum and maximum weight for each strategy, then compare
+            shuffled weight sets, trade-shuffle drawdown and prop-firm pass rates.
+            Export one single-symbol, multi-strategy Expert Advisor or test it in
+            the MT5 Backtester.
           </p>
         </div>
         <div className="head-actions">
@@ -182,21 +190,19 @@ export function PortfolioPage() {
 
       <ErrorBox error={error} />
 
-      <ProfileSection profile={profile} rules={rules} setRules={setRules}
-        onReset={() => setRules(profile ? rulesFromProfile(profile) : {})} />
-
       <PermanentStrategies rows={rows} loading={rowsLoading} selected={selected}
         onToggle={toggle}
         onSelectAll={() => {
-          setSelected(rows.map((r) => r.strategy_id));
-          setWeights((w) => {
-            const next = { ...w };
-            for (const r of rows) if (next[r.strategy_id] === undefined) next[r.strategy_id] = 1;
+          const ids = rows.map((r) => r.strategy_id);
+          setSelected(ids);
+          setBounds((cur) => {
+            const next = { ...cur };
+            for (const id of ids) if (!next[id]) next[id] = { min: 0, max: 100 };
             return next;
           });
         }}
         onClear={() => setSelected([])}
-        weights={weights} onWeight={setWeight} />
+        bounds={bounds} onBound={setBound} />
 
       <Section title="Prop-firm rules and simulation"
         subtitle="The pass rate bootstraps historical daily returns many times against these rules. Trade shuffle reports the 95% drawdown level.">
@@ -229,23 +235,23 @@ export function PortfolioPage() {
             <Num value={shuffleRounds} min={50} max={20000} step={50}
               onChange={setShuffleRounds} />
           </Field>
-          <Field label="Custom exposure"
-            hint="Used when you edit strategy weights. 1.0 means normal sizing.">
-            <Num value={exposure} min={0.01} max={2} step={0.05}
-              onChange={setExposure} />
-          </Field>
         </div>
       </Section>
 
       <Constraints maxCorr={maxCorr} setMaxCorr={setMaxCorr}
         minStrategies={minStrategies} setMinStrategies={setMinStrategies}
         maxStrategies={maxStrategies} setMaxStrategies={setMaxStrategies}
+        weightShuffles={weightShuffles} setWeightShuffles={setWeightShuffles}
+        exposure={exposure} setExposure={setExposure}
+        useVolTarget={useVolTarget} setUseVolTarget={setUseVolTarget}
+        volTarget={volTarget} setVolTarget={setVolTarget}
         composing={composing} canCompose={selected.length > 0}
         onCompose={() => { compose(); }} />
 
       {result && (
         <PortfolioResults result={result}
-          onExport={exportEa} exporting={exporting} />
+          onExport={exportEa} exporting={exporting}
+          onBacktest={onRunMt5 ? runInMt5 : undefined} />
       )}
     </div>
   );

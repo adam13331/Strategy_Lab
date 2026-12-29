@@ -125,7 +125,12 @@ def _ea_spec() -> dict:
 
 def test_ea_attaches_sqx_indicators_with_icustom():
     code = build_ea(_ea_spec(), "sid")
-    assert '"SqStochastic", 5, 3, 3, 0, 0' in code
+    assert "input int     InpEntry0_SqStochastic_k = 5;" in code
+    assert "InpEntry0_SqStochastic_applied_price = 0;" in code
+    assert ('"SqStochastic", InpEntry0_SqStochastic_k, '
+            'InpEntry0_SqStochastic_d, InpEntry0_SqStochastic_slowing, '
+            'InpEntry0_SqStochastic_ma_method, '
+            'InpEntry0_SqStochastic_applied_price') in code
     assert "CopyBuffer(h_0, 0, 1, 3" in code
 
 
@@ -195,37 +200,30 @@ def test_sq_highest_and_lowest_in_range_hold_the_completed_window():
     assert np.allclose(low[6:10], df["low"].iloc[4:6].min())
 
 
-def test_sq_volume_profile_levels_are_ordered_and_positive():
-    df, ts = _intraday(days=6)
-    out = indicators.compute("SqVolumeProfile", df, {}, ts=ts)
-    live = out["poc"] != 0
-    assert live.sum() > 0
-    assert np.all(out["val"][live] <= out["poc"][live])
-    assert np.all(out["poc"][live] <= out["vah"][live])
-    assert np.all(out["total_volume"][live] > 0)
-
-
-def test_sq_tpo_levels_are_ordered():
-    df, ts = _intraday(days=6)
-    out = indicators.compute("SqTPOProfile", df, {}, ts=ts)
-    live = out["poc"] != 0
-    assert live.sum() > 0
-    assert np.all(out["val"][live] <= out["poc"][live])
-    assert np.all(out["poc"][live] <= out["vah"][live])
-    assert set(np.unique(out["shape"][live])) <= {1, 2, 3, 4, 5}
-
-
 def test_ea_passes_string_and_pivot_parameters_in_mql_order():
     spec = _ea_spec()
     spec["entry"]["long"][0].update({
         "indicator": "SqHighestInRange", "output": "value",
         "params": {"time_from": "00:00", "time_to": "00:00"},
     })
-    assert '"SqHighestInRange", "00:00", "00:00"' in build_ea(spec, "sid")
+    code = build_ea(spec, "sid")
+    assert 'input string  InpEntry0_SqHighestInRange_time_from = "00:00";' in code
+    assert ('"SqHighestInRange", InpEntry0_SqHighestInRange_time_from, '
+            'InpEntry0_SqHighestInRange_time_to') in code
     spec["entry"]["long"][0].update({
         "indicator": "SqPivots", "output": "p", "params": {},
     })
-    assert '"SqPivots", 8, 20, 0, 0, 0, 0, 8, 0' in build_ea(spec, "sid")
+    code = build_ea(spec, "sid")
+    assert "InpEntry0_SqPivots_start_hour = 8;" in code
+    assert "InpEntry0_SqPivots_start_minute = 20;" in code
+    assert ('"SqPivots", InpEntry0_SqPivots_start_hour, '
+            'InpEntry0_SqPivots_start_minute, '
+            'InpEntry0_SqPivots_days_to_plot, '
+            'InpEntry0_SqPivots_support_color, '
+            'InpEntry0_SqPivots_resistance_color, '
+            'InpEntry0_SqPivots_pivot_color, '
+            'InpEntry0_SqPivots_fontsize, '
+            'InpEntry0_SqPivots_label_shift') in code
 
 
 def test_sq_vortex_exports_the_vi_data_buffers_not_the_fill_buffers():
@@ -234,7 +232,8 @@ def test_sq_vortex_exports_the_vi_data_buffers_not_the_fill_buffers():
         "indicator": "SqVortex", "output": "vi_plus", "params": {},
     })
     code = build_ea(spec, "sid")
-    assert '"SqVortex", 32' in code
+    assert "InpEntry0_SqVortex_period = 32;" in code
+    assert '"SqVortex", InpEntry0_SqVortex_period' in code
     assert "CopyBuffer(h_0, 2," in code
     spec["entry"]["long"][0]["output"] = "vi_minus"
     assert "CopyBuffer(h_0, 4," in build_ea(spec, "sid")
@@ -271,6 +270,8 @@ def test_portfolio_ea_keeps_each_strategy_isolated():
     assert code.count("s0_OnTick();") == 1
     assert code.count("s1_OnTick();") == 1
     assert "s0_OnInit()" in code and "s1_OnInit()" in code
+    assert "if(s0_OnInit() != INIT_SUCCEEDED) return INIT_FAILED;" in code
+    assert "if(s1_OnInit() != INIT_SUCCEEDED) return INIT_FAILED;" in code
 
     # No *top-level* declaration (column 0) is duplicated across the modules;
     # locals inside the two copies of a function are allowed to repeat.

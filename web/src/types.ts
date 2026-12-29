@@ -141,6 +141,7 @@ export type Metrics = {
   trades: number; net_return: number; max_dd: number; return_dd: number;
   sharpe: number; stagnation_days: number; profit_factor: number;
   win_rate: number; avg_trade: number;
+  t_score?: number; t_entry?: number; t_exit?: number;
 };
 
 export type StrategyRow = {
