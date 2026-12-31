@@ -1118,7 +1118,9 @@ def _scale_portfolio_spec(spec: dict[str, Any], factor: float) -> dict[str, Any]
     out = copy.deepcopy(spec or {})
     factor = max(0.0, float(factor))
     risk = out.setdefault("risk", {})
-    for key, default in (("fixed_lot", 0.1), ("risk_percent", 1.0),
+    # Scale only percentage-based sizing modes by the portfolio weight; fixed
+    # lot is left untouched so weights act through risk_percent/lot_per_10k.
+    for key, default in (("risk_percent", 1.0),
                          ("lot_per_10k", 0.1), ("fixed_risk_money", 100.0)):
         risk[key] = float(risk.get(key, default) or default) * factor
     return out
