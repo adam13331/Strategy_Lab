@@ -4,10 +4,9 @@
 //! forced exit 6/8, max bars 7, random close 10, indicator exit 4, opposite
 //! reversal 5, stop 1, take profit 2, trailing 3, end of data 9.
 //!
-//! Distance series are *not* materialised per M1 bar: an ATR distance is a
-//! gather through `m1_prev_tf` into the 147k-bar timeframe array, so building a
-//! 4.4M-element array per policy only costs bandwidth. `Dist` evaluates it at
-//! the bar the kernel is already touching.
+//! Distances are evaluated per M1 bar through `Dist`; spreads come from the
+//! snapshot's per-bar `m1_spread` array (the data's own Spread column) the
+//! same way the Python engine uses it: the spread is paid on the ask side only.
 
 pub struct Trade {
     pub entry_i: i64,
@@ -100,20 +99,28 @@ pub struct Sim<'a> {
     pub exit_long: &'a [u8],
     pub exit_short: &'a [u8],
     pub entry_ok: &'a [u8],
+    /// 1 while the symbol's trading session is open (exits blocked otherwise).
+    pub trade_ok: &'a [u8],
     pub force_close: &'a [u8],
     pub split_idx: usize,
     pub sl: Dist<'a>,
     pub tp: Dist<'a>,
     pub trail: Dist<'a>,
     pub lots: f64,
-    pub use_risk_pct: i64,
-    pub risk_pct: f64,
+    /// 0 fixed_lot, 1 risk_percent, 2 lot_per_10k, 3 fixed_risk.
+    pub sizing_mode: i64,
+    pub sizing_value: f64,
     pub leverage: f64,
     pub contract: f64,
     pub pip: f64,
-    pub half_spread: f64,
+    /// Per-bar spread in price units, paid on buys (ask = bid + spread).
+    pub spread: &'a [f64],
     pub slippage: f64,
     pub commission: f64,
+    /// Overnight swap: per-lot charge and the per-bar rollover factor (0/1/3).
+    pub swap_long: f64,
+    pub swap_short: f64,
+    pub swap_factor: &'a [u8],
     pub opposite_reverse: i64,
     pub max_bars: i64,
     pub cooldown_bars: i64,
@@ -124,22 +131,18 @@ pub struct Sim<'a> {
     pub order_types: &'a [i64],
     pub order_dists: &'a [OrderDist<'a>],
     pub order_expiry: i64,
-    /// 1 when P/L must be converted through the exit price (an account held in
+    /// 1 when P/L must be converted through the exit price (account held in
     /// the quote currency, e.g. USDJPY on a USD account), 0 for a direct quote.
     pub inverse: i64,
-    /// Stop the forward pass after this many M1 bars (0 = all of them).  The
-    /// in-sample pre-gate never needs the out-of-sample segment.
+    /// Stop the forward pass after this many M1 bars (0 = all of them).
     pub stop_at: usize,
     /// Bars on which an entry can fire, ascending.  Empty means "visit every
-    /// bar" (the reference path); a populated list lets the loop jump over
-    /// stretches where the strategy is flat and nothing can happen.
+    /// bar"; a populated list lets the loop jump over stretches where the
+    /// strategy is flat and nothing can happen.
     pub events: &'a [u32],
 }
 
 impl Sim<'_> {
-    /// P/L of a price move in account currency.  The kernel used to divide by
-    /// the exit price unconditionally, which is only right when the account is
-    /// held in the quote currency (``inverse == 1``).
     #[inline(always)]
     fn pnl(&self, diff: f64, px: f64, lots: f64) -> f64 {
         let gross = diff * self.contract * lots;
@@ -150,14 +153,12 @@ impl Sim<'_> {
         }
     }
 
-    /// Value of one pip for one lot, in account currency.
     #[inline(always)]
-    fn pip_value(&self, px: f64) -> f64 {
-        let base = self.pip * self.contract;
-        if self.inverse == 1 {
-            base / px
+    fn spread_at(&self, i: usize) -> f64 {
+        if self.spread.len() > i {
+            self.spread[i]
         } else {
-            base
+            0.0
         }
     }
 }
@@ -167,6 +168,20 @@ pub struct SimOut {
     pub maxdd: f64,
     pub trades: Vec<Trade>,
     pub daily_eq: Vec<f64>,
+}
+
+#[inline(always)]
+fn close_price(
+    s: &Sim,
+    i: usize,
+    pos: i64,
+    raw: f64,
+) -> f64 {
+    if pos == 1 {
+        raw - s.slippage
+    } else {
+        raw + s.spread_at(i) + s.slippage
+    }
 }
 
 pub fn simulate(s: &Sim) -> SimOut {
@@ -187,6 +202,8 @@ pub fn simulate(s: &Sim) -> SimOut {
     let mut tp = 0.0f64;
     let mut trail = 0.0f64;
     let mut cooldown_until: i64 = -1;
+    let mut swap_acc = 0.0f64;
+    let mut pending_exit: i64 = 0;
     let mut daily_eq = vec![s.balance; n_days];
     let mut trades: Vec<Trade> = Vec::with_capacity(1024);
     let n_orders = s.order_types.len();
@@ -194,14 +211,13 @@ pub fn simulate(s: &Sim) -> SimOut {
     let mut pending_px = vec![0.0f64; n_orders];
     let mut pending_until = vec![0i64; n_orders];
     let mut has_pending = false;
+    let m = 0usize; // placeholder to keep unchanged branches readable
 
     let mut i = 0usize;
     let mut ei = 0usize;
     while i < n {
-        // Flat, no pending order and no signal on this bar: nothing can
-        // happen here. Jump to the next bar that can enter (or to the end),
-        // and fill the daily equity / drawdown the skipped bars would have
-        // written -- all of them see the same flat equity, so this is exact.
+        // Flat, no pending order: the kernel jumps to the next bar that can
+        // enter and fills the daily equity the skipped bars would have written.
         if pos == 0 && !has_pending && !s.events.is_empty() {
             while ei < s.events.len() && (s.events[ei] as usize) < i {
                 ei += 1;
@@ -225,6 +241,95 @@ pub fn simulate(s: &Sim) -> SimOut {
                 continue;
             }
         }
+        let _ = m;
+
+        // overnight swap charge on the first bar of a new trading day
+        if pos != 0 && flag(s.swap_factor, i) && i > entry_i {
+            let sw = (if pos == 1 { s.swap_long } else { s.swap_short })
+                * s.swap_factor[i] as f64
+                * lots_cur;
+            eq += sw;
+            swap_acc += sw;
+        }
+
+        // First tick of the bar: fill an exit blocked by a closed session,
+        // otherwise let a broker-side stop or target touched by the open tick
+        // execute before the EA handles the new bar's signal exits.
+        let mut early_reason = 0i64;
+        let mut early_px = 0.0f64;
+        let tok = flag(s.trade_ok, i);
+        if pos != 0 && pending_exit != 0 && tok {
+            early_reason = pending_exit;
+            early_px = close_price(s, i, pos, s.op[i]);
+        }
+        if early_reason == 0 && pos != 0 && tok {
+            let mut stop_lvl = 0.0f64;
+            let mut stop_rsn = 0i64;
+            if pos == 1 {
+                if !s.trail.is_zero()
+                    && i > entry_i
+                    && trail > 0.0
+                    && (s.sl.is_zero() || trail > sl)
+                {
+                    stop_lvl = trail;
+                    stop_rsn = 3;
+                } else if !s.sl.is_zero() {
+                    stop_lvl = sl;
+                    stop_rsn = 1;
+                }
+                let px_open = s.op[i] - s.slippage;
+                if stop_rsn != 0 && px_open <= stop_lvl {
+                    early_px = stop_lvl;
+                    early_reason = stop_rsn;
+                } else if !s.tp.is_zero() && px_open >= tp {
+                    early_px = tp;
+                    early_reason = 2;
+                }
+            } else {
+                if !s.trail.is_zero()
+                    && i > entry_i
+                    && trail > 0.0
+                    && (s.sl.is_zero() || trail < sl)
+                {
+                    stop_lvl = trail;
+                    stop_rsn = 3;
+                } else if !s.sl.is_zero() {
+                    stop_lvl = sl;
+                    stop_rsn = 1;
+                }
+                let px_open = s.op[i] + s.spread_at(i) + s.slippage;
+                if stop_rsn != 0 && px_open >= stop_lvl {
+                    early_px = stop_lvl;
+                    early_reason = stop_rsn;
+                } else if !s.tp.is_zero() && px_open <= tp {
+                    early_px = tp;
+                    early_reason = 2;
+                }
+            }
+        }
+        if pos != 0 && early_reason != 0 {
+            let exit_px = early_px;
+            let pnl = s.pnl(
+                if pos == 1 { exit_px - entry_px } else { entry_px - exit_px },
+                exit_px,
+                lots_cur,
+            );
+            eq += pnl - s.commission * lots_cur;
+            trades.push(Trade {
+                entry_i: entry_i as i64,
+                exit_i: i as i64,
+                side: pos,
+                entry_px,
+                exit_px,
+                pnl: pnl - 2.0 * s.commission * lots_cur + swap_acc,
+                reason: early_reason,
+            });
+            cooldown_until = i as i64 + s.cooldown_bars;
+            pos = 0;
+            pending_exit = 0;
+            swap_acc = 0.0;
+        }
+
         // forced exits at the bar open
         if pos != 0 {
             let mut reason = 0i64;
@@ -240,74 +345,81 @@ pub fn simulate(s: &Sim) -> SimOut {
                 raw = s.op[i];
             }
             if reason != 0 {
-                let exit_px;
-                let pnl;
-                if pos == 1 {
-                    exit_px = raw - s.half_spread - s.slippage;
-                    pnl = s.pnl(exit_px - entry_px, exit_px, lots_cur);
+                if !tok {
+                    if pending_exit == 0 {
+                        pending_exit = reason;
+                    }
                 } else {
-                    exit_px = raw + s.half_spread + s.slippage;
-                    pnl = s.pnl(entry_px - exit_px, exit_px, lots_cur);
+                    let exit_px = close_price(s, i, pos, raw);
+                    let pnl = s.pnl(
+                        if pos == 1 { exit_px - entry_px } else { entry_px - exit_px },
+                        exit_px,
+                        lots_cur,
+                    );
+                    eq += pnl - s.commission * lots_cur;
+                    trades.push(Trade {
+                        entry_i: entry_i as i64,
+                        exit_i: i as i64,
+                        side: pos,
+                        entry_px,
+                        exit_px,
+                        pnl: pnl - 2.0 * s.commission * lots_cur + swap_acc,
+                        reason,
+                    });
+                    cooldown_until = i as i64 + s.cooldown_bars;
+                    pos = 0;
+                    swap_acc = 0.0;
                 }
-                eq += pnl - s.commission * lots_cur;
-                trades.push(Trade {
-                    entry_i: entry_i as i64,
-                    exit_i: i as i64,
-                    side: pos,
-                    entry_px,
-                    exit_px,
-                    pnl: pnl - 2.0 * s.commission * lots_cur,
-                    reason,
-                });
-                cooldown_until = i as i64 + s.cooldown_bars;
-                pos = 0;
             }
         }
 
         // indicator exit at the open
         if pos != 0 && !flag(s.skip_exit, i) {
-            let hit = (pos == 1 && s.exit_long[i] != 0) || (pos == -1 && s.exit_short[i] != 0);
+            let hit = (pos == 1 && s.exit_long[i] != 0)
+                || (pos == -1 && s.exit_short[i] != 0);
             if hit {
-                let raw = s.op[i];
-                let exit_px;
-                let pnl;
-                if pos == 1 {
-                    exit_px = raw - s.half_spread - s.slippage;
-                    pnl = s.pnl(exit_px - entry_px, exit_px, lots_cur);
+                if !tok {
+                    pending_exit = 4;
                 } else {
-                    exit_px = raw + s.half_spread + s.slippage;
-                    pnl = s.pnl(entry_px - exit_px, exit_px, lots_cur);
+                    let exit_px = close_price(s, i, pos, s.op[i]);
+                    let pnl = s.pnl(
+                        if pos == 1 { exit_px - entry_px } else { entry_px - exit_px },
+                        exit_px,
+                        lots_cur,
+                    );
+                    eq += pnl - s.commission * lots_cur;
+                    trades.push(Trade {
+                        entry_i: entry_i as i64,
+                        exit_i: i as i64,
+                        side: pos,
+                        entry_px,
+                        exit_px,
+                        pnl: pnl - 2.0 * s.commission * lots_cur + swap_acc,
+                        reason: 4,
+                    });
+                    cooldown_until = i as i64 + s.cooldown_bars;
+                    pos = 0;
+                    swap_acc = 0.0;
                 }
-                eq += pnl - s.commission * lots_cur;
-                trades.push(Trade {
-                    entry_i: entry_i as i64,
-                    exit_i: i as i64,
-                    side: pos,
-                    entry_px,
-                    exit_px,
-                    pnl: pnl - 2.0 * s.commission * lots_cur,
-                    reason: 4,
-                });
-                cooldown_until = i as i64 + s.cooldown_bars;
-                pos = 0;
             }
         }
 
         // opposite signal reversal / close at open
-        if pos != 0 && s.opposite_reverse == 1 && s.entry_ok[i] == 1 && !flag(s.skip_exit, i) {
+        if pos != 0
+            && s.opposite_reverse == 1
+            && s.entry_ok[i] == 1
+            && tok
+            && !flag(s.skip_exit, i)
+        {
             let do_rev =
                 (pos == 1 && s.entry_short[i] == 1) || (pos == -1 && s.entry_long[i] == 1);
             if do_rev {
-                let raw = s.op[i];
-                let exit_px;
-                let pnl;
-                if pos == 1 {
-                    exit_px = raw - s.half_spread - s.slippage;
-                    pnl = s.pnl(exit_px - entry_px, exit_px, lots_cur);
-                } else {
-                    exit_px = raw + s.half_spread + s.slippage;
-                    pnl = s.pnl(entry_px - exit_px, exit_px, lots_cur);
-                }
+                let exit_px = close_price(s, i, pos, s.op[i]);
+                let pnl = s.pnl(
+                    if pos == 1 { exit_px - entry_px } else { entry_px - exit_px },
+                    exit_px,
+                    lots_cur,
+                );
                 eq += pnl - s.commission * lots_cur;
                 trades.push(Trade {
                     entry_i: entry_i as i64,
@@ -315,12 +427,12 @@ pub fn simulate(s: &Sim) -> SimOut {
                     side: pos,
                     entry_px,
                     exit_px,
-                    pnl: pnl - 2.0 * s.commission * lots_cur,
+                    pnl: pnl - 2.0 * s.commission * lots_cur + swap_acc,
                     reason: 5,
                 });
-                // allow the reverse entry on this same bar
                 cooldown_until = i as i64 - 1;
                 pos = 0;
+                swap_acc = 0.0;
             }
         }
 
@@ -391,7 +503,6 @@ pub fn simulate(s: &Sim) -> SimOut {
                     side = -1;
                 }
                 if side != 0 {
-                    // a fresh signal replaces any still-pending orders
                     for k in 0..n_orders {
                         pending_side[k] = 0;
                     }
@@ -428,7 +539,6 @@ pub fn simulate(s: &Sim) -> SimOut {
                             has_pending = true;
                             side = 0;
                         } else {
-                            // no usable distance: fall back to a market fill
                             raw = s.op[i];
                         }
                     }
@@ -439,7 +549,7 @@ pub fn simulate(s: &Sim) -> SimOut {
                 let dist_tp = s.tp.at(i);
                 let dist_tr = s.trail.at(i);
                 if side == 1 {
-                    entry_px = raw + s.half_spread + s.slippage;
+                    entry_px = raw + s.spread_at(i) + s.slippage;
                     if !s.sl.is_zero() && dist_sl <= 0.0 {
                         side = 0;
                     }
@@ -455,7 +565,7 @@ pub fn simulate(s: &Sim) -> SimOut {
                         trail = if !s.trail.is_zero() { entry_px - dist_tr } else { 0.0 };
                     }
                 } else {
-                    entry_px = raw - s.half_spread - s.slippage;
+                    entry_px = raw - s.slippage;
                     if !s.sl.is_zero() && dist_sl <= 0.0 {
                         side = 0;
                     }
@@ -472,28 +582,46 @@ pub fn simulate(s: &Sim) -> SimOut {
                     }
                 }
                 if side != 0 {
-                    if s.use_risk_pct == 1 && !s.sl.is_zero() {
-                        let risk_money = eq * s.risk_pct / 100.0;
-                        let pv = if entry_px > 0.0 {
-                            s.pip_value(entry_px)
-                        } else {
-                            0.0
-                        };
-                        let sl_pips = if s.pip > 0.0 {
-                            (entry_px - sl).abs() / s.pip
-                        } else {
-                            0.0
-                        };
-                        lots_cur = if sl_pips > 0.0 && pv > 0.0 {
-                            risk_money / (sl_pips * pv)
-                        } else {
-                            s.lots
-                        };
+                    let pv = if entry_px > 0.0 {
+                        s.pip * s.contract * (if s.inverse == 1 { 1.0 / entry_px } else { 1.0 })
                     } else {
-                        lots_cur = s.lots;
-                    }
+                        0.0
+                    };
+                    let sl_pips = if s.pip > 0.0 {
+                        (entry_px - sl).abs() / s.pip
+                    } else {
+                        0.0
+                    };
+                    lots_cur = match s.sizing_mode {
+                        1 if !s.sl.is_zero() => {
+                            let risk_money = eq * s.sizing_value / 100.0;
+                            if sl_pips > 0.0 && pv > 0.0 {
+                                risk_money / (sl_pips * pv)
+                            } else {
+                                s.lots
+                            }
+                        }
+                        2 => {
+                            if eq > 0.0 {
+                                s.sizing_value * eq / 10000.0
+                            } else {
+                                s.lots
+                            }
+                        }
+                        3 if !s.sl.is_zero() => {
+                            if sl_pips > 0.0 && pv > 0.0 {
+                                s.sizing_value / (sl_pips * pv)
+                            } else {
+                                s.lots
+                            }
+                        }
+                        _ => s.lots,
+                    };
                     let max_lots = if s.contract > 0.0 {
-                        eq * s.leverage / s.contract
+                        eq * s.leverage
+                            / (s.contract
+                                * entry_px
+                                * (if s.inverse == 1 { 1.0 / entry_px } else { 1.0 }))
                     } else {
                         0.0
                     };
@@ -503,6 +631,8 @@ pub fn simulate(s: &Sim) -> SimOut {
                     if lots_cur > 0.0 {
                         pos = side;
                         entry_i = i;
+                        swap_acc = 0.0;
+                        pending_exit = 0;
                         eq -= s.commission * lots_cur;
                     } else {
                         pos = 0;
@@ -511,57 +641,86 @@ pub fn simulate(s: &Sim) -> SimOut {
             }
         }
 
-        // intrabar exits (prices adjusted to the side of the book)
-        if pos != 0 {
+        // Intrabar exits on MT5's 1 minute OHLC tick path: a bullish M1 bar
+        // walks Open -> Low -> High -> Close, a bearish bar Open -> High ->
+        // Low -> Close.  The trailing stop only moves after the entry bar.
+        if pos != 0 && tok {
             let mut reason = 0i64;
             let mut exit_px = 0.0f64;
+            let mut stop_lvl = 0.0f64;
+            let mut stop_rsn = 0i64;
             if pos == 1 {
-                let om = s.op[i] - s.half_spread - s.slippage;
-                let lm = s.lo[i] - s.half_spread - s.slippage;
-                let hm = s.hi[i] - s.half_spread - s.slippage;
-                if !s.sl.is_zero() && om <= sl {
-                    exit_px = om;
-                    reason = 1;
-                } else if !s.tp.is_zero() && om >= tp {
-                    exit_px = om;
-                    reason = 2;
-                } else if !s.sl.is_zero() && lm <= sl {
-                    exit_px = sl;
-                    reason = 1;
-                } else if !s.tp.is_zero() && hm >= tp {
-                    exit_px = tp;
-                    reason = 2;
-                } else if !s.trail.is_zero() && lm <= trail {
-                    exit_px = trail;
-                    reason = 3;
+                if !s.trail.is_zero()
+                    && i > entry_i
+                    && trail > 0.0
+                    && (s.sl.is_zero() || trail > sl)
+                {
+                    stop_lvl = trail;
+                    stop_rsn = 3;
+                } else if !s.sl.is_zero() {
+                    stop_lvl = sl;
+                    stop_rsn = 1;
                 }
-            } else {
-                let om = s.op[i] + s.half_spread + s.slippage;
-                let hm = s.hi[i] + s.half_spread + s.slippage;
-                let lm = s.lo[i] + s.half_spread + s.slippage;
-                if !s.sl.is_zero() && om >= sl {
-                    exit_px = om;
-                    reason = 1;
-                } else if !s.tp.is_zero() && om <= tp {
-                    exit_px = om;
-                    reason = 2;
-                } else if !s.sl.is_zero() && hm >= sl {
-                    exit_px = sl;
-                    reason = 1;
-                } else if !s.tp.is_zero() && lm <= tp {
-                    exit_px = tp;
-                    reason = 2;
-                } else if !s.trail.is_zero() && hm >= trail {
-                    exit_px = trail;
-                    reason = 3;
+            } else if !s.trail.is_zero()
+                && i > entry_i
+                && trail > 0.0
+                && (s.sl.is_zero() || trail < sl)
+            {
+                stop_lvl = trail;
+                stop_rsn = 3;
+            } else if !s.sl.is_zero() {
+                stop_lvl = sl;
+                stop_rsn = 1;
+            }
+            let bull = s.cl[i] >= s.op[i];
+            for k in 0..4 {
+                let tick = if k == 0 {
+                    s.op[i]
+                } else if bull {
+                    match k {
+                        1 => s.lo[i],
+                        2 => s.hi[i],
+                        _ => s.cl[i],
+                    }
+                } else {
+                    match k {
+                        1 => s.hi[i],
+                        2 => s.lo[i],
+                        _ => s.cl[i],
+                    }
+                };
+                if pos == 1 {
+                    let px = tick - s.slippage;
+                    if stop_rsn != 0 && px <= stop_lvl {
+                        exit_px = stop_lvl;
+                        reason = stop_rsn;
+                        break;
+                    }
+                    if !s.tp.is_zero() && px >= tp {
+                        exit_px = tp;
+                        reason = 2;
+                        break;
+                    }
+                } else {
+                    let px = tick + s.spread_at(i) + s.slippage;
+                    if stop_rsn != 0 && px >= stop_lvl {
+                        exit_px = stop_lvl;
+                        reason = stop_rsn;
+                        break;
+                    }
+                    if !s.tp.is_zero() && px <= tp {
+                        exit_px = tp;
+                        reason = 2;
+                        break;
+                    }
                 }
             }
             if reason != 0 {
-                let pnl = if pos == 1 {
-                    s.pnl(exit_px - entry_px, exit_px, lots_cur)
-                } else {
-                    s.pnl(entry_px - exit_px, exit_px, lots_cur)
-                };
+                let pnl = s.pnl(
+                    if pos == 1 { exit_px - entry_px } else { entry_px - exit_px },
+                    exit_px,
+                    lots_cur,
+                );
                 eq += pnl - s.commission * lots_cur;
                 trades.push(Trade {
                     entry_i: entry_i as i64,
@@ -569,16 +728,17 @@ pub fn simulate(s: &Sim) -> SimOut {
                     side: pos,
                     entry_px,
                     exit_px,
-                    pnl: pnl - 2.0 * s.commission * lots_cur,
+                    pnl: pnl - 2.0 * s.commission * lots_cur + swap_acc,
                     reason,
                 });
                 cooldown_until = i as i64 + s.cooldown_bars;
                 pos = 0;
+                swap_acc = 0.0;
             }
             if pos != 0 && !s.trail.is_zero() {
                 let dist_tr = s.trail.at(i);
                 if pos == 1 {
-                    let cand = s.cl[i] - s.half_spread - s.slippage - dist_tr;
+                    let cand = s.cl[i] - s.slippage - dist_tr;
                     if cand > trail {
                         trail = cand;
                     }
@@ -586,7 +746,7 @@ pub fn simulate(s: &Sim) -> SimOut {
                         trail = sl;
                     }
                 } else {
-                    let cand = s.cl[i] + s.half_spread + s.slippage + dist_tr;
+                    let cand = s.cl[i] + s.spread_at(i) + s.slippage + dist_tr;
                     if trail == 0.0 || cand < trail {
                         trail = cand;
                     }
@@ -601,7 +761,8 @@ pub fn simulate(s: &Sim) -> SimOut {
         let eq_mark = if pos == 1 {
             eq + s.pnl(s.cl[i] - entry_px, s.cl[i], lots_cur)
         } else if pos == -1 {
-            eq + s.pnl(entry_px - s.cl[i], s.cl[i], lots_cur)
+            let ask_close = s.cl[i] + s.spread_at(i);
+            eq + s.pnl(entry_px - ask_close, ask_close, lots_cur)
         } else {
             eq
         };
@@ -625,13 +786,12 @@ pub fn simulate(s: &Sim) -> SimOut {
 
     if pos != 0 {
         let i = n - 1;
-        let (exit_px, pnl) = if pos == 1 {
-            let x = s.cl[i] - s.half_spread - s.slippage;
-            (x, s.pnl(x - entry_px, x, lots_cur))
-        } else {
-            let x = s.cl[i] + s.half_spread + s.slippage;
-            (x, s.pnl(entry_px - x, x, lots_cur))
-        };
+        let exit_px = close_price(s, i, pos, s.cl[i]);
+        let pnl = s.pnl(
+            if pos == 1 { exit_px - entry_px } else { entry_px - exit_px },
+            exit_px,
+            lots_cur,
+        );
         eq += pnl - s.commission * lots_cur;
         trades.push(Trade {
             entry_i: entry_i as i64,
@@ -639,7 +799,7 @@ pub fn simulate(s: &Sim) -> SimOut {
             side: pos,
             entry_px,
             exit_px,
-            pnl: pnl - 2.0 * s.commission * lots_cur,
+            pnl: pnl - 2.0 * s.commission * lots_cur + swap_acc,
             reason: 9,
         });
         let d = s.day_id[i] as usize;

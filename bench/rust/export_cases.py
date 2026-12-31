@@ -36,9 +36,9 @@ import sqx.settings as settings  # noqa: E402
 _BENCH_DIR = Path(tempfile.mkdtemp(prefix="sqx-export-"))
 settings.DB_PATH = _BENCH_DIR / "export.duckdb"
 
-from sqx import engine, indicators  # noqa: E402
+from sqx import engine, indicators, rustctx, templates  # noqa: E402
 from sqx.engine import IndicatorCache, load_context, run_backtest  # noqa: E402
-from sqx.strategy import default_config, sample_strategy, spec_hash  # noqa: E402
+from sqx.strategy import GenerateConfig, default_config, sample_strategy, spec_hash  # noqa: E402
 
 SESSION = {"start_hour": 0, "end_hour": 23, "days": [0, 1, 2, 3, 4],
            "close_at_end": True}
@@ -147,7 +147,10 @@ def write_indicator_goldens(ctx: engine.Context, path: Path, param_sets: int,
                 break
             args: list[float] = []
             for p in ind.params:
-                if p.choices:
+                if getattr(p, "text", False) or isinstance(p.default, str):
+                    # Time-of-day text params ("HH:MM"): keep the default.
+                    args.append(0.0)
+                elif p.choices:
                     args.append(float(rng.randrange(len(p.choices))))
                 elif p.integer:
                     n = int(round((p.max - p.min) / (p.step or 1)))
@@ -161,8 +164,11 @@ def write_indicator_goldens(ctx: engine.Context, path: Path, param_sets: int,
             seen.add(key)
             params = {}
             for p, v in zip(ind.params, args):
-                params[p.name] = p.choices[int(v)] if p.choices else (
-                    int(round(v)) if p.integer else float(v))
+                if getattr(p, "text", False) or isinstance(p.default, str):
+                    params[p.name] = p.default
+                else:
+                    params[p.name] = p.choices[int(v)] if p.choices else (
+                        int(round(v)) if p.integer else float(v))
             out = indicators.compute(ind.id, ctx.tf_df, params, ts=ctx.tf_ts)
             records.append((ind.id, list(args), out))
 
@@ -189,8 +195,10 @@ def write_indicator_goldens(ctx: engine.Context, path: Path, param_sets: int,
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--symbol", default="USDJPY")
-    ap.add_argument("--timeframe", default="M30")
+    ap.add_argument("--symbol", default=None)
+    ap.add_argument("--timeframe", default=None)
+    ap.add_argument("--template", default=None,
+                    help="Saved generation template name (uses its symbol, timeframe, session, acceptance)")
     ap.add_argument("--specs", type=int, default=300)
     ap.add_argument("--indicator-params", type=int, default=3)
     ap.add_argument("--seed", type=int, default=42)
@@ -200,13 +208,32 @@ def main() -> int:
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
 
+    session = dict(SESSION)
+    symbol = args.symbol or "USDJPY"
+    timeframe = args.timeframe or "M30"
+    if args.template:
+        matches = [t for t in templates.list_templates() if t["name"] == args.template]
+        if not matches:
+            raise SystemExit(f"Unknown template: {args.template}")
+        cfg = GenerateConfig.model_validate(matches[0]["config"])
+        symbol = args.symbol or cfg.symbols[0]
+        timeframe = args.timeframe or cfg.timeframe
+        session = cfg.session.model_dump()
+        oos_pct = int(cfg.oos_pct)
+    else:
+        cfg = default_config([symbol])
+        oos_pct = 40
+    (out / "meta.json").write_text(json.dumps({
+        "symbol": symbol, "timeframe": timeframe, "oos_pct": oos_pct,
+        "session": session, "template": args.template,
+    }, indent=2))
+
     print("loading context…")
-    ctx = load_context(args.symbol, args.timeframe, 40, SESSION)
-    write_context(ctx, out / "context.bin")
-    write_catalogue(out / "catalogue.txt")
+    ctx = load_context(symbol, timeframe, oos_pct, session)
+    rustctx.write_context(ctx, out / "context.bin")
+    rustctx.write_catalogue(out / "catalogue.txt")
     print(f"  {len(ctx.m1_ts):,} M1 bars, {len(ctx.tf_df):,} TF bars")
 
-    cfg = default_config([args.symbol])
     (out / "gates.json").write_text(json.dumps({
         "is": cfg.acceptance.is_gates.model_dump(),
         "oos": cfg.acceptance.oos_gates.model_dump(),
@@ -214,7 +241,7 @@ def main() -> int:
 
     print(f"sampling {args.specs} specs and recording goldens…")
     rng = random.Random(args.seed)
-    specs = [sample_strategy(rng, cfg, args.symbol) for _ in range(args.specs)]
+    specs = [sample_strategy(rng, cfg, symbol) for _ in range(args.specs)]
     with (out / "specs.jsonl").open("w") as fs, (out / "golden.jsonl").open("w") as fg:
         for i, spec in enumerate(specs):
             fs.write(json.dumps(spec) + "\n")

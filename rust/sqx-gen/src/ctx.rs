@@ -42,6 +42,11 @@ pub struct Ctx {
     /// snapshot so the engine is not stuck on 100k-unit FX symbols.
     pub contract: f64,
     pub inverse: i64,
+    /// Per-bar spread in price units (empty = fall back to the spec's fixed
+    /// spread), the trading-session mask and the swap rollover factor.
+    pub m1_spread: Vec<f64>,
+    pub trade_ok: Vec<u8>,
+    pub swap_factor: Vec<u8>,
 }
 
 fn read_u32(r: &mut impl Read) -> io::Result<u32> {
@@ -115,6 +120,19 @@ impl Ctx {
             contract = f64::from_le_bytes(tail[0..8].try_into().unwrap());
             inverse = i64::from_le_bytes(tail[8..16].try_into().unwrap());
         }
+        // Optional per-bar arrays (newer snapshots): spread, trade_ok, swap.
+        let mut m1_spread: Vec<f64> = Vec::new();
+        let mut trade_ok: Vec<u8> = Vec::new();
+        let mut swap_factor: Vec<u8> = Vec::new();
+        if let Ok(len) = read_u64(&mut f) {
+            m1_spread = read_f64_arr(&mut f, len as usize).unwrap_or_default();
+        }
+        if let Ok(len) = read_u64(&mut f) {
+            trade_ok = read_u8_arr(&mut f, len as usize).unwrap_or_default();
+        }
+        if let Ok(len) = read_u64(&mut f) {
+            swap_factor = read_u8_arr(&mut f, len as usize).unwrap_or_default();
+        }
         Ok(Ctx {
             tf_ts: i64s[0].clone(),
             tf_close_ts: i64s[1].clone(),
@@ -143,6 +161,9 @@ impl Ctx {
             pip,
             contract,
             inverse,
+            m1_spread,
+            trade_ok,
+            swap_factor,
         })
     }
 }

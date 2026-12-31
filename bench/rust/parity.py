@@ -60,7 +60,8 @@ MAX_SIGNAL_FRACTION = 1e-4
 
 
 def rust(args: list[str]) -> dict[str, Any]:
-    exe = ROOT / "rust" / "sqx-gen" / "target" / "release" / "sqx-gen"
+    exe = ROOT / "rust" / "sqx-gen" / "target" / "release" / (
+        "sqx-gen.exe" if sys.platform == "win32" else "sqx-gen")
     out = subprocess.run([str(exe), *args], capture_output=True, text=True)
     if out.returncode != 0:
         print(out.stdout[-3000:])
@@ -149,7 +150,10 @@ def main() -> int:
     cases = Path(args.cases)
     base_args = ["--ctx", str(cases / "context.bin"),
                  "--catalogue", str(cases / "catalogue.txt")]
-    ctx = load_context("USDJPY", "M30", 40, SESSION)
+    meta = json.loads((cases / "meta.json").read_text()) if (cases / "meta.json").exists() else {
+        "symbol": "USDJPY", "timeframe": "M30", "oos_pct": 40, "session": SESSION}
+    ctx = load_context(meta["symbol"], meta["timeframe"], int(meta["oos_pct"]),
+                       meta["session"])
     n_m1 = len(ctx.m1_ts)
 
     print("== indicator gate ==")

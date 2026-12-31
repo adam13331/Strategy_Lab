@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import platform
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -37,7 +39,8 @@ SESSION = {"start_hour": 0, "end_hour": 23, "days": [0, 1, 2, 3, 4],
 
 
 def rust(args: list[str]) -> dict[str, Any]:
-    exe = ROOT / "rust" / "sqx-gen" / "target" / "release" / "sqx-gen"
+    exe = ROOT / "rust" / "sqx-gen" / "target" / "release" / (
+        "sqx-gen.exe" if sys.platform == "win32" else "sqx-gen")
     out = subprocess.run([str(exe), *args], capture_output=True, text=True)
     if out.returncode != 0:
         print(out.stdout[-2000:], out.stderr[-2000:])
@@ -133,7 +136,8 @@ def render(report: dict[str, Any]) -> str:
     env = report["env"]
     a("# SQX generation engine: Rust port report\n")
     a(f"Generated {report['generated_at']} on {env['host']}: {env['cpu_count']} logical "
-      f"cores, Rust {env['rust']}. Workload: `USDJPY` `M30` signals over "
+      f"cores, Rust {env['rust']}. Workload: `{report.get('meta', {}).get('symbol', 'USDJPY')}` "
+      f"`{report.get('meta', {}).get('timeframe', 'M30')}` signals over "
       f"{env['m1_rows']:,} M1 bars / {env['tf_rows']:,} signal bars "
       f"({env['days']:,} days). {report['specs']} sampled strategies, "
       f"fresh indicator cache per attempt, same context snapshot and the same "
@@ -250,8 +254,11 @@ def main() -> int:
     bench_specs.write_text("\n".join(json.dumps(s) for s in specs) + "\n")
     gates = json.loads((cases / "gates.json").read_text())
 
+    meta = json.loads((cases / "meta.json").read_text()) if (cases / "meta.json").exists() else {
+        "symbol": "USDJPY", "timeframe": "M30", "oos_pct": 40, "session": SESSION}
     print(f"python: {len(specs)} attempts…")
-    ctx = load_context("USDJPY", "M30", 40, SESSION)
+    ctx = load_context(meta["symbol"], meta["timeframe"], int(meta["oos_pct"]),
+                       meta["session"])
     py = python_attempts(specs, ctx, gates["is"], gates["oos"])
     print(f"  {py['per_attempt_ms']:.1f} ms/attempt, {py['attempts_per_sec']:.2f} attempts/s")
 
@@ -274,18 +281,20 @@ def main() -> int:
                            "boundary": 0, "broken": 0},
         "pass": False}
 
-    rustc = subprocess.run([str(Path.home() / ".cargo" / "bin" / "rustc"), "--version"],
+    rustc_bin = shutil.which("rustc") or str(Path.home() / ".cargo" / "bin" / "rustc")
+    rustc = subprocess.run([rustc_bin, "--version"],
                            capture_output=True, text=True).stdout.strip()
     report = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "env": {
-            "host": f"{__import__('os').uname().sysname} {__import__('os').uname().machine}",
+            "host": f"{platform.system()} {platform.machine()}",
             "cpu_count": __import__("os").cpu_count(),
             "rust": rustc,
             "m1_rows": len(ctx.m1_ts),
             "tf_rows": len(ctx.tf_df),
             "days": len(ctx.day_ts),
         },
+        "meta": meta,
         "specs": len(specs),
         "python": py,
         "rust": {
@@ -302,10 +311,15 @@ def main() -> int:
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    (out_dir / f"rust-port-{stamp}.json").write_text(json.dumps(report, indent=2))
+    (out_dir / f"rust-port-{stamp}.json").write_text(json.dumps(report, indent=2),
+                                                      encoding="utf-8")
     text = render(report)
-    (out_dir / f"rust-port-{stamp}.md").write_text(text)
-    (ROOT / "bench" / "RUST-PORT-REPORT.md").write_text(text)
+    (out_dir / f"rust-port-{stamp}.md").write_text(text, encoding="utf-8")
+    (ROOT / "bench" / "RUST-PORT-REPORT.md").write_text(text, encoding="utf-8")
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:  # noqa: BLE001
+        pass
     print(text)
     return 0
 

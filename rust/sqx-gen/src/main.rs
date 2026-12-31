@@ -117,6 +117,42 @@ fn load_specs(path: &Path) -> Vec<Value> {
         .collect()
 }
 
+/// Header-only result (no per-trade list): the trades follow as one binary
+/// block of 56-byte little-endian records when the client asks for `binary`.
+fn result_header(idx: usize, r: &BacktestResult) -> Value {
+    json!({
+        "idx": idx,
+        "metrics_is": Value::Object(r.metrics_is.clone()),
+        "metrics_oos": Value::Object(r.metrics_oos.clone()),
+        "metrics_all": Value::Object(r.metrics_all.clone()),
+        "final_equity": r.final_equity,
+        "max_dd_m1": r.max_dd_m1,
+        "split_day": r.split_day,
+        "signal_counts": {
+            "long": r.signal_counts.0,
+            "short": r.signal_counts.1,
+            "exit": r.signal_counts.2,
+            "exit_short": r.signal_counts.3,
+        },
+        "trades_n": r.trades.len(),
+        "daily_eq": r.daily_eq,
+    })
+}
+
+fn write_trades_binary(out: &mut impl Write, trades: &[crate::kernel::Trade]) -> bool {
+    let mut buf: Vec<u8> = Vec::with_capacity(trades.len() * 56);
+    for t in trades {
+        buf.extend_from_slice(&t.entry_i.to_le_bytes());
+        buf.extend_from_slice(&t.exit_i.to_le_bytes());
+        buf.extend_from_slice(&t.side.to_le_bytes());
+        buf.extend_from_slice(&t.entry_px.to_le_bytes());
+        buf.extend_from_slice(&t.exit_px.to_le_bytes());
+        buf.extend_from_slice(&round_to(t.pnl, 6).to_le_bytes());
+        buf.extend_from_slice(&t.reason.to_le_bytes());
+    }
+    out.write_all(&buf).is_ok()
+}
+
 fn result_json(idx: usize, r: &BacktestResult) -> Value {
     let trades: Vec<Value> = r
         .trades
@@ -402,11 +438,37 @@ fn serve(ctx: &Ctx, catalogue: &[Ind], fast: bool) {
             }
         };
         let is_only = req.get("is_only").and_then(|v| v.as_bool()).unwrap_or(false);
+        let binary = req.get("binary").and_then(|v| v.as_bool()).unwrap_or(false);
         let mut cache = Cache::shared(store.clone());
         let spec = req["spec"].clone();
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             run_backtest(&spec, ctx, catalogue, &mut cache, None, fast, is_only)
         }));
+        if binary {
+            match run {
+                Ok(r) => {
+                    let header = json!({"ok": true, "result": result_header(0, &r)});
+                    if writeln!(out, "{header}").is_err() {
+                        break;
+                    }
+                    out.flush().ok();
+                    if !write_trades_binary(&mut out, &r.trades) {
+                        break;
+                    }
+                    out.flush().ok();
+                }
+                Err(_) => {
+                    let msg = json!({"ok": false,
+                                     "error": "unsupported indicator for this spec"});
+                    if writeln!(out, "{msg}").is_err() {
+                        break;
+                    }
+                    out.flush().ok();
+                }
+            }
+            served += 1;
+            continue;
+        }
         let msg = match run {
             Ok(r) => json!({"ok": true, "result": result_json(0, &r)}),
             Err(_) => json!({"ok": false,

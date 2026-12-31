@@ -41,7 +41,7 @@ _TF_COLUMNS = {"tf_open": "open", "tf_high": "high", "tf_low": "low",
 
 def write_context(ctx: "Context", path: Path) -> None:
     """Serialise a loaded context for the Rust engine."""
-    from .engine import get_instrument, pip_size
+    from .engine import _market_open_mask, get_instrument, pip_size
 
     arrays: list[tuple[int, np.ndarray]] = []
     for name, kind in CONTEXT_ARRAYS:
@@ -74,6 +74,38 @@ def write_context(ctx: "Context", path: Path) -> None:
             contract *= float(inst.get("conversion_rate") or 1.0)
         inverse = 1 if inst.get("conversion") == "inverse_price" else 0
         fh.write(struct.pack("<dq", contract, inverse))
+        # Per-bar spread (the data's Spread column, or empty when absent),
+        # the trading-session mask and the swap rollover factor.  Mirrored in
+        # rust/sqx-gen/src/ctx.rs.
+        n = len(ctx.m1_ts)
+        spread = getattr(ctx, "m1_spread", None)
+        if spread is not None and len(spread):
+            spread_arr = np.ascontiguousarray(spread, dtype=np.float64)
+        else:
+            spread_arr = np.zeros(0, dtype=np.float64)
+        hours = inst.get("market_hours")
+        if hours is None:
+            trade_ok = np.ones(n, dtype=np.uint8)
+        else:
+            trade_ok = _market_open_mask(ctx.m1_ts, hours).astype(np.uint8)
+        swap_long = float(inst.get("swap_long_per_lot", 0.0) or 0.0)
+        swap_short = float(inst.get("swap_short_per_lot", 0.0) or 0.0)
+        swap_factor = np.zeros(n, dtype=np.uint8)
+        if n > 1 and (swap_long != 0.0 or swap_short != 0.0):
+            triple_day = int(inst.get("swap_triple_day", 2))
+            changes = np.nonzero(ctx.m1_day_id[1:] != ctx.m1_day_id[:-1])[0] + 1
+            for j in changes:
+                wd = int(((int(ctx.m1_ts[j]) // 86400) + 3) % 7)
+                if wd <= 4:
+                    swap_factor[j] = 3 if wd == ((triple_day + 1) % 7) else 1
+        fh.write(struct.pack("<Q", int(spread_arr.size)))
+        fh.write(spread_arr.tobytes())
+        trade_ok = np.ascontiguousarray(trade_ok, dtype=np.uint8)
+        fh.write(struct.pack("<Q", int(trade_ok.size)))
+        fh.write(trade_ok.tobytes())
+        swap_factor = np.ascontiguousarray(swap_factor, dtype=np.uint8)
+        fh.write(struct.pack("<Q", int(swap_factor.size)))
+        fh.write(swap_factor.tobytes())
 
 
 def write_catalogue(path: Path) -> None:
@@ -94,7 +126,8 @@ def write_catalogue(path: Path) -> None:
                     dflt = 0.0
             lines.append(
                 f"PARAM {p.name} {p.min!r} {p.max!r} {p.step!r} "
-                f"{1 if p.integer else 0} {dflt!r} {choices or '-'}")
+                f"{1 if p.integer else 0} {dflt!r} {choices or '-'} "
+                f"{1 if getattr(p, 'text', False) else 0}")
         for o in ind.outputs:
             levels = "|".join(repr(float(x)) for x in o.levels) or "-"
             lines.append(f"OUT {o.key} {o.kind} {levels}")
@@ -176,6 +209,44 @@ def result_from_json(res: dict[str, Any], ctx: "Context") -> dict[str, Any]:
         xpx[k] = float(t[4])
         pnls[k] = float(t[5])
         reasons[k] = int(t[6])
+    return _finish_result(res, entries, exits, sides, epx, xpx, pnls, reasons, ctx)
+
+
+# One 56-byte record per trade, little-endian: entry_i/exit_i/side (i64),
+# entry_px/exit_px/pnl (f64), reason (i64). Mirrors `write_trades_binary`.
+TRADE_DTYPE = np.dtype([
+    ("entry", "<i8"), ("exit", "<i8"), ("side", "<i8"),
+    ("epx", "<f8"), ("xpx", "<f8"), ("pnl", "<f8"), ("reason", "<i8"),
+])
+
+
+def result_from_binary(res: dict[str, Any], raw: bytes, ctx: "Context") -> dict[str, Any]:
+    """Build the result dict from the header plus the binary trade block."""
+    if raw:
+        rec = np.frombuffer(raw, dtype=TRADE_DTYPE)
+        entries = np.ascontiguousarray(rec["entry"])
+        exits = np.ascontiguousarray(rec["exit"])
+        sides = np.ascontiguousarray(rec["side"])
+        epx = np.ascontiguousarray(rec["epx"])
+        xpx = np.ascontiguousarray(rec["xpx"])
+        pnls = np.ascontiguousarray(rec["pnl"])
+        reasons = np.ascontiguousarray(rec["reason"])
+    else:
+        entries = np.empty(0, dtype=np.int64)
+        exits = np.empty(0, dtype=np.int64)
+        sides = np.empty(0, dtype=np.int64)
+        epx = np.empty(0, dtype=np.float64)
+        xpx = np.empty(0, dtype=np.float64)
+        pnls = np.empty(0, dtype=np.float64)
+        reasons = np.empty(0, dtype=np.int64)
+    return _finish_result(res, entries, exits, sides, epx, xpx, pnls, reasons, ctx)
+
+
+def _finish_result(res: dict[str, Any], entries: np.ndarray, exits: np.ndarray,
+                   sides: np.ndarray, epx: np.ndarray, xpx: np.ndarray,
+                   pnls: np.ndarray, reasons: np.ndarray,
+                   ctx: "Context") -> dict[str, Any]:
+    n = len(entries)
     trade_arrays = (entries, exits, sides, epx, xpx, pnls, reasons)
     counts = res.get("signal_counts") or {}
     split_day = int(res.get("split_day") or 0)

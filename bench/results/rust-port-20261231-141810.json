@@ -1,0 +1,194 @@
+{
+  "generated_at": "2026-12-31T13:18:10+00:00",
+  "env": {
+    "host": "Windows AMD64",
+    "cpu_count": 4,
+    "rust": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+    "m1_rows": 3125500,
+    "tf_rows": 105837,
+    "days": 2991
+  },
+  "meta": {
+    "symbol": "NAS100.TICK",
+    "timeframe": "M30",
+    "oos_pct": 40,
+    "session": {
+      "start_hour": 0,
+      "end_hour": 22,
+      "close_at_end": true,
+      "days": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    "template": "nas100 m30"
+  },
+  "specs": 60,
+  "python": {
+    "specs": 60,
+    "seconds": 27.1196343999909,
+    "attempts_per_sec": 2.2124192057699763,
+    "per_attempt_ms": 451.993906666515,
+    "accepted": 0,
+    "accept_rate": 0.0,
+    "reasons": {
+      "is:min_sharpe": 49,
+      "is:min_trades": 7,
+      "oos:min_sharpe": 4
+    }
+  },
+  "rust": {
+    "phases": {
+      "indicator_computes_per_attempt": 7.1,
+      "kernel_ms": 78.3,
+      "metrics_ms": 0.7,
+      "signals_ms": 83.5,
+      "total_ms": 179.2
+    },
+    "threads": {
+      "1": {
+        "attempts_per_sec": 5.58,
+        "best_seconds": 10.751320100000001,
+        "workers": 1
+      },
+      "2": {
+        "attempts_per_sec": 9.4,
+        "best_seconds": 6.3808651,
+        "workers": 2
+      },
+      "3": {
+        "attempts_per_sec": 12.11,
+        "best_seconds": 4.9535603,
+        "workers": 3
+      },
+      "4": {
+        "attempts_per_sec": 12.88,
+        "best_seconds": 4.6571382,
+        "workers": 4
+      }
+    },
+    "accept": {
+      "accepted": 0,
+      "accept_rate": 0.0,
+      "reasons": {
+        "is:min_sharpe": 49,
+        "is:min_trades": 7,
+        "oos:min_sharpe": 4
+      }
+    }
+  },
+  "indicators": {
+    "records": 54,
+    "arrays": 96,
+    "pass": true,
+    "max_abs": 2.754786692094058e-07,
+    "failures": []
+  },
+  "parity": {
+    "indicators": {
+      "records": 54,
+      "arrays": 96,
+      "pass": true,
+      "max_abs": 2.754786692094058e-07,
+      "failures": []
+    },
+    "stage1_replay": {
+      "specs": 60,
+      "exact": 58,
+      "exact_share": 0.9667,
+      "boundary": 2,
+      "broken": 0,
+      "max_signal_delta": 1,
+      "max_sharpe_delta": 0.0,
+      "max_equity_delta": 0.0,
+      "boundary_examples": [
+        {
+          "kind": "boundary",
+          "trade_delta": 0,
+          "signal_delta": 1,
+          "equity_delta": 0.0,
+          "sharpe_delta": 0.0,
+          "net_return_delta": 0.0,
+          "idx": 3
+        },
+        {
+          "kind": "boundary",
+          "trade_delta": 0,
+          "signal_delta": 1,
+          "equity_delta": 0.0,
+          "sharpe_delta": 0.0,
+          "net_return_delta": 0.0,
+          "idx": 27
+        }
+      ]
+    },
+    "stage2_sampler": {
+      "specs": 15,
+      "exact": 15,
+      "exact_share": 1.0,
+      "boundary": 0,
+      "broken": 0,
+      "max_signal_delta": 0,
+      "max_sharpe_delta": 0.0,
+      "max_equity_delta": 0.0,
+      "boundary_examples": []
+    },
+    "thresholds": {
+      "exact_share": 0.8,
+      "max_sharpe_delta": 0.25,
+      "max_signal_fraction": 0.0001
+    },
+    "pass": true
+  },
+  "python_baseline": {
+    "file": "generation-20261122-122204.json",
+    "backtest": {
+      "attempts": 24,
+      "compile_ms": 760.8,
+      "per_attempt_cold_ms": 269.1,
+      "per_attempt_warm_ms": 261.5,
+      "signals_ms": 153.1,
+      "simulate_ms": 0.0,
+      "overhead_ms": 116.0,
+      "indicator_computes_per_attempt": 6.4,
+      "cache_entries": 122
+    },
+    "threads": {
+      "cpu_count": 4,
+      "workers": 3,
+      "serial_attempts_per_sec": 3.77,
+      "pooled_attempts_per_sec": 4.3,
+      "scaling": 1.14
+    },
+    "generation": {
+      "attempts": 40,
+      "accepted": 3,
+      "accept_rate": 0.075,
+      "attempts_per_sec": 2.96,
+      "elapsed_s": 13.53,
+      "reject_reasons": {
+        "is:min_sharpe": 24,
+        "is:min_trades": 10,
+        "accepted": 3,
+        "is:stagnation": 2,
+        "oos:min_sharpe": 1
+      }
+    },
+    "context": {
+      "context_ms": 3767.6,
+      "m1_rows": 4392425,
+      "tf_rows": 18996,
+      "days": 3687,
+      "years": 11.79
+    },
+    "persist": {
+      "batch": 25,
+      "batch_ms": 868.424,
+      "update_ms": 33.414,
+      "per_attempt_ms": 34.737
+    }
+  }
+}

@@ -15,6 +15,8 @@ pub struct Param {
     pub integer: bool,
     pub default: f64,
     pub choices: Vec<String>,
+    /// Free-text parameter (a session clock like "00:00"): keep its default.
+    pub text: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -57,6 +59,7 @@ pub fn load(path: &Path) -> Vec<Ind> {
                 } else {
                     raw.split('|').map(|s| s.to_string()).collect()
                 };
+                let text = it.next().unwrap_or("0") == "1";
                 ind.params.push(Param {
                     name,
                     min,
@@ -65,6 +68,7 @@ pub fn load(path: &Path) -> Vec<Ind> {
                     integer,
                     default,
                     choices,
+                    text,
                 });
             }
             "OUT" => {

@@ -537,64 +537,50 @@ fn vortex(h: &[f64], l: &[f64], c: &[f64], period: usize) -> (Vec<f64>, Vec<f64>
     (plus, minus)
 }
 
-/// SqUlcerIndex: mean of the MA over a window, then sqrt of mean squared pct.
+/// SqUlcerIndex: percent drawdown vs rolling max/min of close, RMS over window.
 fn ulcer(close: &[f64], period: usize, ui_mode: i64) -> Vec<f64> {
     let n = close.len();
     let mut out = vec![F; n];
     if period == 0 || n == 0 {
         return out;
     }
-    // SqUlcerIndex compares close against its highest (or lowest) close
-    // over the window, not against a moving average of the close.
-    let ma = close;
-    let mut pct = vec![0.0; n];
     let tiny = f64::MIN_POSITIVE;
-    for i in (period - 1)..n {
-        let mut ok = true;
-        for a in (i - period + 1)..(i + 1) {
-            if !ma[a].is_finite() {
-                ok = false;
-                break;
+    let mut pct = vec![0.0; n];
+    for i in period..n {
+        let mut best_max = close[i - period + 1];
+        let mut best_min = close[i - period + 1];
+        for a in (i - period + 2)..(i + 1) {
+            if close[a] > best_max {
+                best_max = close[a];
+            }
+            if close[a] < best_min {
+                best_min = close[a];
             }
         }
-        if !ok {
-            continue;
-        }
-        let mut best = ma[i - period + 1];
-        if ui_mode == 2 {
-            for a in (i - period + 2)..(i + 1) {
-                if ma[a] < best {
-                    best = ma[a];
-                }
+        let (mx, pr) = if ui_mode == 2 {
+            let mut m = best_min;
+            if m != 0.0 {
+                m = 1.0 / m;
             }
+            let mut p = close[i];
+            if p != 0.0 {
+                p = 1.0 / p;
+            }
+            (m, p)
         } else {
-            for a in (i - period + 2)..(i + 1) {
-                if ma[a] > best {
-                    best = ma[a];
-                }
-            }
-        }
-        let (mut reference, pr) = if ui_mode == 2 {
-            (1.0 / best, 1.0 / ma[i])
-        } else {
-            (best, ma[i])
+            (best_max, close[i])
         };
-        if reference == 0.0 {
-            reference = tiny;
-        }
-        let d = (pr - reference) / reference;
-        pct[i] = d * d;
+        let denom = if mx != 0.0 { mx } else { tiny };
+        let diff = (pr - mx) / denom;
+        pct[i] = diff * diff;
     }
-    let mut start = 2 * period - 2;
-    if start > n {
-        start = n;
-    }
-    for i in start..n {
+    for i in period..n {
         let mut total = 0.0;
         for a in (i - period + 1)..(i + 1) {
             total += pct[a];
         }
-        out[i] = (total / period as f64).sqrt() * 100.0;
+        let val = (total / period as f64).sqrt() * 100.0;
+        out[i] = (val * 10000.0).round_ties_even() / 10000.0;
     }
     out
 }
@@ -673,6 +659,24 @@ fn fractal(h: &[f64], l: &[f64], bars: usize) -> (Vec<f64>, Vec<f64>) {
     (up, down)
 }
 
+/// Built-in iMA (SimpleMAOnBuffer): recursive rolling average, NaN before period.
+fn sma_mt5(values: &[f64], period: usize) -> Vec<f64> {
+    let n = values.len();
+    let mut out = vec![F; n];
+    if period == 0 || n < period {
+        return out;
+    }
+    let mut s = 0.0;
+    for i in 0..period {
+        s += values[i];
+    }
+    out[period - 1] = s / period as f64;
+    for i in period..n {
+        out[i] = out[i - 1] + (values[i] - values[i - period]) / period as f64;
+    }
+    out
+}
+
 /// SqGannHiLo: trend flips on a close beyond the opposite shifted MA.
 fn gann_hilo(h: &[f64], l: &[f64], c: &[f64], period: usize) -> Vec<f64> {
     let n = c.len();
@@ -680,8 +684,8 @@ fn gann_hilo(h: &[f64], l: &[f64], c: &[f64], period: usize) -> Vec<f64> {
     if period < 2 {
         return line;
     }
-    let ma_high = sma_full(h, period);
-    let ma_low = sma_full(l, period);
+    let ma_high = sma_mt5(h, period);
+    let ma_low = sma_mt5(l, period);
     let mut trend = vec![0.0; n];
     for i in period..n {
         trend[i] = trend[i - 1];
@@ -723,24 +727,33 @@ fn round6(x: f64) -> f64 {
     (x * 1e6).round_ties_even() / 1e6
 }
 
-/// MetaTrader's built-in ATR: seeded with TR[0], Wilder thereafter.
+/// MetaTrader's built-in ATR (iATR): simple moving average of the last
+/// `period` true ranges. Bars before `period` are NaN.
 fn atr_mt5(h: &[f64], l: &[f64], c: &[f64], period: usize) -> Vec<f64> {
     let n = c.len();
     let mut out = vec![F; n];
     if n == 0 {
         return out;
     }
-    let p = period.max(1) as f64;
-    out[0] = h[0] - l[0];
+    let p = period.max(1);
+    let mut tr = vec![0.0; n];
+    tr[0] = h[0] - l[0];
     for i in 1..n {
         let d1 = (l[i] - c[i - 1]).abs();
         let d2 = h[i] - l[i];
         let d3 = (h[i] - c[i - 1]).abs();
-        let mut tr = if d1 > d2 { d1 } else { d2 };
-        if d3 > tr {
-            tr = d3;
+        let mut t = if d1 > d2 { d1 } else { d2 };
+        if d3 > t {
+            t = d3;
         }
-        out[i] = out[i - 1] + (tr - out[i - 1]) / p;
+        tr[i] = t;
+    }
+    for i in (p - 1)..n {
+        let mut total = 0.0;
+        for a in (i + 1 - p)..(i + 1) {
+            total += tr[a];
+        }
+        out[i] = total / p as f64;
     }
     out
 }
@@ -1078,73 +1091,83 @@ fn wave_trend(h: &[f64], l: &[f64], c: &[f64], channel: usize, average: usize) -
     (wt1, wt2)
 }
 
-/// SqHullMovingAverage: 2*WMA(n/2) - WMA(n), then WMA(sqrt n).
+/// SqHullMovingAverage CHull, including its ring-buffer weighted sums.
 fn hull(price: &[f64], full_period: usize, half: usize, sqrt_period: usize) -> Vec<f64> {
     let n = price.len();
-    let mut diff = vec![0.0; n];
-    let (mut w1, mut w2) = (0.0, 0.0);
-    let mut i = 0usize;
-    while i < full_period + 1 && i < n {
-        if i + 1 >= half {
-            let mut total = 0.0;
-            let mut wsum = 0.0;
-            for k in 0..half {
-                let w = k as f64 + 1.0;
-                total += price[i - k] * w;
-                wsum += w;
-            }
-            w1 = total / wsum;
-        }
-        if i + 1 >= full_period {
-            let mut total = 0.0;
-            let mut wsum = 0.0;
-            for k in 0..full_period {
-                let w = k as f64 + 1.0;
-                total += price[i - k] * w;
-                wsum += w;
-            }
-            w2 = total / wsum;
-        }
-        diff[i] = 2.0 * w1 - w2;
-        i += 1;
+    let mut out = vec![0.0; n];
+    if n == 0 {
+        return out;
     }
-    let mut out = vec![F; n];
-    for i in (full_period + 1)..n {
-        if i + 1 >= half {
-            let mut total = 0.0;
-            let mut wsum = 0.0;
-            for k in 0..half {
-                let w = k as f64 + 1.0;
-                total += price[i - k] * w;
-                wsum += w;
+    let full = full_period.max(1);
+    let half = half.max(1);
+    let sqrtp = sqrt_period.max(1);
+    let cap = full.max(sqrtp) + 2;
+    let mut val = vec![0.0; cap];
+    let mut val3 = vec![0.0; cap];
+    let (mut ws1, mut ls1, mut ws2, mut ls2, mut ws3, mut ls3) =
+        (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    let (mut wt1, mut wt2, mut wt3) = (0.0, 0.0, 0.0);
+    for i in 0..n {
+        let v = price[i];
+        val[i % cap] = v;
+        if i > full {
+            let old1 = ls1;
+            ws1 = ws1 + v * half as f64 - old1;
+            ls1 = old1 + v - val[(i - half) % cap];
+            let old2 = ls2;
+            ws2 = ws2 + v * full as f64 - old2;
+            ls2 = old2 + v - val[(i - full) % cap];
+        } else {
+            ws1 = 0.0;
+            ws2 = 0.0;
+            ls1 = 0.0;
+            ls2 = 0.0;
+            wt1 = 0.0;
+            wt2 = 0.0;
+            let mut w1 = half as f64;
+            let mut w2 = full as f64;
+            let mut kk = 0usize;
+            while w2 > 0.0 && i >= kk {
+                let vv = val[(i - kk) % cap];
+                if w1 > 0.0 {
+                    ws1 += vv * w1;
+                    ls1 += vv;
+                    wt1 += w1;
+                }
+                ws2 += vv * w2;
+                ls2 += vv;
+                wt2 += w2;
+                kk += 1;
+                w1 -= 1.0;
+                w2 -= 1.0;
             }
-            w1 = total / wsum;
         }
-        if i + 1 >= full_period {
-            let mut total = 0.0;
-            let mut wsum = 0.0;
-            for k in 0..full_period {
-                let w = k as f64 + 1.0;
-                total += price[i - k] * w;
-                wsum += w;
+        let v3 = if wt1 > 0.0 && wt2 > 0.0 {
+            2.0 * ws1 / wt1 - ws2 / wt2
+        } else {
+            0.0
+        };
+        val3[i % cap] = v3;
+        if i > sqrtp {
+            let old3 = ls3;
+            ws3 = ws3 + v3 * sqrtp as f64 - old3;
+            ls3 = old3 + v3 - val3[(i - sqrtp) % cap];
+        } else {
+            ws3 = 0.0;
+            ls3 = 0.0;
+            wt3 = 0.0;
+            let mut w3 = sqrtp as f64;
+            let mut kk = 0usize;
+            while w3 > 0.0 && i >= kk {
+                let vv = val3[(i - kk) % cap];
+                ws3 += vv * w3;
+                ls3 += vv;
+                wt3 += w3;
+                kk += 1;
+                w3 -= 1.0;
             }
-            w2 = total / wsum;
         }
-        diff[i] = 2.0 * w1 - w2;
-        if i + 1 >= sqrt_period {
-            let mut total = 0.0;
-            let mut wsum = 0.0;
-            for k in 0..sqrt_period {
-                let w = k as f64 + 1.0;
-                total += diff[i - k] * w;
-                wsum += w;
-            }
-            out[i] = total / wsum;
-        }
-    }
-    let upper = n.min(full_period + sqrt_period);
-    for i in (full_period + 1)..upper {
-        out[i] = if i + 1 >= sqrt_period { diff[i] } else { F };
+        out[i] = if wt3 != 0.0 { ws3 / wt3 } else { 0.0 };
     }
     out
 }
@@ -1341,9 +1364,8 @@ fn ichimoku(h: &[f64], l: &[f64], c: &[f64], tenkan: usize, kijun: usize, senkou
         kj[i] = mid(kn);
         span_b[i] = mid(sn);
         span_a[i] = (tk[i] + kj[i]) / 2.0;
-        if i >= kn {
-            tick[i] = c[i - kn];
-        }
+        // Chikou: MQL5 look-ahead by kijun, padded with the last close.
+        tick[i] = if i + kn < n { c[i + kn] } else { c[n - 1] };
     }
     for i in 0..n.min(ln - 1) {
         tk[i] = F;
@@ -1583,48 +1605,65 @@ fn anchored_vwap(h: &[f64], l: &[f64], c: &[f64], v: &[f64], ts: &[i64],
     vec![vwap, upper, lower]
 }
 
-/// Extreme of the most recently *completed* daily HH:MM window.
-fn in_range(ts: &[i64], values: &[f64], from_min: i64, to_min: i64, use_max: bool) -> Vec<f64> {
+/// Literal SqHighestInRange / SqLowestInRange state machine.
+fn in_range(ts: &[i64], vals: &[f64], from_min: i64, to_min: i64, use_max: bool) -> Vec<f64> {
     let n = ts.len();
     let mut out = vec![0.0; n];
     if n == 0 {
         return out;
     }
-    let first = ts[0].div_euclid(SECS_DAY) - 2;
-    let last = ts[n - 1].div_euclid(SECS_DAY) + 2;
-    let days = last - first + 1;
-    let starts: Vec<i64> = (0..days).map(|k| (first + k) * SECS_DAY + from_min * 60).collect();
-    let mut ends: Vec<i64> = (0..days).map(|k| (first + k) * SECS_DAY + to_min * 60).collect();
-    if to_min <= from_min {
-        for e in ends.iter_mut() {
-            *e += SECS_DAY;
-        }
+    let inf = 1879048191.0f64;
+    let day0 = ts[0].div_euclid(SECS_DAY) * SECS_DAY;
+    let mut ns = day0 + from_min * 60;
+    let mut ne = day0 + to_min * 60;
+    if ne < ns {
+        ne += SECS_DAY;
     }
-    let mut edge = vec![F; days as usize];
-    for w in 0..days as usize {
-        let lo = lower_bound(ts, starts[w]);
-        let hi = lower_bound(ts, ends[w]);
-        if hi > lo {
-            let mut acc = values[lo];
-            for i in (lo + 1)..hi {
-                if use_max {
-                    if values[i] > acc {
-                        acc = values[i];
-                    }
-                } else if values[i] < acc {
-                    acc = values[i];
+    let mut last_val = 0.0f64;
+    let mut last_usable = 0.0f64;
+    let mut cur_val = if use_max { 0.0 } else { inf };
+    for i in 1..n {
+        let ti = ts[i];
+        if ti >= ne {
+            let d = ti.div_euclid(SECS_DAY) * SECS_DAY;
+            ns = d + from_min * 60;
+            ne = d + to_min * 60;
+            last_val = cur_val;
+            cur_val = if use_max { 0.0 } else { inf };
+            if ne <= ti {
+                if ne < ns {
+                    ne += SECS_DAY;
+                } else {
+                    ns += SECS_DAY;
+                    ne += SECS_DAY;
                 }
             }
-            edge[w] = acc;
-        }
-    }
-    for i in 0..n {
-        let done = upper_bound(&ends, ts[i]) as i64 - 1;
-        if done >= 0 {
-            let picked = edge[done as usize];
-            if picked.is_finite() {
-                out[i] = picked;
+            if ns <= ti {
+                cur_val = vals[i];
             }
+        } else if ti >= ns {
+            if use_max {
+                if vals[i] > cur_val {
+                    cur_val = vals[i];
+                }
+            } else if vals[i] < cur_val {
+                cur_val = vals[i];
+            }
+        } else {
+            cur_val = if use_max { 0.0 } else { inf };
+        }
+        if use_max {
+            if last_val > 0.0 {
+                last_usable = last_val;
+                out[i] = last_val;
+            } else {
+                out[i] = last_usable;
+            }
+        } else if last_val < inf {
+            last_usable = last_val;
+            out[i] = last_val;
+        } else {
+            out[i] = last_usable;
         }
     }
     out
@@ -2149,7 +2188,11 @@ pub fn compute(id: &str, args: &[f64], s: &Series, ts: &[i64]) -> Option<Vec<Vec
                 vec![vec![F; n]]
             } else {
                 let period = ip(args, 1, 24).max(2);
-                let atr = atr_mt5(h, l, c, period);
+                // Python reads ATR through getIndicatorValue(): NormalizeDouble(., 6).
+                let atr: Vec<f64> = atr_mt5(h, l, c, period)
+                    .iter()
+                    .map(|&v| if v.is_finite() { round6(v) } else { F })
+                    .collect();
                 vec![supertrend(h, l, c, &atr, ip(args, 1, 24).max(1), arg(args, 2, 3.0))]
             }
         }

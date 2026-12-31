@@ -22,7 +22,9 @@ use crate::metrics::segment_metrics;
 /// indicator cache.
 #[derive(Default)]
 pub struct StoreInner {
-    map: HashMap<(String, Vec<u64>, String), Rc<Vec<f64>>>,
+    map: HashMap<(String, Vec<u64>, String), (Rc<Vec<f64>>, usize)>,
+    /// Insertion order for oldest-first eviction (FIFO).
+    order: std::collections::VecDeque<(String, Vec<u64>, String, usize)>,
     elems: usize,
 }
 /// Shared indicator arrays, bounded by elements rather than entries: an M1
@@ -58,7 +60,7 @@ impl Cache {
             args.iter().map(|a| a.to_bits()).collect::<Vec<u64>>(),
             key.to_string(),
         );
-        if let Some(v) = self.store.borrow().map.get(&k) {
+        if let Some((v, _)) = self.store.borrow().map.get(&k) {
             return v.clone();
         }
         self.computes += 1;
@@ -70,13 +72,27 @@ impl Cache {
             volume: &ctx.tf_volume,
         };
         let out = Rc::new(compute_subset(&ind.id, args, &s, &ctx.tf_ts, ind, key));
+        let len = out.len();
         let mut store = self.store.borrow_mut();
-        if store.elems + out.len() > STORE_MAX_ELEMS {
+        // Evict oldest entries until the new array fits.  Clearing the whole
+        // store on the first miss past the budget threw away recent reuse and
+        // made every attempt after the fill pay cold compute again.
+        while store.elems + len > STORE_MAX_ELEMS {
+            let Some((ok, oa, okey, oe)) = store.order.pop_front() else {
+                break;
+            };
+            if store.map.remove(&(ok, oa, okey)).is_some() {
+                store.elems = store.elems.saturating_sub(oe);
+            }
+        }
+        if store.elems + len > STORE_MAX_ELEMS {
             store.map.clear();
+            store.order.clear();
             store.elems = 0;
         }
-        store.elems += out.len();
-        store.map.insert(k, out.clone());
+        store.elems += len;
+        store.order.push_back((k.0.clone(), k.1.clone(), k.2.clone(), len));
+        store.map.insert(k, (out.clone(), len));
         out
     }
 }
@@ -641,6 +657,38 @@ pub fn run_backtest(
         ctx.day_ts.len()
     };
 
+    let sizing_mode = match sizing {
+        "risk_percent" => 1,
+        "lot_per_10k" => 2,
+        "fixed_risk" => 3,
+        _ => 0,
+    };
+    let sizing_value = match sizing_mode {
+        1 => num(risk, "risk_percent"),
+        2 => num(risk, "lot_per_10k"),
+        3 => num(risk, "fixed_risk_money"),
+        _ => 0.0,
+    };
+    let spread_vec: Vec<f64> = if ctx.m1_spread.len() == n_m1 {
+        ctx.m1_spread.clone()
+    } else {
+        vec![num(risk, "spread_pips") * ctx.pip; n_m1]
+    };
+    let trade_ok_ones: Vec<u8>;
+    let trade_ok: &[u8] = if ctx.trade_ok.len() == n_m1 {
+        &ctx.trade_ok
+    } else {
+        trade_ok_ones = vec![1u8; n_m1];
+        &trade_ok_ones
+    };
+    let swap_factor_zeros: Vec<u8>;
+    let swap_factor: &[u8] = if ctx.swap_factor.len() == n_m1 {
+        &ctx.swap_factor
+    } else {
+        swap_factor_zeros = vec![0u8; n_m1];
+        &swap_factor_zeros
+    };
+
     let sim = Sim {
         op: &ctx.m1_open,
         hi: &ctx.m1_high,
@@ -653,20 +701,24 @@ pub fn run_backtest(
         exit_long: &exit_long,
         exit_short: &exit_short,
         entry_ok: &ctx.entry_ok,
+        trade_ok,
         force_close: &ctx.force_close,
         split_idx: ctx.split_idx as usize,
         sl,
         tp,
         trail,
         lots: num(risk, "fixed_lot"),
-        use_risk_pct: if sizing == "risk_percent" { 1 } else { 0 },
-        risk_pct: num(risk, "risk_percent"),
+        sizing_mode,
+        sizing_value,
         leverage: num(risk, "leverage"),
         contract: ctx.contract,
         pip: ctx.pip,
-        half_spread: num(risk, "spread_pips") * ctx.pip / 2.0,
+        spread: &spread_vec,
         slippage: num(risk, "slippage_pips") * ctx.pip / 2.0,
         commission: num(risk, "commission_per_lot"),
+        swap_long: 0.0,
+        swap_short: 0.0,
+        swap_factor,
         opposite_reverse: if opposite == "reverse" { 1 } else { 0 },
         max_bars: num(ex, "max_bars_in_trade") as i64,
         cooldown_bars: num(ex, "cooldown_bars") as i64,

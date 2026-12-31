@@ -32,6 +32,10 @@ fn grid(rng: &mut Rng, lo: f64, hi: f64, step: f64, integer: bool) -> f64 {
 fn sample_params(rng: &mut Rng, ind: &Ind) -> serde_json::Map<String, Value> {
     let mut out = serde_json::Map::new();
     for p in &ind.params {
+        if p.text {
+            out.insert(p.name.clone(), json!("00:00"));
+            continue;
+        }
         if !p.choices.is_empty() {
             let c = rng.choice(&p.choices).clone();
             out.insert(p.name.clone(), json!(c));

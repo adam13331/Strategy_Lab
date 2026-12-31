@@ -189,33 +189,50 @@ class _Engine:
         self.ctx = ctx
         self.key = _context_key(ctx)
         ctx_path, cat_path = _snapshot_paths(ctx)
+        # Binary pipe: the result header is one JSON line, the trades follow
+        # as a raw block of 56-byte records (no JSON parse for 20k trades).
         self.proc = subprocess.Popen(
             [str(exe), "--ctx", str(ctx_path), "--catalogue", str(cat_path),
              "--serve", "--fast"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL, text=True, bufsize=1)
+            stderr=subprocess.DEVNULL)
         self.lock = threading.Lock()
         self.attempts = 0
 
     def evaluate(self, spec: dict[str, Any], is_only: bool = False) -> dict[str, Any]:
-        payload = json.dumps({"spec": spec, "is_only": bool(is_only)})
+        payload = (json.dumps({"spec": spec, "is_only": bool(is_only),
+                               "binary": True}) + "\n").encode()
         with self.lock:
             if self.proc.poll() is not None:
                 raise RuntimeError("rust engine exited")
             assert self.proc.stdin is not None and self.proc.stdout is not None
-            self.proc.stdin.write(payload + "\n")
+            stdout = self.proc.stdout
+            self.proc.stdin.write(payload)
             self.proc.stdin.flush()
             while True:
-                line = self.proc.stdout.readline()
+                line = stdout.readline()
                 if not line:
                     raise RuntimeError("rust engine closed the pipe")
-                if line.lstrip().startswith("{"):
+                if line.lstrip().startswith(b"{"):
                     break
+            msg = json.loads(line)
+            if not msg.get("ok"):
+                raise RuntimeError(str(msg.get("error")))
+            res = msg["result"]
+            n = int(res.get("trades_n") or 0)
+            raw = b""
+            if n > 0:
+                need = n * 56
+                chunks = []
+                while need > 0:
+                    chunk = stdout.read(need)
+                    if not chunk:
+                        raise RuntimeError("rust engine closed the pipe")
+                    chunks.append(chunk)
+                    need -= len(chunk)
+                raw = b"".join(chunks)
             self.attempts += 1
-        msg = json.loads(line)
-        if not msg.get("ok"):
-            raise RuntimeError(str(msg.get("error")))
-        return rustctx.result_from_json(msg["result"], self.ctx)
+        return rustctx.result_from_binary(res, raw, self.ctx)
 
     def close(self) -> None:
         try:

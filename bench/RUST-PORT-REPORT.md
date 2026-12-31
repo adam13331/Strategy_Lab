@@ -1,57 +1,57 @@
 # SQX generation engine: Rust port report
 
-Generated 2026-11-19T13:20:43+00:00 on Linux x86_64: 4 logical cores, Rust rustc 1.100.0 (0ef1bc386 2026-11-09). Workload: `USDJPY` `M30` signals over 4,392,425 M1 bars / 146,979 signal bars (3,687 days). 60 sampled strategies, fresh indicator cache per attempt, same context snapshot and the same specs in both engines.
+Generated 2026-12-31T13:18:10+00:00 on Windows AMD64: 4 logical cores, Rust rustc 1.101.0 (4fe83d837 2026-12-22). Workload: `NAS100.TICK` `M30` signals over 3,125,500 M1 bars / 105,837 signal bars (2,991 days). 60 sampled strategies, fresh indicator cache per attempt, same context snapshot and the same specs in both engines.
 
 ## 1. Behavioural gate (rust-anything `diff`)
 
 | Stage | Specs | Bit-identical | Boundary ties | Broken |
 | --- | ---: | ---: | ---: | ---: |
-| Replay of Python-sampled specs | 255 | 221 (87%) | 34 | 0 |
-| Rust-sampled specs through both engines | 60 | 51 (85%) | 9 | 0 |
-| Indicator arrays vs pandas (159 param sets) | 261 | 261 | 0 | 0 |
+| Replay of Python-sampled specs | 60 | 58 (97%) | 2 | 0 |
+| Rust-sampled specs through both engines | 15 | 15 (100%) | 0 | 0 |
+| Indicator arrays vs pandas (54 param sets) | 96 | 96 | 0 | 0 |
 
-Bit-identical means the same trade list (bars, side, reason, prices), the same signal counts, daily equity within 1e-9 and every IS/OOS/all metric within 5e-4. 'Boundary ties' are specs where one rule comparison landed on the other side of a threshold because pandas' arithmetic is order-dependent: its rolling variance alone differs from an exact two-pass by up to 5e-9, and the port's arrays match pandas to 3.5e-07 (worst, bbands %B). A single flipped 30-bar signal then moves later trades. Worst case in this set: |ΔSharpe| 0.1205, 32 M1 signal bars out of 4,392,425 (gate: <0.01% per spec).
+Bit-identical means the same trade list (bars, side, reason, prices), the same signal counts, daily equity within 1e-9 and every IS/OOS/all metric within 5e-4. 'Boundary ties' are specs where one rule comparison landed on the other side of a threshold because pandas' arithmetic is order-dependent: its rolling variance alone differs from an exact two-pass by up to 5e-9, and the port's arrays match pandas to 2.8e-07 (worst, bbands %B). A single flipped 30-bar signal then moves later trades. Worst case in this set: |ΔSharpe| 0.0, 1 M1 signal bars out of 3,125,500 (gate: <0.01% per spec).
 
 ## 2. One attempt
 
 | | Python | Rust | Speedup |
 | --- | ---: | ---: | ---: |
-| ms per attempt | 1296.7 | 134.5 | 9.64× |
-| attempts/s, serial | 0.77 | 7.51 | 9.74× |
-| attempts/s, 3 threads | 0.77 | 14.57 | 18.92× |
+| ms per attempt | 452.0 | 179.2 | 2.52× |
+| attempts/s, serial | 2.21 | 5.58 | 2.52× |
+| attempts/s, 4 threads | 4.30 | 12.88 | 3.00× |
 
 ### Where the time goes inside an attempt
 
 | Component | Python (recorded) | Rust (measured) |
 | --- | ---: | ---: |
-| Signal prep (indicator compute, ATR maps, M1 mapping) | 650.8 ms | 62.6 ms |
-| M1 simulation kernel | 50.0 ms | 57.6 ms |
-| Metrics, trade packing, timestamps | 581.1 ms | 0.3 ms |
-| Indicator computations per attempt | 6.8 | 7.1 |
+| Signal prep (indicator compute, ATR maps, M1 mapping) | 153.1 ms | 83.5 ms |
+| M1 simulation kernel | 0.0 ms | 78.3 ms |
+| Metrics, trade packing, timestamps | 116.0 ms | 0.7 ms |
+| Indicator computations per attempt | 6.4 | 7.1 |
 
-The per-component Python column is from `bench/results/generation-20261119-120418.json` (24 specs, cold indicator cache, fresh process) because the Python run above only measures the total. Rust numbers are the best of 3 passes over the same 60 specs, phase-split by the engine itself. Same machine, same context snapshot, fresh indicator cache per attempt on both sides.
+The per-component Python column is from `bench/results/generation-20261122-122204.json` (24 specs, cold indicator cache, fresh process) because the Python run above only measures the total. Rust numbers are the best of 3 passes over the same 60 specs, phase-split by the engine itself. Same machine, same context snapshot, fresh indicator cache per attempt on both sides.
 
 ## 3. Thread scaling
 
 | Workers | attempts/s | scaling vs serial |
 | ---: | ---: | ---: |
-| 1 | 7.51 | 1.00× |
-| 2 | 11.92 | 1.59× |
-| 3 | 14.57 | 1.94× |
-| 4 | 14.56 | 1.94× |
+| 1 | 5.58 | 1.00× |
+| 2 | 9.40 | 1.68× |
+| 3 | 12.11 | 2.17× |
+| 4 | 12.88 | 2.31× |
 
-Python today: 0.80 attempts/s serial, 0.77 on 3 threads (0.96×) — the GIL removes the pool's value.
+Python today: 3.77 attempts/s serial, 4.30 on 3 threads (1.14×) — the GIL removes the pool's value.
 
 ## 4. Gates agree
 
 | | Python | Rust |
 | --- | ---: | ---: |
-| accepted | 5 | 5 |
-| accept rate | 8.3% | 8.3% |
+| accepted | 0 | 0 |
+| accept rate | 0.0% | 0.0% |
 
-Reject reasons, Python: `{"is:min_sharpe": 42, "is:min_trades": 8, "accepted": 5, "oos:min_sharpe": 3, "is:stagnation": 2}`
+Reject reasons, Python: `{"is:min_sharpe": 49, "is:min_trades": 7, "oos:min_sharpe": 4}`
 
-Reject reasons, Rust: `{"is:min_sharpe": 42, "is:min_trades": 8, "accepted": 5, "oos:min_sharpe": 3, "is:stagnation": 2}`
+Reject reasons, Rust: `{"is:min_sharpe": 49, "is:min_trades": 7, "oos:min_sharpe": 4}`
 
 ## 5. What this port does not include
 
