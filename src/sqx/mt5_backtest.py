@@ -44,7 +44,7 @@ from .settings import DATA_DIR, PARQUET_DIR
 from .store import store
 from .mt5 import sizing
 from .mt5 import prefs
-from .mt5.compile import _file_stem, compile_ea, find_journal, journal_name
+from .mt5.compile import _file_stem, compile_ea, find_journal, journal_name, portfolio_stem
 from .mt5.launch import launch_tester
 from .mt5.paths import _needs_win_paths, _read_text, _wine_prefix
 from .mt5.indicator_build import ensure_sq_indicators
@@ -1027,7 +1027,7 @@ class Mt5Backtest:
         artifacts = artifact_dir(self.mt5_run_id, strategy_id)
 
         self._set(current={"strategy_id": strategy_id, "stage": "compile"})
-        stem = _file_stem(strategy_id)
+        stem = portfolio_stem(archive_ids)
         experts = mql5 / "Experts" / "SQX"
         experts.mkdir(parents=True, exist_ok=True)
         source = experts / f"{stem}.mq5"

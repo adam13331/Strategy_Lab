@@ -1,6 +1,6 @@
 import React from "react";
 import { api, fmt, pct } from "../../api";
-import { Badge, ErrorBox, LineChart, Loading, Section } from "../../components";
+import { Badge, ErrorBox, LineChart, Loading, MonthlyHeatmap, Section } from "../../components";
 import type { Mt5Detail as Mt5DetailType } from "../../types";
 
 /* One strategy's parity payload: metric-by-metric similarity, the two equity
@@ -210,6 +210,10 @@ export function Mt5Detail({ runId, strategyId, onClose }: {
 
       <Section title="Equity" subtitle="Daily balance rebuilt from each trade list.">
         <EquityCompare rows={equity} />
+      </Section>
+
+      <Section title="Monthly profit heatmap" subtitle="Month-over-month profit % (MT5 tester).">
+        <MonthlyHeatmap equity={equity.map((e: any) => ({ ts: e.ts, value: e.mt5 }))} />
       </Section>
 
       <Section title="Metrics"

@@ -774,3 +774,77 @@ export function DataTable<T>({ columns, rows, rowKey, loading, loadingText, empt
     </table>
   );
 }
+
+/* ------------------------------------------------------------------ monthly heatmap */
+export function MonthlyHeatmap({ equity, label }: {
+  equity: { ts: string; value?: number; equity?: number }[];
+  label?: string;
+}) {
+  const data = React.useMemo(() => {
+    const pts = (equity || []).map((e) => ({
+      ts: new Date(String(e.ts)),
+      v: Number(e.value ?? e.equity ?? 0),
+    })).filter((p) => !Number.isNaN(p.ts.getTime()));
+    pts.sort((a, b) => a.ts.getTime() - b.ts.getTime());
+    // last value per month
+    const monthEnd: Record<string, number> = {};
+    for (const p of pts) {
+      const key = `${p.ts.getFullYear()}-${String(p.ts.getMonth() + 1).padStart(2, "0")}`;
+      monthEnd[key] = p.v;
+    }
+    const keys = Object.keys(monthEnd).sort();
+    // compute month-over-month pct
+    const rets: Record<string, number> = {};
+    for (let i = 1; i < keys.length; i++) {
+      const prev = monthEnd[keys[i - 1]];
+      const cur = monthEnd[keys[i]];
+      if (prev !== 0) rets[keys[i]] = ((cur - prev) / Math.abs(prev)) * 100;
+    }
+    // group by year
+    const years = new Set(keys.map((k) => k.slice(0, 4)));
+    const grid: Record<string, Record<number, number | null>> = {};
+    for (const y of years) grid[y] = {};
+    for (const k of keys) {
+      const y = k.slice(0, 4);
+      const m = Number(k.slice(5, 7)) - 1;
+      grid[y][m] = rets[k] ?? null;
+    }
+    return { grid, years: [...years].sort() };
+  }, [equity]);
+
+  const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+
+  function color(v: number | null) {
+    if (v === null) return "transparent";
+    const mag = Math.min(Math.abs(v), 10);
+    const alpha = 0.15 + (mag / 10) * 0.6;
+    return v >= 0 ? `rgba(90, 170, 120, ${alpha})` : `rgba(200, 90, 90, ${alpha})`;
+  }
+
+  if (!data.years.length) return <div className="empty-chart">No monthly data</div>;
+  return (
+    <div style={{ overflowX: "auto" }}>
+      {label && <div className="small muted" style={{ marginBottom: 6 }}>{label}</div>}
+      <table className="table" style={{ fontSize: 11 }}>
+        <thead>
+          <tr><th>Year</th>{months.map((m) => <th key={m}>{m}</th>)}</tr>
+        </thead>
+        <tbody>
+          {data.years.map((y) => (
+            <tr key={y}>
+              <td className="mono">{y}</td>
+              {months.map((_, mi) => {
+                const v = data.grid[y][mi];
+                return (
+                  <td key={mi} style={{ background: color(v), textAlign: "center" }} className="mono">
+                    {v === null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

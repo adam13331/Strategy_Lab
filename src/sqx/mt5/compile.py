@@ -95,6 +95,16 @@ def _file_stem(strategy_id: str) -> str:
     return out or "sqx_strategy"
 
 
+def portfolio_stem(strategy_ids: list[str]) -> str:
+    base = "_".join(_file_stem(sid) for sid in (strategy_ids or [])[:3])
+    if not base:
+        base = "portfolio"
+    import hashlib
+    key = ",".join(str(s) for s in (strategy_ids or []))
+    short = hashlib.sha1(key.encode("utf-8")).hexdigest()[:8]
+    return f"SQX_portfolio_{base}_{short}"
+
+
 def journal_name(strategy_id: str) -> str:
     """Name of the EA trade journal written by OnTester (semicolon CSV)."""
     return f"sqx_{_file_stem(strategy_id)}_trades.csv"
@@ -211,7 +221,7 @@ def export_strategies(raw_path: str, bank_id: str,
         results.append({
             "strategy_id": sid,
             "file": str(target),
-            "expert": f"SQX\\{target.stem}",
+        "expert": f"SQX\\{stem}",
             **compiled[sid],
         })
 
@@ -246,13 +256,14 @@ def export_portfolio(raw_path: str, bank_id: str,
         [sid for _, sid in recs],
         indicator_dir=indicator_dir,
     )
-    target = experts_dir / "SQX_portfolio.mq5"
+    stem = portfolio_stem(strategy_ids)
+    target = experts_dir / f"{stem}.mq5"
     target.write_text(code)
     comp = compile_ea(metaeditor, target, mql5)
     return {
         "check": chk,
         "file": str(target),
-        "expert": "SQX\\SQX_portfolio",
+        "expert": f"SQX\\{stem}",
         "strategies": [sid for _, sid in recs],
         **comp,
     }

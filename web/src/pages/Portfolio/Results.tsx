@@ -1,6 +1,6 @@
 import React from "react";
 import { fmt, pct } from "../../api";
-import { Badge, LineChart, Section } from "../../components";
+import { Badge, LineChart, MonthlyHeatmap, Section } from "../../components";
 import {
   METRICS, type Composed, type Portfolio,
 } from "./types";
@@ -288,6 +288,12 @@ export function PortfolioResults({ result, onExport, exporting, onBacktest }: {
           </div>
         </Section>
       )}
+    {selected && (
+      <Section title="Monthly profit heatmap"
+        subtitle="Month-over-month profit % of the selected portfolio.">
+        <MonthlyHeatmap equity={(selected.equity || []).map((e: any) => ({ ts: e.ts, value: e.equity }))} />
+      </Section>
+    )}
     </>
   );
 }

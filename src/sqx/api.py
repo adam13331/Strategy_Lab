@@ -229,7 +229,11 @@ def delete_stored_parts(body: dict[str, Any]) -> dict[str, Any]:
         out["templates"] = clear_templates()
     if "settings" in parts:
         current = load_runtime()
-        save_runtime(RuntimeSettings(terminal_path=current.terminal_path))
+        save_runtime(RuntimeSettings(
+            terminal_path=current.terminal_path,
+            notify_telegram_token=current.notify_telegram_token,
+            notify_telegram_chat_id=current.notify_telegram_chat_id,
+        ))
         out["settings"] = "reset"
     return out
 
@@ -1565,10 +1569,12 @@ def portfolio_export_permanent_ea(req: PermanentPortfolioExportRequest) -> Respo
         )
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(400, str(exc)) from exc
+    from .mt5.compile import portfolio_stem
+    _stem = portfolio_stem(req.strategy_ids)
     return Response(
         content=result["code"], media_type="text/plain",
         headers={"Content-Disposition":
-                 'attachment; filename="SQX_portfolio.mq5"'},
+                 f'attachment; filename="{_stem}.mq5"'},
     )
 
 
@@ -1665,11 +1671,13 @@ def portfolio_export_ea(req: PortfolioExportRequest) -> Response:
         [sid for _, sid in recs],
         indicator_dir=indicator_dir,
     )
+    from .mt5.compile import portfolio_stem
+    _stem = portfolio_stem(req.strategy_ids)
     return Response(
         content=code,
         media_type="text/plain",
         headers={"Content-Disposition":
-                 'attachment; filename="SQX_portfolio.mq5"'},
+                 f'attachment; filename="{_stem}.mq5"'},
     )
 
 
