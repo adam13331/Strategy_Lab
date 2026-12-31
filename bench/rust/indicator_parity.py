@@ -77,6 +77,8 @@ def main() -> int:
 
     cases: list[tuple[str, dict, list[float]]] = []
     for ind_id in supported:
+        if ind_id not in indicators.INDICATORS:
+            continue
         ind = indicators.INDICATORS[ind_id]
         for params in param_sets(ind):
             # String-typed defaults (session clocks) reach Rust as the 0.0 the

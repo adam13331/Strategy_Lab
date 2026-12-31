@@ -1364,8 +1364,9 @@ fn ichimoku(h: &[f64], l: &[f64], c: &[f64], tenkan: usize, kijun: usize, senkou
         kj[i] = mid(kn);
         span_b[i] = mid(sn);
         span_a[i] = (tk[i] + kj[i]) / 2.0;
-        // Chikou: MQL5 look-ahead by kijun, padded with the last close.
-        tick[i] = if i + kn < n { c[i + kn] } else { c[n - 1] };
+        // Chikou as a causal lag (close kijun bars back): the MQL5 buffer
+        // order c[i + kijun] reads future bars and creates look-ahead edges.
+        tick[i] = if i >= kn { c[i - kn] } else { F };
     }
     for i in 0..n.min(ln - 1) {
         tk[i] = F;
@@ -1717,21 +1718,6 @@ pub fn supports(id: &str) -> bool {
             | "SqAnchoredVWAP"
             | "SqHighestInRange"
             | "SqLowestInRange"
-            | "SqVolumeProfile"
-            | "SqVolumeProfileCustomHours"
-            | "SqVolumeProfileMultiSession"
-            | "SqTPOProfile"
-            | "MT5MACD"
-            | "MT5RSI"
-            | "MT5BB"
-            | "MT5MFI"
-            | "MT5OBV"
-            | "MT5AO"
-            | "MT5Ultimate"
-            | "MT5DeMarker"
-            | "MT5TRIX"
-            | "MT5Alligator"
-            | "MT5Donchian"
     )
 }
 
@@ -1781,21 +1767,6 @@ pub fn supported_ids() -> Vec<&'static str> {
         "SqAnchoredVWAP",
         "SqHighestInRange",
         "SqLowestInRange",
-        "SqVolumeProfile",
-        "SqVolumeProfileCustomHours",
-        "SqVolumeProfileMultiSession",
-        "SqTPOProfile",
-        "MT5MACD",
-        "MT5RSI",
-        "MT5BB",
-        "MT5MFI",
-        "MT5OBV",
-        "MT5AO",
-        "MT5Ultimate",
-        "MT5DeMarker",
-        "MT5TRIX",
-        "MT5Alligator",
-        "MT5Donchian",
     ]
 }
 
@@ -1813,221 +1784,6 @@ fn rsi_value(up: f64, down: f64) -> f64 {
     }
 }
 
-fn mt5_rsi(price: &[f64], period: usize) -> Vec<f64> {
-    let n = price.len();
-    let mut out = vec![F; n];
-    let p = period.max(1);
-    if n <= p {
-        return out;
-    }
-    let mut up = vec![0.0; n];
-    let mut dn = vec![0.0; n];
-    let mut sum_up = 0.0;
-    let mut sum_dn = 0.0;
-    for i in 1..=p {
-        let d = price[i] - price[i - 1];
-        if d > 0.0 {
-            sum_up += d;
-            up[i] = d;
-        } else if d < 0.0 {
-            sum_dn -= d;
-            dn[i] = -d;
-        }
-    }
-    let mut avg_up = sum_up / p as f64;
-    let mut avg_dn = sum_dn / p as f64;
-    out[p] = rsi_value(avg_up, avg_dn);
-    for i in (p + 1)..n {
-        let d = price[i] - price[i - 1];
-        let (pu, pd) = if d > 0.0 {
-            (d, 0.0)
-        } else if d < 0.0 {
-            (0.0, -d)
-        } else {
-            (0.0, 0.0)
-        };
-        avg_up = (avg_up * (p as f64 - 1.0) + pu) / p as f64;
-        avg_dn = (avg_dn * (p as f64 - 1.0) + pd) / p as f64;
-        out[i] = rsi_value(avg_up, avg_dn);
-    }
-    out
-}
-
-fn mt5_bb(price: &[f64], period: usize, dev: f64) -> Vec<Vec<f64>> {
-    let n = price.len();
-    let p = period.max(2);
-    let mid = roll_mean(price, p, p);
-    let sd = roll_std0(price, p, p);
-    let up: Vec<f64> = mid.iter().zip(sd.iter()).map(|(&m, &s)| m + dev * s).collect();
-    let lo: Vec<f64> = mid.iter().zip(sd.iter()).map(|(&m, &s)| m - dev * s).collect();
-    let span: Vec<f64> = up.iter().zip(lo.iter()).map(|(&u, &l)| u - l).collect();
-    let pctb: Vec<f64> = (0..n)
-        .map(|i| {
-            if span[i].is_finite() && span[i] != 0.0 && price[i].is_finite() && lo[i].is_finite() {
-                (price[i] - lo[i]) / span[i]
-            } else {
-                F
-            }
-        })
-        .collect();
-    let width: Vec<f64> = (0..n)
-        .map(|i| {
-            if mid[i].is_finite() && mid[i] != 0.0 && span[i].is_finite() {
-                span[i] / mid[i]
-            } else {
-                F
-            }
-        })
-        .collect();
-    vec![mid, up, lo, pctb, width]
-}
-
-fn mt5_mfi(h: &[f64], l: &[f64], c: &[f64], v: &[f64], period: usize) -> Vec<f64> {
-    let n = c.len();
-    let p = period.max(1);
-    let tp: Vec<f64> = (0..n).map(|i| (h[i] + l[i] + c[i]) / 3.0).collect();
-    let mut pos = vec![F; n];
-    let mut neg = vec![F; n];
-    for i in 1..n {
-        if tp[i] > tp[i - 1] {
-            pos[i] = tp[i] * v[i];
-            neg[i] = 0.0;
-        } else if tp[i] < tp[i - 1] {
-            pos[i] = 0.0;
-            neg[i] = tp[i] * v[i];
-        } else {
-            pos[i] = 0.0;
-            neg[i] = 0.0;
-        }
-    }
-    let sp = roll_sum_exact(&pos, p, p);
-    let sn = roll_sum_exact(&neg, p, p);
-    (0..n)
-        .map(|i| {
-            if sp[i].is_finite() && sn[i].is_finite() {
-                if sn[i] > 0.0 {
-                    100.0 - 100.0 / (1.0 + sp[i] / sn[i])
-                } else {
-                    100.0
-                }
-            } else {
-                F
-            }
-        })
-        .collect()
-}
-
-fn mt5_obv(c: &[f64], v: &[f64], period: usize) -> Vec<Vec<f64>> {
-    let n = c.len();
-    let p = period.max(1);
-    let mut obv = vec![0.0; n];
-    if n > 0 {
-        obv[0] = v[0];
-        for i in 1..n {
-            obv[i] = if c[i] > c[i - 1] {
-                obv[i - 1] + v[i]
-            } else if c[i] < c[i - 1] {
-                obv[i - 1] - v[i]
-            } else {
-                obv[i - 1]
-            };
-        }
-    }
-    let mut prefix = vec![0.0; n + 1];
-    for i in 0..n {
-        prefix[i + 1] = prefix[i] + v[i];
-    }
-    let mut slope = vec![F; n];
-    for i in p..n {
-        let denom = prefix[i + 1] - prefix[i - p + 1];
-        if denom != 0.0 {
-            slope[i] = (obv[i] - obv[i - p]) / denom;
-        }
-    }
-    vec![obv, slope]
-}
-
-fn mt5_ultimate(h: &[f64], l: &[f64], c: &[f64], p1: usize, p2: usize, p3: usize)
-    -> Vec<f64> {
-    let n = c.len();
-    let mut bp = vec![F; n];
-    let mut tr = vec![F; n];
-    for i in 1..n {
-        let low_min = if l[i] < c[i - 1] { l[i] } else { c[i - 1] };
-        let high_max = if h[i] > c[i - 1] { h[i] } else { c[i - 1] };
-        bp[i] = c[i] - low_min;
-        tr[i] = high_max - low_min;
-    }
-    let avg = |period: usize| -> Vec<f64> {
-        let p = period.max(1);
-        let sb = roll_sum_exact(&bp, p, p);
-        let st = roll_sum_exact(&tr, p, p);
-        (0..n)
-            .map(|i| {
-                if sb[i].is_finite() && st[i].is_finite() && st[i] != 0.0 {
-                    sb[i] / st[i]
-                } else {
-                    F
-                }
-            })
-            .collect()
-    };
-    let a1 = avg(p1);
-    let a2 = avg(p2);
-    let a3 = avg(p3);
-    (0..n)
-        .map(|i| {
-            let v = 4.0 * a1[i] + 2.0 * a2[i] + a3[i];
-            if v.is_finite() {
-                100.0 * v / 7.0
-            } else {
-                F
-            }
-        })
-        .collect()
-}
-
-fn mt5_demarker(h: &[f64], l: &[f64], period: usize) -> Vec<f64> {
-    let n = h.len();
-    let p = period.max(1);
-    let mut dmax = vec![0.0; n];
-    let mut dmin = vec![0.0; n];
-    for i in 1..n {
-        dmax[i] = (h[i] - h[i - 1]).max(0.0);
-        dmin[i] = (l[i - 1] - l[i]).max(0.0);
-    }
-    let up = roll_mean(&dmax, p, p);
-    let dn = roll_mean(&dmin, p, p);
-    (0..n)
-        .map(|i| {
-            if up[i].is_finite() && dn[i].is_finite() {
-                let den = up[i] + dn[i];
-                if den != 0.0 { up[i] / den } else { 0.0 }
-            } else {
-                F
-            }
-        })
-        .collect()
-}
-
-fn mt5_trix(price: &[f64], period: usize, signal: usize) -> Vec<Vec<f64>> {
-    let n = price.len();
-    let p = period.max(1);
-    let s_n = signal.max(1);
-    let e1 = ewm_span(price, p);
-    let e2 = ewm_span(&e1, p);
-    let e3 = ewm_span(&e2, p);
-    let mut trix = vec![F; n];
-    for i in 1..n {
-        let prev = e3[i - 1];
-        if e3[i].is_finite() && prev.is_finite() && prev != 0.0 {
-            trix[i] = 100.0 * (e3[i] - prev) / prev;
-        }
-    }
-    let sig = roll_mean(&trix, s_n, s_n);
-    vec![trix, sig]
-}
-
 fn arg(args: &[f64], i: usize, dflt: f64) -> f64 {
     args.get(i).copied().unwrap_or(dflt)
 }
@@ -2041,11 +1797,7 @@ fn ip(args: &[f64], i: usize, dflt: usize) -> usize {
     }
 }
 
-/// Compute one ported `Sq*` indicator, or `None` when it is not covered.
 pub fn compute(id: &str, args: &[f64], s: &Series, ts: &[i64]) -> Option<Vec<Vec<f64>>> {
-    if let Some(v) = crate::profiles::compute(id, args, s, ts) {
-        return Some(v);
-    }
     let h = s.high;
     let l = s.low;
     let c = s.close;
@@ -2237,59 +1989,6 @@ pub fn compute(id: &str, args: &[f64], s: &Series, ts: &[i64]) -> Option<Vec<Vec
             let (bulls, bears) = aroon(h, l, ip(args, 0, 9));
             let k = ip(args, 1, 0);
             vec![shift_causal(&bulls, k), shift_causal(&bears, k)]
-        }
-        "MT5MACD" => {
-            let fast = ip(args, 0, 12).max(1);
-            let slow = ip(args, 1, 26).max(1);
-            let sig_n = ip(args, 2, 9).max(1);
-            let p = price(s, arg(args, 3, 1.0));
-            let line = map2v(&ewm_span(&p, fast), &ewm_span(&p, slow), |a, b| a - b);
-            let sig = roll_mean(&line, sig_n, sig_n);
-            let hist = map2v(&line, &sig, |a, b| a - b);
-            vec![line, sig, hist]
-        }
-        "MT5RSI" => vec![mt5_rsi(&price(s, arg(args, 1, 1.0)), ip(args, 0, 14))],
-        "MT5BB" => mt5_bb(
-            &price(s, arg(args, 2, 1.0)),
-            ip(args, 0, 20),
-            arg(args, 1, 2.0),
-        ),
-        "MT5MFI" => vec![mt5_mfi(h, l, c, s.volume, ip(args, 0, 14))],
-        "MT5OBV" => mt5_obv(c, s.volume, ip(args, 0, 20)),
-        "MT5AO" => {
-            let hl2: Vec<f64> = h.iter().zip(l).map(|(a, b)| (a + b) / 2.0).collect();
-            let f = ip(args, 0, 5).max(1);
-            let sl = ip(args, 1, 34).max(1);
-            vec![map2v(&roll_mean(&hl2, f, f), &roll_mean(&hl2, sl, sl), |a, b| a - b)]
-        }
-        "MT5Ultimate" => vec![mt5_ultimate(
-            h,
-            l,
-            c,
-            ip(args, 0, 7),
-            ip(args, 1, 14),
-            ip(args, 2, 28),
-        )],
-        "MT5DeMarker" => vec![mt5_demarker(h, l, ip(args, 0, 14))],
-        "MT5TRIX" => mt5_trix(
-            &price(s, arg(args, 2, 1.0)),
-            ip(args, 0, 14),
-            ip(args, 1, 9),
-        ),
-        "MT5Alligator" => {
-            let p = price(s, arg(args, 3, 5.0));
-            vec![
-                ewm_alpha_n(&p, ip(args, 0, 13).max(1)),
-                ewm_alpha_n(&p, ip(args, 1, 8).max(1)),
-                ewm_alpha_n(&p, ip(args, 2, 5).max(1)),
-            ]
-        }
-        "MT5Donchian" => {
-            let p_n = ip(args, 0, 20).max(1);
-            let up = shift_causal(&roll_max(h, p_n), 1);
-            let lo = shift_causal(&roll_min(l, p_n), 1);
-            let mid = map2v(&up, &lo, |a, b| (a + b) / 2.0);
-            vec![up, mid, lo]
         }
         _ => return None,
     })

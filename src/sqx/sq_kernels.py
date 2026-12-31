@@ -198,7 +198,7 @@ def cci(value: np.ndarray, period: int) -> np.ndarray:
     if period <= 0:
         return out
     mul = 0.015 / period
-    for i in range(period, n):
+    for i in range(period - 1, n):
         total = 0.0
         for a in range(i - period + 1, i + 1):
             total += value[a]
@@ -1007,11 +1007,14 @@ def ichimoku(h: np.ndarray, l: np.ndarray, c: np.ndarray, tenkan: int,
             a -= 1
         span_b[i] = (hi + lo) / 2.0
         span_a[i] = (tk[i] + kj[i]) / 2.0
-        # Chikou: MQL5 look-ahead by InpKijun, padded with the last close.
-        if i + kijun < n:
-            tick[i] = c[i + kijun]
+        # Chikou as a causal lag: close kijun bars back, so comparing it with
+        # price at bar i gives the usual "price vs close kijun ago" signal.
+        # (MQL5 buffer order c[i + kijun] would read future bars and made the
+        # builder pick perfect look-ahead strategies.)
+        if i >= kijun:
+            tick[i] = c[i - kijun]
         else:
-            tick[i] = c[n - 1]
+            tick[i] = np.nan
     # Senkou spans stay unshifted (raw data buffer values); the MT5 plot
     # PLOT_SHIFT is only a display offset handled by the parity dump EA.
     for i in range(min(n, tenkan - 1)):

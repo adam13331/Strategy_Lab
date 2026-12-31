@@ -2,7 +2,7 @@
   "templates": [
     {
       "name": "nas100 m30",
-      "saved_at": "2026-12-27T15:08:33+01:00",
+      "saved_at": "2026-12-31T14:47:36+01:00",
       "config": {
         "symbols": [
           "NAS100.TICK"
@@ -87,7 +87,7 @@
               "period": {
                 "min": 5.0,
                 "max": 40.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -100,14 +100,14 @@
               "period": {
                 "min": 3.0,
                 "max": 50.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "shift": {
-                "min": 2.0,
+                "min": 0.0,
                 "max": 20.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -120,7 +120,7 @@
               "period": {
                 "min": 2.0,
                 "max": 60.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -138,7 +138,7 @@
               "period": {
                 "min": 5.0,
                 "max": 80.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
@@ -150,9 +150,9 @@
                 "value": null
               },
               "price": {
-                "min": 2.0,
+                "min": 1.0,
                 "max": 7.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -165,7 +165,7 @@
               "period": {
                 "min": 5.0,
                 "max": 80.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
@@ -185,7 +185,7 @@
               "period": {
                 "min": 5.0,
                 "max": 80.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
@@ -205,14 +205,14 @@
               "period": {
                 "min": 3.0,
                 "max": 40.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "price": {
-                "min": 2.0,
+                "min": 1.0,
                 "max": 7.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -225,14 +225,14 @@
               "period": {
                 "min": 3.0,
                 "max": 40.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "price": {
-                "min": 2.0,
+                "min": 1.0,
                 "max": 7.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -245,14 +245,14 @@
               "period": {
                 "min": 3.0,
                 "max": 60.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "price": {
-                "min": 2.0,
+                "min": 1.0,
                 "max": 7.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -265,28 +265,28 @@
               "k": {
                 "min": 3.0,
                 "max": 40.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "d": {
-                "min": 2.0,
+                "min": 1.0,
                 "max": 10.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "slowing": {
-                "min": 2.0,
+                "min": 1.0,
                 "max": 10.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "ma_method": {
-                "min": 2.0,
+                "min": 0.0,
                 "max": 3.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
@@ -304,9 +304,9 @@
             "weight": 1.0,
             "params": {
               "period": {
-                "min": 2.0,
+                "min": 1.0,
                 "max": 60.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -319,7 +319,7 @@
               "period": {
                 "min": 5.0,
                 "max": 60.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -332,7 +332,7 @@
               "period": {
                 "min": 2.0,
                 "max": 100.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -345,14 +345,14 @@
               "period": {
                 "min": 3.0,
                 "max": 100.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "price": {
-                "min": 2.0,
+                "min": 1.0,
                 "max": 7.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -392,7 +392,7 @@
               "atr_period": {
                 "min": 2.0,
                 "max": 100.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
@@ -412,7 +412,7 @@
               "period": {
                 "min": 2.0,
                 "max": 60.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -425,7 +425,7 @@
               "period": {
                 "min": 2.0,
                 "max": 100.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -456,14 +456,14 @@
               "period": {
                 "min": 2.0,
                 "max": 200.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "price": {
-                "min": 2.0,
+                "min": 1.0,
                 "max": 7.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -476,14 +476,14 @@
               "period": {
                 "min": 2.0,
                 "max": 200.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "price": {
-                "min": 2.0,
+                "min": 1.0,
                 "max": 7.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -496,14 +496,14 @@
               "period": {
                 "min": 2.0,
                 "max": 200.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "price": {
-                "min": 2.0,
+                "min": 1.0,
                 "max": 7.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -516,14 +516,14 @@
               "period": {
                 "min": 2.0,
                 "max": 200.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "price": {
-                "min": 2.0,
+                "min": 1.0,
                 "max": 7.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -536,14 +536,14 @@
               "rsi_period": {
                 "min": 3.0,
                 "max": 60.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "sf": {
-                "min": 2.0,
+                "min": 1.0,
                 "max": 20.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
@@ -563,14 +563,14 @@
               "channel": {
                 "min": 2.0,
                 "max": 40.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "average": {
                 "min": 2.0,
                 "max": 80.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -583,21 +583,21 @@
               "schaff": {
                 "min": 2.0,
                 "max": 60.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "fast": {
                 "min": 2.0,
                 "max": 60.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "slow": {
                 "min": 5.0,
                 "max": 150.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -623,7 +623,7 @@
               "period": {
                 "min": 3.0,
                 "max": 100.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -634,23 +634,23 @@
             "weight": 1.0,
             "params": {
               "mode": {
-                "min": 2.0,
+                "min": 1.0,
                 "max": 2.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "length": {
                 "min": 10.0,
-                "max": 200.0,
-                "step": 2.0,
+                "max": 300.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "atr_period": {
                 "min": 2.0,
                 "max": 60.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -661,16 +661,16 @@
             "weight": 1.0,
             "params": {
               "ui_mode": {
-                "min": 2.0,
+                "min": 1.0,
                 "max": 2.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "period": {
                 "min": 2.0,
                 "max": 120.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -681,58 +681,58 @@
             "weight": 1.0,
             "params": {
               "start_hour": {
-                "min": 2.0,
+                "min": 0.0,
                 "max": 23.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "start_minute": {
-                "min": 2.0,
+                "min": 0.0,
                 "max": 59.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "days_to_plot": {
-                "min": 2.0,
+                "min": 0.0,
                 "max": 120.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "support_color": {
-                "min": 2.0,
-                "max": 200.0,
-                "step": 2.0,
+                "min": 0.0,
+                "max": 16777215.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "resistance_color": {
-                "min": 2.0,
-                "max": 200.0,
-                "step": 2.0,
+                "min": 0.0,
+                "max": 16777215.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "pivot_color": {
-                "min": 2.0,
-                "max": 200.0,
-                "step": 2.0,
+                "min": 0.0,
+                "max": 16777215.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "fontsize": {
-                "min": 2.0,
+                "min": 1.0,
                 "max": 72.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "label_shift": {
-                "min": 2.0,
-                "max": 200.0,
-                "step": 2.0,
+                "min": 0.0,
+                "max": 500.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -743,16 +743,16 @@
             "weight": 1.0,
             "params": {
               "fibo_range": {
-                "min": 2.0,
+                "min": 1.0,
                 "max": 10.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "x": {
-                "min": 2.0,
-                "max": 200.0,
-                "step": 2.0,
+                "min": 1.0,
+                "max": 500.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
@@ -771,9 +771,9 @@
                 "value": null
               },
               "start_date": {
-                "min": 2.0,
-                "max": 200.0,
-                "step": 2.0,
+                "min": 0.0,
+                "max": 2147483647.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -784,44 +784,44 @@
             "weight": 1.0,
             "params": {
               "price_type": {
-                "min": 2.0,
+                "min": 1.0,
                 "max": 4.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "start_hours": {
-                "min": 2.0,
+                "min": 0.0,
                 "max": 23.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "start_minutes": {
-                "min": 2.0,
+                "min": 0.0,
                 "max": 59.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "end_hours": {
-                "min": 2.0,
+                "min": 0.0,
                 "max": 23.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "end_minutes": {
-                "min": 2.0,
+                "min": 0.0,
                 "max": 59.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "days_ago": {
-                "min": 2.0,
+                "min": 0.0,
                 "max": 60.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -832,9 +832,9 @@
             "weight": 1.0,
             "params": {
               "session_type": {
-                "min": 2.0,
+                "min": 1.0,
                 "max": 3.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
@@ -864,794 +864,7 @@
               "period": {
                 "min": 2.0,
                 "max": 200.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              }
-            }
-          },
-          "SqVolumeProfile": {
-            "enabled": true,
-            "weight": 1.0,
-            "params": {
-              "session_type": {
-                "min": 2.0,
-                "max": 10.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "profile_rows": {
-                "min": 10.0,
-                "max": 200.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "bin_size_mode": {
-                "min": 2.0,
-                "max": 2.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "ticks_per_bin": {
-                "min": 2.0,
-                "max": 200.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "value_area_pct": {
-                "min": 30.0,
-                "max": 95.0,
-                "step": 0.5,
-                "mode": "random",
-                "value": null
-              },
-              "hvn_count": {
-                "min": 2.0,
-                "max": 10.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "hvn_threshold_pct": {
-                "min": 10.0,
-                "max": 90.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "lvn_threshold_pct": {
-                "min": 10.0,
-                "max": 90.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "enable_lvn": {
-                "min": 0.0,
-                "max": 1.0,
                 "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "enable_vcp": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "cluster_spread": {
-                "min": 0.5,
-                "max": 20.0,
-                "step": 0.5,
-                "mode": "random",
-                "value": null
-              },
-              "max_cluster_centers": {
-                "min": 2.0,
-                "max": 10.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "pivot_method": {
-                "min": 2.0,
-                "max": 3.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "pivot_pct": {
-                "min": 0.1,
-                "max": 10.0,
-                "step": 0.1,
-                "mode": "random",
-                "value": null
-              },
-              "pivot_ticks": {
-                "min": 2.0,
-                "max": 200.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "pivot_atr_multiple": {
-                "min": 0.1,
-                "max": 10.0,
-                "step": 0.1,
-                "mode": "random",
-                "value": null
-              },
-              "pivot_atr_period": {
-                "min": 2.0,
-                "max": 100.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "ib_minutes": {
-                "min": 2.0,
-                "max": 200.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "tick_size_override": {
-                "min": 0.0,
-                "max": 1000.0,
-                "step": 1e-05,
-                "mode": "random",
-                "value": null
-              },
-              "show_profile": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "show_va_shading": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "show_ib_box": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "show_level_labels": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "show_stats": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "max_display_sess": {
-                "min": 2.0,
-                "max": 50.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              }
-            }
-          },
-          "SqVolumeProfileCustomHours": {
-            "enabled": true,
-            "weight": 1.0,
-            "params": {
-              "session_start_hours": {
-                "min": 2.0,
-                "max": 23.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "session_start_minutes": {
-                "min": 2.0,
-                "max": 59.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "session_end_hours": {
-                "min": 2.0,
-                "max": 23.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "session_end_minutes": {
-                "min": 2.0,
-                "max": 59.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "session_mode": {
-                "min": 2.0,
-                "max": 2.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "profile_rows": {
-                "min": 10.0,
-                "max": 200.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "bin_size_mode": {
-                "min": 2.0,
-                "max": 2.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "ticks_per_bin": {
-                "min": 2.0,
-                "max": 200.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "value_area_pct": {
-                "min": 30.0,
-                "max": 95.0,
-                "step": 0.5,
-                "mode": "random",
-                "value": null
-              },
-              "hvn_count": {
-                "min": 2.0,
-                "max": 10.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "hvn_threshold_pct": {
-                "min": 10.0,
-                "max": 90.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "lvn_threshold_pct": {
-                "min": 10.0,
-                "max": 90.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "enable_lvn": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "enable_vcp": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "cluster_spread": {
-                "min": 0.5,
-                "max": 20.0,
-                "step": 0.5,
-                "mode": "random",
-                "value": null
-              },
-              "max_cluster_centers": {
-                "min": 2.0,
-                "max": 10.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "ib_minutes": {
-                "min": 2.0,
-                "max": 200.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "tick_size_override": {
-                "min": 0.0,
-                "max": 1000.0,
-                "step": 1e-05,
-                "mode": "random",
-                "value": null
-              },
-              "show_profile": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "show_va_shading": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "show_ib_box": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "show_level_labels": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "show_stats": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "max_display_sess": {
-                "min": 2.0,
-                "max": 50.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              }
-            }
-          },
-          "SqTPOProfile": {
-            "enabled": true,
-            "weight": 1.0,
-            "params": {
-              "session_type": {
-                "min": 2.0,
-                "max": 5.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "profile_rows": {
-                "min": 10.0,
-                "max": 200.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "bin_size_mode": {
-                "min": 2.0,
-                "max": 2.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "ticks_per_bin": {
-                "min": 2.0,
-                "max": 200.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "value_area_pct": {
-                "min": 30.0,
-                "max": 95.0,
-                "step": 0.5,
-                "mode": "random",
-                "value": null
-              },
-              "use_custom_hours": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "start_hour": {
-                "min": 2.0,
-                "max": 23.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "start_minute": {
-                "min": 2.0,
-                "max": 59.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "end_hour": {
-                "min": 2.0,
-                "max": 23.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "end_minute": {
-                "min": 2.0,
-                "max": 59.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "show_profile": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "show_va_shading": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "show_ib_box": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "show_level_labels": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "bracket_min_daily": {
-                "min": 2.0,
-                "max": 200.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "bracket_min_weekly": {
-                "min": 2.0,
-                "max": 200.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "bracket_min_monthly": {
-                "min": 2.0,
-                "max": 200.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "bracket_min_yearly": {
-                "min": 2.0,
-                "max": 200.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "tick_size_override": {
-                "min": 0.0,
-                "max": 1000.0,
-                "step": 1e-05,
-                "mode": "random",
-                "value": null
-              },
-              "max_display_sess": {
-                "min": 2.0,
-                "max": 50.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              }
-            }
-          },
-          "SqVolumeProfileMultiSession": {
-            "enabled": true,
-            "weight": 1.0,
-            "params": {
-              "enable_london": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "london_start_hour": {
-                "min": 2.0,
-                "max": 23.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "london_start_min": {
-                "min": 2.0,
-                "max": 59.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "london_end_hour": {
-                "min": 2.0,
-                "max": 23.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "london_end_min": {
-                "min": 2.0,
-                "max": 59.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "enable_new_york": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "new_york_start_hour": {
-                "min": 2.0,
-                "max": 23.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "new_york_start_min": {
-                "min": 2.0,
-                "max": 59.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "new_york_end_hour": {
-                "min": 2.0,
-                "max": 23.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "new_york_end_min": {
-                "min": 2.0,
-                "max": 59.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "enable_sydney": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "sydney_start_hour": {
-                "min": 2.0,
-                "max": 23.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "sydney_start_min": {
-                "min": 2.0,
-                "max": 59.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "sydney_end_hour": {
-                "min": 2.0,
-                "max": 23.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "sydney_end_min": {
-                "min": 2.0,
-                "max": 59.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "enable_tokyo": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "tokyo_start_hour": {
-                "min": 2.0,
-                "max": 23.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "tokyo_start_min": {
-                "min": 2.0,
-                "max": 59.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "tokyo_end_hour": {
-                "min": 2.0,
-                "max": 23.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "tokyo_end_min": {
-                "min": 2.0,
-                "max": 59.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "session_mode": {
-                "min": 2.0,
-                "max": 2.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "profile_rows": {
-                "min": 10.0,
-                "max": 200.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "bin_size_mode": {
-                "min": 2.0,
-                "max": 2.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "ticks_per_bin": {
-                "min": 2.0,
-                "max": 200.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "value_area_pct": {
-                "min": 30.0,
-                "max": 95.0,
-                "step": 0.5,
-                "mode": "random",
-                "value": null
-              },
-              "hvn_count": {
-                "min": 2.0,
-                "max": 10.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "hvn_threshold_pct": {
-                "min": 10.0,
-                "max": 90.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "lvn_threshold_pct": {
-                "min": 10.0,
-                "max": 90.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "enable_lvn": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "enable_vcp": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "cluster_spread": {
-                "min": 0.5,
-                "max": 20.0,
-                "step": 0.5,
-                "mode": "random",
-                "value": null
-              },
-              "max_cluster_centers": {
-                "min": 2.0,
-                "max": 10.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "ib_minutes": {
-                "min": 2.0,
-                "max": 200.0,
-                "step": 2.0,
-                "mode": "random",
-                "value": null
-              },
-              "tick_size_override": {
-                "min": 0.0,
-                "max": 1000.0,
-                "step": 1e-05,
-                "mode": "random",
-                "value": null
-              },
-              "show_profile": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "show_va_shading": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "show_ib_box": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "show_level_labels": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "show_stats": {
-                "min": 0.0,
-                "max": 1.0,
-                "step": 1.0,
-                "mode": "random",
-                "value": null
-              },
-              "max_display_sess": {
-                "min": 2.0,
-                "max": 50.0,
-                "step": 2.0,
                 "mode": "random",
                 "value": null
               }
@@ -1664,7 +877,7 @@
               "period": {
                 "min": 5.0,
                 "max": 100.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
@@ -1676,9 +889,9 @@
                 "value": null
               },
               "price": {
-                "min": 2.0,
+                "min": 1.0,
                 "max": 7.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -1691,7 +904,7 @@
               "period": {
                 "min": 3.0,
                 "max": 40.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -1704,28 +917,28 @@
               "period": {
                 "min": 3.0,
                 "max": 50.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "fast": {
-                "min": 2.0,
+                "min": 1.0,
                 "max": 10.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "slow": {
                 "min": 5.0,
                 "max": 60.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "price": {
-                "min": 2.0,
+                "min": 1.0,
                 "max": 7.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -1738,21 +951,21 @@
               "tenkan": {
                 "min": 2.0,
                 "max": 20.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "kijun": {
                 "min": 5.0,
                 "max": 60.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               },
               "senkou": {
                 "min": 10.0,
                 "max": 120.0,
-                "step": 2.0,
+                "step": 1.0,
                 "mode": "random",
                 "value": null
               }
@@ -1795,20 +1008,20 @@
         "acceptance": {
           "is_gates": {
             "min_trades": 18,
-            "min_sharpe": 0.25,
+            "min_sharpe": 0.05,
             "max_stagnation_days": 1500,
-            "min_return_dd": 0.2,
+            "min_return_dd": 0.02,
             "max_drawdown_pct": 100.0,
             "min_profit_factor": 0.0,
             "min_win_rate": 0.0
           },
           "oos_gates": {
-            "min_trades": 200,
-            "min_sharpe": 0.5,
+            "min_trades": 10,
+            "min_sharpe": 0.05,
             "max_stagnation_days": 1700,
-            "min_return_dd": 3.0,
+            "min_return_dd": 0.03,
             "max_drawdown_pct": 100.0,
-            "min_profit_factor": 1.3,
+            "min_profit_factor": 0.05,
             "min_win_rate": 0.0
           },
           "min_oos_is_net_return": 0.0,
@@ -1864,7 +1077,7 @@
           }
         },
         "oos_pct": 40,
-        "target_accepted": 200,
+        "target_accepted": 2000000,
         "seed": 42
       }
     }

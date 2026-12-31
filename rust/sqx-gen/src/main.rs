@@ -12,7 +12,6 @@ mod hash;
 mod indicators;
 mod kernel;
 mod metrics;
-mod profiles;
 mod rng;
 mod sample;
 mod signals;
