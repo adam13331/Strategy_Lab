@@ -24,6 +24,7 @@ from .engine import passes
 from .metrics import Segment, TradeSet, compute as compute_metrics
 from .scoring import (cscv_pbo, deflated_sharpe_ratio, robustness_score,
                       segment_extras)
+from .statistics import reality_check_p
 from .strategy import Acceptance, QuickChecks, RobustnessGate, SplitPlan
 
 # OOS/IS pairs: metric name -> Acceptance field holding the minimum ratio.
@@ -278,6 +279,12 @@ def robustness_gate(
             pbo = cscv_pbo(matrix, blocks=min(8, max(4, length // 5)))
             add("pbo", pbo, cfg.max_pbo, "<=", "")
             details["pbo"] = pbo
+            # White's Reality Check over the same family of variants: guards
+            # against the best candidate being a data-mining artefact.
+            rc_p = reality_check_p(matrix, n_bootstrap=cfg.rc_bootstrap,
+                                   seed=int(seed) ^ 0xC0DE)
+            add("reality_check_p", rc_p, cfg.max_reality_check_p, "<=", "")
+            details["reality_check_p"] = rc_p
 
     # 3. Cost stress: doubled costs must keep the edge and most of the Sharpe.
     if cfg.stress:
@@ -370,6 +377,114 @@ def robustness_gate(
         "checks": checks,
         "details": details,
         "score": round(robustness_score({"checks": checks}), 4),
+    }
+
+
+def generation_statistical_gate(
+    result: dict[str, Any],
+    cfg: RobustnessGate,
+    trials: int,
+    history: list[dict[int, float]] | None = None,
+) -> dict[str, Any]:
+    """Cheap statistical gate during generation: Deflated Sharpe vs trials.
+
+    ``trials`` is the full attempt counter of the run, including duplicates and
+    errors, so a candidate is corrected for every draw the run has made.
+
+    ``history`` is an optional list of recent candidates' in-sample daily
+    returns (each a ``{day_timestamp: return}`` dict).  When enough candidates
+    are present it also runs CSCV PBO and White's Reality Check over that
+    rolling family, so a stream of candidates that only look good in-sample is
+    stopped during generation.
+    """
+    if not cfg.enabled or not cfg.overfitting:
+        return {"passed": True, "skipped": True, "reason": None}
+    eq = result.get("daily_eq")
+    split = int(result.get("split_day") or 0)
+    n_obs = split if split > 0 else (len(eq) if eq is not None else 0)
+    sharpe = float((result.get("metrics_is") or {}).get("sharpe", 0.0) or 0.0)
+    n_trials = max(1, int(trials))
+    dsr = deflated_sharpe_ratio(sharpe, n_obs, n_trials)
+    passed = dsr >= float(cfg.min_deflated_sharpe)
+    reason = None if passed else "deflated_sharpe"
+
+    pbo: float | None = None
+    rc_p: float | None = None
+    rolling_n = 0
+    if history:
+        recent = [h for h in history if h]
+        rolling_n = len(recent)
+        if rolling_n >= int(cfg.rolling_min_candidates):
+            days = sorted({int(d) for h in recent for d in h})
+            if len(days) >= 8:
+                mat = np.array([[float(h.get(d, 0.0)) for h in recent]
+                                for d in days], dtype=np.float64)
+                mat = np.nan_to_num(mat, nan=0.0, posinf=0.0, neginf=0.0)
+                pbo = cscv_pbo(mat, blocks=min(8, max(4, len(days) // 5)))
+                rc_p = reality_check_p(
+                    mat, n_bootstrap=cfg.rc_bootstrap,
+                    block_size=max(1, int(round(len(days) ** (1.0 / 3.0)))),
+                    seed=2026)
+                if pbo > float(cfg.max_pbo):
+                    passed = False
+                    reason = "pbo"
+                elif rc_p > float(cfg.max_reality_check_p):
+                    passed = False
+                    reason = "reality_check"
+
+    return {
+        "passed": bool(passed),
+        "skipped": False,
+        "deflated_sharpe": round(dsr, 4),
+        "trials": n_trials,
+        "threshold": float(cfg.min_deflated_sharpe),
+        "pbo": pbo,
+        "reality_check_p": rc_p,
+        "rolling_candidates": rolling_n,
+        "reason": reason,
+    }
+
+
+def seed_robustness(
+    spec: dict[str, Any],
+    ctx: Any,
+    result: dict[str, Any],
+    cfg: RobustnessGate,
+    seeds: tuple[int, ...] | list[int] = (2026, 2027, 2028),
+    attempts: int = 1,
+    run: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Run the robustness gate with a small fixed set of seeds.
+
+    Every seed must pass.  The spread is max minus min robustness score across
+    seeds, so a candidate whose evidence depends on one lucky draw is visible.
+    """
+    seed_list = [int(s) for s in seeds]
+    if not seed_list or not cfg.enabled:
+        return {"passed": True, "skipped": True, "seeds": seed_list,
+                "checks": [], "spread": 0.0, "min_score": 1.0,
+                "mean_score": 1.0}
+    reports: list[dict[str, Any]] = []
+    for seed in seed_list:
+        rep = robustness_gate(spec, ctx, result, cfg, seed=seed,
+                              attempts=attempts, run=run)
+        reports.append({
+            "seed": seed,
+            "passed": bool(rep.get("passed")),
+            "score": float(rep.get("score") or 0.0),
+            "failed": [str(c.get("name")) for c in (rep.get("checks") or [])
+                       if not c.get("passed")],
+        })
+    scores = [r["score"] for r in reports]
+    spread = max(scores) - min(scores) if scores else 0.0
+    return {
+        "passed": all(r["passed"] for r in reports),
+        "skipped": False,
+        "seeds": seed_list,
+        "checks": reports,
+        "spread": round(float(spread), 4),
+        "min_score": round(float(min(scores)), 4),
+        "mean_score": round(float(np.mean(scores)), 4),
     }
 
 

@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from .engine import (Context, IndicatorCache, execution_timeframe, load_context,
                      run_backtest)
+from .holdout import HoldoutLimitError, take_look
 from .settings import bank_dir
 from .store import store
 from .strategy import Acceptance, SplitPlan
@@ -108,6 +109,14 @@ def retest(req: RetestRequest) -> dict[str, Any]:
         risk["commission_per_lot"] = (float(risk.get("commission_per_lot", 0.0) or 0.0)
                                       * req.commission_mult)
         spec["risk"] = risk
+        try:
+            take_look("retest", strategy_id=sid, bank_id=req.bank_id,
+                      detail={"symbol": symbol, "timeframe": timeframe})
+        except HoldoutLimitError as exc:
+            out.append({"strategy_id": sid, "status": "blocked",
+                        "accepted": False, "reason": str(exc),
+                        "symbol": symbol, "timeframe": timeframe})
+            continue
         try:
             result = run_backtest(spec, contexts[key], IndicatorCache())
         except Exception as exc:  # noqa: BLE001

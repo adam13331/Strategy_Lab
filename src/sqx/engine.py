@@ -660,6 +660,8 @@ def _simulate(
     t_pnl, t_reason,
     skip_entry, skip_exit, random_close,
     order_types, order_dists, order_expiry,
+    gap_fill,
+    lot_step, min_lot, free_margin_pct,
 ):
     n = cl.shape[0]
     eq = balance
@@ -716,7 +718,7 @@ def _simulate(
                     stop_rsn = 1
                 px_open = op[i] - slippage
                 if stop_rsn != 0 and px_open <= stop_lvl:
-                    early_px = stop_lvl
+                    early_px = px_open if gap_fill == 1 else stop_lvl
                     early_reason = stop_rsn
                 elif tp_mode != 0 and px_open >= tp:
                     early_px = tp
@@ -731,7 +733,7 @@ def _simulate(
                     stop_rsn = 1
                 px_open = op[i] + spread_arr[i] + slippage
                 if stop_rsn != 0 and px_open >= stop_lvl:
-                    early_px = stop_lvl
+                    early_px = px_open if gap_fill == 1 else stop_lvl
                     early_reason = stop_rsn
                 elif tp_mode != 0 and px_open <= tp:
                     early_px = tp
@@ -997,8 +999,19 @@ def _simulate(
                     max_lots = (eq * leverage / (contract * entry_px
                                 * (1.0 / entry_px if inverse_quote == 1 else 1.0))
                                 if contract > 0 else 0.0)
+                    if free_margin_pct < 1.0:
+                        max_lots = max_lots * free_margin_pct
+                    if lot_step > 0.0 and lots_cur > 0.0:
+                        lots_cur = math.floor(lots_cur / lot_step + 1e-9) * lot_step
+                    if min_lot > 0.0 and lots_cur > 0.0 and lots_cur < min_lot - 1e-12:
+                        lots_cur = 0.0
                     if lots_cur > max_lots:
-                        lots_cur = max_lots
+                        if lot_step > 0.0:
+                            lots_cur = math.floor(max_lots / lot_step + 1e-9) * lot_step
+                        else:
+                            lots_cur = max_lots
+                        if min_lot > 0.0 and lots_cur < min_lot - 1e-12:
+                            lots_cur = 0.0
                     if lots_cur > 0:
                         pos = side
                         entry_i = i
@@ -1056,7 +1069,8 @@ def _simulate(
                 if pos == 1:
                     px = tick - slippage
                     if stop_rsn != 0 and px <= stop_lvl:
-                        exit_px = stop_lvl
+                        exit_px = (px if (gap_fill == 1 and k == 0)
+                                   else stop_lvl)
                         reason = stop_rsn
                         break
                     if tp_mode != 0 and px >= tp:
@@ -1066,7 +1080,8 @@ def _simulate(
                 else:
                     px = tick + spread_arr[i] + slippage
                     if stop_rsn != 0 and px >= stop_lvl:
-                        exit_px = stop_lvl
+                        exit_px = (px if (gap_fill == 1 and k == 0)
+                                   else stop_lvl)
                         reason = stop_rsn
                         break
                     if tp_mode != 0 and px <= tp:
@@ -1143,15 +1158,20 @@ def _simulate(
     return eq, maxdd, trade_n
 
 
-def _simulate_dispatch(*args):
+def _simulate_dispatch(*args, gap_fill=0, lot_step=0.0, min_lot=0.0,
+                       free_margin_pct=1.0):
     """Call the compiled kernel: Rust when built, numba otherwise.
 
     The last argument is the optional event list, which only the Rust kernel
-    understands; the numba fallback always walks every bar.
+    understands; the numba fallback always walks every bar.  Gap-through-stop
+    fills and lot/margin checks use the numba kernel until the Rust binary
+    includes the same options.
     """
-    if _HAS_RUST:
+    advanced = bool(gap_fill) or lot_step > 0.0 or min_lot > 0.0 or free_margin_pct < 1.0
+    if _HAS_RUST and not advanced:
         return _sqx_core.simulate(*args)
-    return _simulate(*args[:-1])
+    return _simulate(*args[:-1], int(gap_fill), float(lot_step),
+                     float(min_lot), float(free_margin_pct))
 
 
 # ---------------------------------------------------------------------- metrics
@@ -1377,6 +1397,50 @@ def run_backtest(spec: dict[str, Any], ctx: Context, cache: IndicatorCache,
         trail_arr = atr_m1(int(tr["atr_period"])) * float(tr["atr_mult"])
 
     n_m1 = len(ctx.m1_ts)
+
+    # Explicit execution model options.  Defaults keep MT5 1-minute parity.
+    def _clamp_num(key: str, default: float, lo: float, hi: float) -> float:
+        try:
+            return max(lo, min(hi, float(opts.get(key, default) or default)))
+        except (TypeError, ValueError):
+            return default
+
+    try:
+        latency_bars = max(0, min(500, int(opts.get("latency_bars", 0) or 0)))
+    except (TypeError, ValueError):
+        latency_bars = 0
+    reject_rate = _clamp_num("reject_rate", 0.0, 0.0, 0.99)
+    try:
+        reject_seed = int(opts.get("reject_seed", 0) or 0)
+    except (TypeError, ValueError):
+        reject_seed = 0
+    partial_fill = _clamp_num("partial_fill_pct", 1.0, 0.01, 1.0)
+    free_margin_pct = _clamp_num("free_margin_pct", 1.0, 0.01, 1.0)
+    round_lots = bool(opts.get("round_lots", False)) or (
+        opts.get("lot_step") is not None or opts.get("min_lot") is not None)
+    if round_lots:
+        lot_step = _clamp_num("lot_step", float(inst.get("lot_step") or 0.01),
+                              0.0, 1000000.0)
+        min_lot = _clamp_num("min_lot", float(inst.get("min_lot") or 0.01),
+                             0.0, 1000000.0)
+    else:
+        lot_step = 0.0
+        min_lot = 0.0
+    if latency_bars > 0:
+        lag = min(latency_bars, n_m1)
+        delayed_long = np.zeros_like(long_sig)
+        delayed_short = np.zeros_like(short_sig)
+        if lag < n_m1:
+            delayed_long[lag:] = long_sig[:-lag]
+            delayed_short[lag:] = short_sig[:-lag]
+        long_sig = delayed_long
+        short_sig = delayed_short
+    if reject_rate > 0.0 and n_m1 > 0:
+        rng_reject = np.random.default_rng(reject_seed)
+        reject_mask = rng_reject.random(n_m1) < reject_rate
+        long_sig = np.where(reject_mask, 0, long_sig).astype(long_sig.dtype)
+        short_sig = np.where(reject_mask, 0, short_sig).astype(short_sig.dtype)
+
     # In-sample pre-gate: simulate only up to the split and skip the OOS
     # metrics.  A candidate that cannot reach the trade minimum in-sample can
     # never be accepted, so its out-of-sample half is never simulated.
@@ -1442,8 +1506,9 @@ def run_backtest(spec: dict[str, Any], ctx: Context, cache: IndicatorCache,
     # constant there, so the skip is exact.  Built from the signal-frame hits
     # (140k bars) rather than scanning 4M M1 bars.
     events: np.ndarray | None = None
-    if _HAS_RUST and not any(k in opts for k in ("skip_entry", "skip_exit",
-                                                 "random_close", "events")):
+    if (_HAS_RUST and latency_bars == 0 and reject_rate == 0.0
+            and not any(k in opts for k in ("skip_entry", "skip_exit",
+                                            "random_close", "events"))):
         hits = entry_long_tf | entry_short_tf
         idx = ctx.tf_to_m1[hits]
         idx = idx[(idx >= 0) & (idx < len(entry_ok))]
@@ -1491,6 +1556,43 @@ def run_backtest(spec: dict[str, Any], ctx: Context, cache: IndicatorCache,
     else:
         sizing_value = 0.0
 
+    gap_raw = opts.get("gap_fill", False)
+    gap_fill = 1 if (gap_raw is True or str(gap_raw).strip().lower()
+                     in ("1", "true", "yes", "gap")) else 0
+    base_spread_pips = float(opts.get("spread_pips", risk["spread_pips"]))
+    base_spread = base_spread_pips * instrument_pip
+    has_data_spread = (ctx.m1_spread is not None and ctx.m1_spread.size
+                       and bool(np.any(ctx.m1_spread != 0)))
+    spread_model = str(opts.get("spread_model") or "flat").strip().lower()
+    if has_data_spread:
+        spread_full = np.asarray(ctx.m1_spread, dtype=np.float64)
+        spread_source = "data"
+    elif spread_model in ("volatility", "vol"):
+        n_bars = len(ctx.m1_close)
+        spread_full = np.full(n_bars, base_spread, dtype=np.float64)
+        if n_bars:
+            rng_bar = np.nan_to_num(
+                np.asarray(ctx.m1_high, dtype=np.float64)
+                - np.asarray(ctx.m1_low, dtype=np.float64),
+                nan=0.0, posinf=0.0, neginf=0.0)
+            cs = np.concatenate(([0.0], np.cumsum(rng_bar)))
+            idx_bar = np.arange(n_bars)
+            lo_bar = np.maximum(0, idx_bar - 59)
+            avg_range = ((cs[idx_bar + 1] - cs[lo_bar])
+                         / (idx_bar - lo_bar + 1))
+            ratio = np.ones(n_bars, dtype=np.float64)
+            np.divide(rng_bar, avg_range, out=ratio,
+                      where=avg_range > 1e-12)
+            mult = np.clip(0.5 + 0.5 * ratio, 0.5, 2.5)
+            hours = ((ctx.m1_ts % 86400) // 3600)
+            session = np.where((hours <= 1) | (hours >= 22), 1.25, 1.0)
+            spread_full = base_spread * mult * session
+        spread_source = "volatility_model"
+    else:
+        spread_full = np.full(len(ctx.m1_ts), base_spread, dtype=np.float64)
+        spread_source = "flat_model"
+    spread_arr = _win(spread_full)
+
     final_eq, maxdd, trade_n = _simulate_dispatch(
         _win(ctx.m1_open), _win(ctx.m1_high), _win(ctx.m1_low), _win(ctx.m1_close),
         _win(ctx.m1_day_id),
@@ -1499,11 +1601,11 @@ def run_backtest(spec: dict[str, Any], ctx: Context, cache: IndicatorCache,
         (cut if is_only else ctx.split_idx),
         _win(sl_arr), _win(tp_arr), _win(trail_arr),
         sl_mode, sl_fixed, tp_mode, tp_fixed, trail_mode,
-        float(risk["fixed_lot"]), mode_code, sizing_value,
+        float(risk["fixed_lot"]) * partial_fill,
+        mode_code, sizing_value * partial_fill,
         float(risk["leverage"]),
         instrument_contract, instrument_pip, inverse_quote,
-        _win(ctx.m1_spread) if ctx.m1_spread is not None and ctx.m1_spread.size else
-         np.full(cut if is_only else ctx.split_idx, float(opts.get("spread_pips", risk["spread_pips"])) * instrument_pip),
+        spread_arr,
         float(opts.get("slippage_pips", risk["slippage_pips"])) * instrument_pip / 2.0,
         float(opts.get("commission_per_lot", risk["commission_per_lot"])),
         swap_long, swap_short,
@@ -1516,6 +1618,8 @@ def run_backtest(spec: dict[str, Any], ctx: Context, cache: IndicatorCache,
         _opt_mask(opts, "skip_exit", cut),
         _opt_mask(opts, "random_close", cut),
         order_types, order_dists_win, order_expiry, events_win,
+        gap_fill=gap_fill, lot_step=lot_step, min_lot=min_lot,
+        free_margin_pct=free_margin_pct,
     )
 
     trade_n = min(int(trade_n), max_trades)
@@ -1573,6 +1677,24 @@ def run_backtest(spec: dict[str, Any], ctx: Context, cache: IndicatorCache,
         "max_dd_m1": float(maxdd * 100),
         "split_day": int(split_day),
         "is_only": is_only,
+        "fill_mode": "gap" if gap_fill else "mt5_1min",
+        "execution_model": {
+            "latency_bars": latency_bars,
+            "reject_rate": round(reject_rate, 4),
+            "reject_seed": reject_seed,
+            "partial_fill_pct": round(partial_fill, 4),
+            "round_lots": bool(round_lots),
+            "lot_step": lot_step,
+            "min_lot": min_lot,
+            "free_margin_pct": round(free_margin_pct, 4),
+        },
+        "cost_model": {
+            "version": "1",
+            "spread_source": spread_source,
+            "spread_pips": base_spread_pips,
+            "slippage_pips": float(opts.get("slippage_pips", risk["slippage_pips"])),
+            "commission_per_lot": float(opts.get("commission_per_lot", risk["commission_per_lot"])),
+        },
         "signal_counts": {
             "long": int(long_sig.sum()), "short": int(short_sig.sum()),
             "exit": int(exit_long.sum()),

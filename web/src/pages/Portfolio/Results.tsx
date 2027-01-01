@@ -70,8 +70,8 @@ export function PortfolioResults({ result, onExport, exporting, onBacktest }: {
       </Section>
 
       {result.correlation.ids.length > 1 && (
-        <Section title="Monthly P&L correlation"
-          subtitle="Pairwise Pearson correlation of monthly returns for the selected strategies.">
+        <Section title="Daily return correlation"
+          subtitle="Pairwise Pearson correlation of daily returns for the selected strategies. Used by the selection step.">
           <div style={{ overflowX: "auto" }}>
             <table className="table">
               <thead>
@@ -103,7 +103,7 @@ export function PortfolioResults({ result, onExport, exporting, onBacktest }: {
       )}
 
       <Section title="Weight comparison"
-        subtitle={`${result.portfolios.length} weight set${result.portfolios.length === 1 ? "" : "s"} inside the min/max limits, sorted by Sharpe ratio. Covariance shrinkage ${pct((result.covariance_shrinkage ?? 0) * 100, 1)}${result.oos_start ? ` · out-of-sample starts ${result.oos_start}` : ""}. Pick a row to see its detail, export it or run it in the MT5 Backtester.`}
+        subtitle={`${result.portfolios.length} weight set${result.portfolios.length === 1 ? "" : "s"} inside the min/max limits, sorted by Sharpe ratio.${result.max_p95_dd ? ` p95 drawdown limit ${pct(result.max_p95_dd, 1)}.` : ""}${result.max_symbol_weight != null && result.max_symbol_weight < 1 ? ` Symbol weight limit ${pct(result.max_symbol_weight * 100, 0)}.` : ""}${result.benchmark?.valid ? ` Benchmark ${result.benchmark.symbol}.` : ""} Covariance shrinkage ${pct((result.covariance_shrinkage ?? 0) * 100, 1)}${result.oos_start ? ` · out-of-sample starts ${result.oos_start}` : ""}. Pick a row to see its detail, export it or run it in the MT5 Backtester.`}
         right={<Badge tone="accent">best Sharpe marked</Badge>}>
         <div className="table-wrap scroll-pane">
           <table className="table">
@@ -113,7 +113,8 @@ export function PortfolioResults({ result, onExport, exporting, onBacktest }: {
                 <th className="num">Sharpe</th><th className="num">OOS Sharpe</th>
                 <th className="num">Net return</th>
                 <th className="num">Max drawdown</th><th className="num">Return / DD</th>
-                <th className="num">Prop pass</th><th className="num">Shuffle p95</th><th />
+                <th className="num">Prop pass</th><th className="num">Shuffle p95</th>
+                <th className="num">Capacity</th><th />
               </tr>
             </thead>
             <tbody>
@@ -132,6 +133,7 @@ export function PortfolioResults({ result, onExport, exporting, onBacktest }: {
                   <td className="num mono">{fmt(p.metrics.return_dd, 2)}</td>
                   <td className="num mono">{p.prop?.valid ? pct(p.prop.pass_rate, 1) : "—"}</td>
                   <td className="num mono">{p.trade_shuffle?.valid ? pct(p.trade_shuffle.p95) : "—"}</td>
+                  <td className="num mono">{p.capacity?.valid ? fmt(p.capacity.capacity_notional, 0) : "—"}</td>
                   <td>
                     <button className="btn small"
                       onClick={(e) => { e.stopPropagation(); setSelectedId(p.id); }}>
@@ -141,7 +143,7 @@ export function PortfolioResults({ result, onExport, exporting, onBacktest }: {
                 </tr>
               ))}
               {!ranked.length && (
-                <tr><td colSpan={10} className="muted">No weight set was generated.</td></tr>
+                <tr><td colSpan={11} className="muted">No weight set was generated.</td></tr>
               )}
             </tbody>
           </table>
@@ -195,6 +197,9 @@ export function PortfolioResults({ result, onExport, exporting, onBacktest }: {
                 {selected.trade_shuffle?.valid
                   ? `p99 ${pct(selected.trade_shuffle.p99)} · ${selected.trade_shuffle.rounds} shuffles · ${selected.trade_shuffle.trades} trades`
                   : "No trade file for shuffle"}
+                {Number(selected.metrics.p95_limit) > 0
+                  ? ` · limit ${pct(Number(selected.metrics.p95_limit), 1)}${selected.metrics.p95_capped ? " (exposure scaled down)" : ""}`
+                  : ""}
               </span>
             </div>
             <div className="stat">
@@ -254,6 +259,26 @@ export function PortfolioResults({ result, onExport, exporting, onBacktest }: {
                 {selected.metrics.diversification_ratio != null && (
                   <div><span>Diversification ratio</span>
                     <b className="mono">{fmt(selected.metrics.diversification_ratio, 2)}</b></div>
+                )}
+                {selected.metrics.alpha != null && (
+                  <>
+                    <div><span>Alpha (annualised)</span>
+                      <b className="mono">{pct(selected.metrics.alpha, 2)}</b></div>
+                    <div><span>Beta</span>
+                      <b className="mono">{fmt(selected.metrics.beta, 2)}</b></div>
+                    <div><span>Tracking error</span>
+                      <b className="mono">{pct(selected.metrics.tracking_error, 2)}</b></div>
+                    <div><span>Information ratio</span>
+                      <b className="mono">{fmt(selected.metrics.information_ratio, 2)}</b></div>
+                  </>
+                )}
+                {selected.capacity?.valid && (
+                  <>
+                    <div><span>Capacity ({pct((selected.capacity.participation_rate ?? 0.01) * 100, 2)} ADV)</span>
+                      <b className="mono">{fmt(selected.capacity.capacity_notional, 0)}</b></div>
+                    <div><span>Capacity limited by</span>
+                      <b className="mono">{selected.capacity.limited_by || "—"}</b></div>
+                  </>
                 )}
               </div>
             </div>

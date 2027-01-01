@@ -171,6 +171,11 @@ def compose_permanent(
     weight_bounds: dict[str, Any] | None = None,
     weight_shuffles: int = 30,
     use_vol_target: bool = False,
+    max_p95_dd: float = 20.0,
+    max_symbol_weight: float = 1.0,
+    cost_bps: float = 0.0,
+    benchmark_symbol: str = "",
+    participation_rate: float = 0.01,
 ) -> dict[str, Any]:
     records = _latest_archives()
     wanted = [sid for sid in (strategy_ids or list(records))
@@ -239,6 +244,9 @@ def compose_permanent(
         shuffle_rounds=shuffle_rounds, seed=seed, prop_rules=prop_rules,
         weight_bounds=weight_bounds, weight_shuffles=weight_shuffles,
         exposure=exposure, use_vol_target=use_vol_target,
+        max_p95_dd=max_p95_dd, max_symbol_weight=max_symbol_weight,
+        cost_bps=cost_bps, benchmark_symbol=benchmark_symbol,
+        participation_rate=participation_rate,
     )
     out["bank_id"] = SOURCE_ID
     out["bank_name"] = SOURCE_NAME

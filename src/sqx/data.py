@@ -81,12 +81,167 @@ def _csv_format(path: Path) -> str:
     return "ohlc"
 
 
+def _finalise_import(sym: str, path: Path, tmp: str | Path,
+                     quality: dict[str, Any], source_rows: int,
+                     invalid_rows: int, duplicate_rows: int) -> dict[str, Any]:
+    """Common tail of a CSV tick/bar import: quality, manifest, store."""
+    location = BARS.ingest(sym, "M1", Path(tmp))
+    quality["source_rows"] = int(source_rows)
+    quality["invalid_rows"] = int(invalid_rows)
+    quality["duplicate_rows"] = int(duplicate_rows)
+    source_sha = sha256_file(path)
+    from .snapshots import write_data_manifest
+    manifest = write_data_manifest(
+        sym, str(path), source_sha, quality["rows"],
+        quality["start"], quality["end"], quality)
+    store.upsert_symbol(
+        symbol=sym,
+        source_file=str(path),
+        rows=quality["rows"],
+        start_ts=quality["start"],
+        end_ts=quality["end"],
+        tz_assumed="UTC",
+        sha256=source_sha,
+        manifest_id=manifest["manifest_id"],
+        quality=quality,
+    )
+    store.ensure_instrument(
+        sym, **{k: v for k, v in infer(sym).items() if k != "symbol"})
+    for tf in ("M5", "M15", "M30", "H1", "H4", "D1", "W1", "MN1"):
+        BARS.remove(sym, tf)
+    try:
+        store.mark_revalidation_needed(sym, "New M1 data imported")
+    except Exception:  # noqa: BLE001 - marking is advisory, import still succeeds
+        pass
+    return {"symbol": sym, "path": location,
+            "manifest_id": manifest["manifest_id"], **quality}
+
+
+def ticks_to_m1(ticks: Any) -> Any:
+    """Turn a tick table (ts, bid, ask) into M1 mid-price bars plus spread."""
+    import pandas as pd
+
+    if not isinstance(ticks, pd.DataFrame):
+        ticks = pd.DataFrame(ticks)
+    lower = {str(c).strip().lower(): c for c in ticks.columns}
+
+    def pick(*names: str) -> Any:
+        for name in names:
+            if name in lower:
+                return lower[name]
+        return None
+
+    ts_col = pick("ts", "timestamp", "datetime", "date_time")
+    bid_col = pick("bid", "bidprice", "bid_price")
+    ask_col = pick("ask", "askprice", "ask_price")
+    if ts_col is None or bid_col is None or ask_col is None:
+        raise ValueError("Tick data needs ts (or datetime), bid and ask columns")
+    df = pd.DataFrame({
+        "ts": pd.to_datetime(ticks[ts_col], errors="coerce"),
+        "bid": pd.to_numeric(ticks[bid_col], errors="coerce"),
+        "ask": pd.to_numeric(ticks[ask_col], errors="coerce"),
+    }).dropna()
+    df = df[(df["bid"] > 0) & (df["ask"] >= df["bid"])]
+    if df.empty:
+        raise ValueError("No valid ticks in the file")
+    df = df.sort_values("ts", kind="mergesort")
+    df["mid"] = (df["bid"] + df["ask"]) / 2.0
+    df["spread"] = df["ask"] - df["bid"]
+    df["bucket"] = df["ts"].dt.floor("min")
+    grouped = df.groupby("bucket", sort=True)
+    out = pd.DataFrame({
+        "ts": grouped["bucket"].first().to_numpy(),
+        "open": grouped["mid"].first().to_numpy(),
+        "high": grouped["mid"].max().to_numpy(),
+        "low": grouped["mid"].min().to_numpy(),
+        "close": grouped["mid"].last().to_numpy(),
+        "volume": grouped["mid"].size().astype(float).to_numpy(),
+        "spread": grouped["spread"].mean().to_numpy(),
+    })
+    return out.reset_index(drop=True)
+
+
+def _import_qdm_ticks(path: Path, sym: str) -> dict[str, Any]:
+    """Import a QDM bid/ask tick CSV and aggregate it to M1 bars."""
+    out = m1_path(sym)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    con = duckdb.connect()
+    src = str(path).replace("'", "''")
+    desc = con.execute(
+        f"DESCRIBE SELECT * FROM read_csv_auto('{src}', header=true)"
+    ).fetchall()
+    lower = {str(row[0]).strip().lower(): str(row[0]) for row in desc}
+
+    def pick(*names: str) -> str | None:
+        for name in names:
+            if name in lower:
+                return lower[name]
+        return None
+
+    bid_col = pick("bid", "bidprice", "bid_price")
+    ask_col = pick("ask", "askprice", "ask_price")
+    if bid_col is None or ask_col is None:
+        con.close()
+        raise ValueError("Tick CSV needs Bid and Ask columns")
+    ts_col = pick("ts", "timestamp", "datetime", "date_time")
+    if ts_col:
+        ts_expr = (
+            f"COALESCE(TRY_CAST(CAST(\"{ts_col}\" AS VARCHAR) AS TIMESTAMP), "
+            f"TRY_STRPTIME(CAST(\"{ts_col}\" AS VARCHAR), '%Y%m%d %H:%M:%S'))")
+    else:
+        date_col = pick("date", "day")
+        time_col = pick("time")
+        if not date_col or not time_col:
+            con.close()
+            raise ValueError("Tick CSV needs a timestamp or Date + Time columns")
+        d_expr = f"replace(CAST(\"{date_col}\" AS VARCHAR), '.', '-')"
+        t_expr = f"CAST(\"{time_col}\" AS VARCHAR)"
+        ts_expr = (
+            f"COALESCE(TRY_CAST({d_expr} || ' ' || {t_expr} AS TIMESTAMP), "
+            f"TRY_STRPTIME(CAST(\"{date_col}\" AS VARCHAR) || ' ' || {t_expr}, "
+            f"'%Y%m%d %H:%M:%S'))")
+    con.execute(
+        f"""CREATE TEMP TABLE ticks AS
+            SELECT {ts_expr} AS ts,
+                   CAST("{bid_col}" AS DOUBLE) AS bid,
+                   CAST("{ask_col}" AS DOUBLE) AS ask
+            FROM read_csv_auto('{src}', header=true)"""
+    )
+    rows = int(con.execute("SELECT count(*) FROM ticks").fetchone()[0])
+    bad = int(con.execute(
+        """SELECT count(*) FROM ticks WHERE ts IS NULL OR bid IS NULL
+           OR ask IS NULL OR bid <= 0 OR ask < bid"""
+    ).fetchone()[0])
+    tmp = str(out.with_suffix(".tmp.parquet")).replace("'", "''")
+    con.execute(
+        f"""COPY (
+            SELECT date_trunc('minute', ts) AS ts,
+                   arg_min(mid, ts) AS open, max(mid) AS high,
+                   min(mid) AS low, arg_max(mid, ts) AS close,
+                   CAST(count(*) AS DOUBLE) AS volume,
+                   avg(ask - bid) AS spread
+            FROM (SELECT ts, (bid + ask) / 2.0 AS mid, bid, ask
+                  FROM ticks
+                  WHERE ts IS NOT NULL AND bid IS NOT NULL AND ask IS NOT NULL
+                    AND bid > 0 AND ask >= bid)
+            GROUP BY 1 ORDER BY 1
+        ) TO '{tmp}' (FORMAT PARQUET, COMPRESSION ZSTD)"""
+    )
+    clean_rows = int(con.execute(
+        f"SELECT count(*) FROM read_parquet('{tmp}')"
+    ).fetchone()[0])
+    con.close()
+    if clean_rows == 0:
+        raise ValueError("No valid ticks in the file")
+    quality = quality_report(Path(tmp))
+    dupes = max(0, rows - bad - clean_rows)
+    return _finalise_import(sym, path, tmp, quality, rows, bad, dupes)
+
+
 def import_csv(path: str | Path, symbol: str | None = None) -> dict[str, Any]:
-    """Import a Date,Time,OHLCV CSV into a normalized M1 Parquet file."""
+    """Import a Date,Time,OHLCV or tick CSV into a normalized M1 Parquet file."""
     path = Path(path).expanduser()
     fmt = _csv_format(path)
-    if fmt == "qdm_tick":
-        raise NotImplementedError("QDM tick import needs engine spread-series support; see engine.py")
     path = Path(path).expanduser()
     if not path.is_absolute():
         candidate = RAW_DIR / path
@@ -94,6 +249,8 @@ def import_csv(path: str | Path, symbol: str | None = None) -> dict[str, Any]:
     if not path.exists():
         raise FileNotFoundError(f"CSV not found: {path}")
     sym = detect_symbol(path, symbol)
+    if fmt == "qdm_tick":
+        return _import_qdm_ticks(path, sym)
     out = m1_path(sym)
     out.parent.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect()
@@ -164,32 +321,7 @@ def import_csv(path: str | Path, symbol: str | None = None) -> dict[str, Any]:
     # into place, arctic loads it and drops the temporary copy.
     out.parent.mkdir(parents=True, exist_ok=True)
     quality = quality_report(Path(tmp))
-    location = BARS.ingest(sym, "M1", Path(tmp))
-    quality["source_rows"] = int(rows)
-    quality["invalid_rows"] = int(bad)
-    quality["duplicate_rows"] = int(dupes)
-
-    store.upsert_symbol(
-        symbol=sym,
-        source_file=str(path),
-        rows=quality["rows"],
-        start_ts=quality["start"],
-        end_ts=quality["end"],
-        tz_assumed="UTC",
-        sha256=sha256_file(path),
-        quality=quality,
-    )
-    # Contract economics are inferred once; the Data page can override them.
-    store.ensure_instrument(
-        sym, **{k: v for k, v in infer(sym).items() if k != "symbol"})
-    # old resamples are now stale
-    for tf in ("M5", "M15", "M30", "H1", "H4", "D1", "W1", "MN1"):
-        BARS.remove(sym, tf)
-    try:
-        store.mark_revalidation_needed(sym, "New M1 data imported")
-    except Exception:  # noqa: BLE001 - marking is advisory, import still succeeds
-        pass
-    return {"symbol": sym, "path": location, **quality}
+    return _finalise_import(sym, path, tmp, quality, rows, bad, dupes)
 
 
 def quality_report(path: Path) -> dict[str, Any]:

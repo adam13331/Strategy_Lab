@@ -204,6 +204,12 @@ class RobustnessGate(BaseModel):
     overfitting: bool = True
     min_deflated_sharpe: float = Field(0.5, ge=0.0, le=1.0)
     max_pbo: float = Field(0.5, ge=0.0, le=1.0)
+    # White's Reality Check p-value over the parameter-neighbour family.
+    max_reality_check_p: float = Field(0.10, ge=0.0, le=1.0)
+    rc_bootstrap: int = Field(500, ge=50, le=5000)
+    # Rolling family check during generation over recent candidates.
+    rolling_window: int = Field(40, ge=5, le=500)
+    rolling_min_candidates: int = Field(20, ge=3, le=500)
 
 
 class Acceptance(BaseModel):

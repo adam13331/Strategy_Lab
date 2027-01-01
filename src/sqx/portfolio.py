@@ -16,13 +16,17 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from .bars import BARS
+from .instruments import infer as infer_instrument
 from .settings import bank_dir
+from .statistics import alpha_beta, block_bootstrap_drawdown
 from .store import store
 
 TRADING_DAYS = 252
 MAX_LEVERAGE = 2.0
 MAX_STRATEGIES = 200
 DEFAULT_BASE = 10000.0
+DAILY_CORR_MIN_OBS = 60
 
 
 # ------------------------------------------------------------------ data load
@@ -55,6 +59,108 @@ def _clamp(value: float, lo: float = 0.0, hi: float = 1.0) -> float:
     return max(lo, min(hi, value))
 
 
+def _symbol_daily_frame(symbol: str) -> pd.DataFrame | None:
+    """Daily OHLCV for a symbol: D1 bars if present, else M1 summed by day."""
+    if not symbol:
+        return None
+    frame = None
+    tf = "D1"
+    for tf in ("D1", "M1"):
+        try:
+            frame = BARS.read(symbol, tf)
+            break
+        except Exception:  # noqa: BLE001 - optional external data
+            frame = None
+    if (frame is None or frame.empty or "ts" not in frame.columns
+            or "close" not in frame.columns):
+        return None
+    out = frame.copy()
+    out["ts"] = pd.to_datetime(out["ts"])
+    out = out.set_index("ts").sort_index()
+    if tf != "D1":
+        agg = out[["open", "high", "low", "close"]].resample("1D").agg(
+            {"open": "first", "high": "max", "low": "min", "close": "last"})
+        if "volume" in out.columns:
+            agg["volume"] = pd.to_numeric(out["volume"], errors="coerce") \
+                .resample("1D").sum()
+        out = agg.dropna(subset=["close"])
+    out.index = pd.to_datetime(out.index).normalize()
+    return out[~out.index.duplicated(keep="last")]
+
+
+def _benchmark_series(symbol: str, index: pd.Index) -> pd.Series | None:
+    if not symbol:
+        return None
+    frame = _symbol_daily_frame(symbol)
+    if frame is None:
+        return None
+    close = pd.to_numeric(frame["close"], errors="coerce").dropna()
+    rets = close.pct_change().dropna()
+    target = pd.to_datetime(index).normalize()
+    aligned = rets.reindex(target)
+    if int(aligned.notna().sum()) < 20:
+        return None
+    aligned = aligned.fillna(0.0)
+    aligned.index = index
+    return aligned
+
+
+def _capacity_estimate(symbols: list[str],
+                       participation_rate: float = 0.01) -> dict[str, Any]:
+    """Simple liquidity capacity from average daily volume.
+
+    Volume is treated in instrument volume units.  The estimate is
+    ``ADV * participation_rate`` converted to account-currency notional via
+    contract size and last close.  It is a screening estimate, not a full
+    market-impact model.
+    """
+    rate = max(0.0001, min(0.5, float(participation_rate or 0.01)))
+    base = {"valid": False, "participation_rate": rate, "limited_by": None,
+            "capacity_volume": 0.0, "capacity_notional": 0.0,
+            "symbols": {}, "reason": None}
+    unique = sorted({str(s).upper() for s in symbols if str(s).strip()})
+    if not unique:
+        base["reason"] = "no symbols"
+        return base
+    details: dict[str, dict[str, float]] = {}
+    candidates: list[tuple[float, str]] = []
+    for sym in unique:
+        frame = _symbol_daily_frame(sym)
+        if frame is None or "volume" not in frame.columns:
+            base["reason"] = f"no daily volume for {sym}"
+            return base
+        vol = pd.to_numeric(frame["volume"], errors="coerce").dropna()
+        close = pd.to_numeric(frame["close"], errors="coerce").dropna()
+        if vol.empty or float(vol.mean()) <= 0 or close.empty or float(close.iloc[-1]) <= 0:
+            base["reason"] = f"no usable volume for {sym}"
+            return base
+        adv = float(vol.mean())
+        price = float(close.iloc[-1])
+        inst = infer_instrument(sym)
+        contract = float(inst.get("contract_size") or 1.0)
+        if inst.get("conversion") == "static":
+            contract *= float(inst.get("conversion_rate") or 1.0)
+        cap_volume = adv * rate
+        cap_notional = cap_volume * contract * price
+        details[sym] = {
+            "avg_daily_volume": round(adv, 2),
+            "last_price": round(price, 5),
+            "capacity_volume": round(cap_volume, 2),
+            "capacity_notional": round(cap_notional, 2),
+        }
+        candidates.append((cap_notional, sym))
+    best_notional, limited = min(candidates)
+    return {
+        "valid": True,
+        "participation_rate": rate,
+        "limited_by": limited,
+        "capacity_volume": details[limited]["capacity_volume"],
+        "capacity_notional": round(best_notional, 2),
+        "symbols": details,
+        "reason": None,
+    }
+
+
 # ------------------------------------------------------------------- metrics
 def _metrics(returns: pd.Series) -> dict[str, Any]:
     empty = {
@@ -64,6 +170,7 @@ def _metrics(returns: pd.Series) -> dict[str, Any]:
         "max_daily_loss": 0.0, "var95_daily": 0.0, "var95_monthly": 0.0,
         "best_day_share": 100.0, "active_days": 0, "last_6m_return": 0.0,
         "max_dd_6m": 0.0, "underwater_days": 0, "risk_stability": 0.0,
+        "expected_shortfall_daily": 0.0, "worst_window_60d": 0.0,
         "months": 0, "exposure": 1.0, "avg_corr": 0.0,
     }
     if len(returns) < 2:
@@ -89,6 +196,19 @@ def _metrics(returns: pd.Series) -> dict[str, Any]:
     var95_daily = max(0.0, -float(np.percentile(returns.to_numpy(), 5))) * 100.0
     var95_monthly = (max(0.0, -float(np.percentile(monthly.to_numpy(), 5))) * 100.0
                      if len(monthly) > 1 else 0.0)
+    tail_cut = float(np.percentile(returns.to_numpy(), 5))
+    tail = returns[returns <= tail_cut]
+    expected_shortfall = (max(0.0, -float(tail.mean())) * 100.0
+                          if len(tail) else 0.0)
+    if len(returns) > 60:
+        eqv = (1.0 + returns).cumprod().to_numpy()
+        base_window = np.where(eqv[:-60] == 0, np.nan, eqv[:-60])
+        ratios = eqv[60:] / base_window - 1.0
+        finite = ratios[np.isfinite(ratios)]
+        worst_window = (float(finite.min()) * 100.0 if finite.size
+                        else net * 100.0)
+    else:
+        worst_window = net * 100.0
     gross_profit = float(returns[returns > 0].sum())
     best_day_share = (float(returns.max()) / gross_profit * 100.0
                       if gross_profit > 1e-12 else 100.0)
@@ -136,6 +256,8 @@ def _metrics(returns: pd.Series) -> dict[str, Any]:
         "max_daily_loss": round(max_daily_loss, 2),
         "var95_daily": round(var95_daily, 2),
         "var95_monthly": round(var95_monthly, 2),
+        "expected_shortfall_daily": round(expected_shortfall, 2),
+        "worst_window_60d": round(worst_window, 2),
         "best_day_share": round(best_day_share, 1),
         "active_days": active_days,
         "last_6m_return": round(last_6m, 2),
@@ -203,24 +325,32 @@ def _objective_score(w: np.ndarray, mu: np.ndarray, cov: np.ndarray,
 
 
 def _optimize_weights(sub: pd.DataFrame, bounds: dict[str, tuple[float, float]],
-                      objective: str) -> dict[str, float]:
+                      objective: str,
+                      groups: dict[str, str] | None = None,
+                      group_caps: dict[str, float] | None = None
+                      ) -> dict[str, float]:
     """Projected-gradient optimizer with hard weight bounds and full investment."""
     ids = list(sub.columns)
     n = len(ids)
     if n == 0:
         return {}
     if n == 1:
+        if (group_caps and groups
+                and group_caps.get(groups.get(ids[0], ""), 1.0) < 1.0 - 1e-9):
+            raise ValueError("A single strategy cannot meet the symbol weight cap")
         return {ids[0]: 1.0}
     cov, _ = _shrunk_cov(sub)
     x = np.nan_to_num(sub[ids].to_numpy(dtype=float), nan=0.0,
                       posinf=0.0, neginf=0.0)
     mu = x.mean(axis=0) * TRADING_DAYS
     w = np.array(_project_weights(
-        ids, {sid: 1.0 / n for sid in ids}, bounds), dtype=float)
+        ids, {sid: 1.0 / n for sid in ids}, bounds, groups, group_caps),
+        dtype=float)
 
     def project(values: np.ndarray) -> np.ndarray:
         raw = {ids[i]: float(max(0.0, values[i])) for i in range(n)}
-        return np.array(_project_weights(ids, raw, bounds), dtype=float)
+        return np.array(_project_weights(
+            ids, raw, bounds, groups, group_caps), dtype=float)
 
     def gradient(vec: np.ndarray) -> np.ndarray:
         variance = max(float(vec @ cov @ vec), 1e-18)
@@ -257,7 +387,9 @@ def _optimize_weights(sub: pd.DataFrame, bounds: dict[str, tuple[float, float]],
 
 
 def _risk_parity_weights(sub: pd.DataFrame,
-                         bounds: dict[str, tuple[float, float]] | None = None
+                         bounds: dict[str, tuple[float, float]] | None = None,
+                         groups: dict[str, str] | None = None,
+                         group_caps: dict[str, float] | None = None
                          ) -> dict[str, float]:
     """Equal risk contribution weights from the shrunk covariance matrix."""
     ids = list(sub.columns)
@@ -265,6 +397,9 @@ def _risk_parity_weights(sub: pd.DataFrame,
     if n == 0:
         return {}
     if n == 1:
+        if (group_caps and groups
+                and group_caps.get(groups.get(ids[0], ""), 1.0) < 1.0 - 1e-9):
+            raise ValueError("A single strategy cannot meet the symbol weight cap")
         return {ids[0]: 1.0}
     cov, _ = _shrunk_cov(sub)
     diag = np.diag(cov)
@@ -287,7 +422,8 @@ def _risk_parity_weights(sub: pd.DataFrame,
             x = x / total
     if bounds:
         x = np.array(_project_weights(
-            ids, {sid: float(x[i]) for i, sid in enumerate(ids)}, bounds))
+            ids, {sid: float(x[i]) for i, sid in enumerate(ids)}, bounds,
+            groups, group_caps))
     return {sid: float(w) for sid, w in zip(ids, x)}
 
 
@@ -371,8 +507,84 @@ def _normalize_bounds(ids: list[str],
     return out
 
 
+def _group_caps_ok(ids: list[str], weights: dict[str, float] | list[float],
+                   groups: dict[str, str] | None,
+                   group_caps: dict[str, float] | None) -> bool:
+    if not groups or not group_caps:
+        return True
+    values = (weights if isinstance(weights, dict) else
+              {sid: float(weights[i]) for i, sid in enumerate(ids)})
+    totals: dict[str, float] = {}
+    for sid in ids:
+        g = groups.get(sid, "")
+        totals[g] = totals.get(g, 0.0) + float(values.get(sid, 0.0))
+    for g, cap in group_caps.items():
+        if totals.get(g, 0.0) > cap + 1e-6:
+            return False
+    return True
+
+
+def _enforce_group_caps(ids: list[str], w: list[float],
+                        lo: list[float], hi: list[float],
+                        groups: dict[str, str],
+                        group_caps: dict[str, float]) -> list[float]:
+    """Reduce over-cap groups and move the weight to strategies with room."""
+    w = list(w)
+    for _ in range(250):
+        for g, cap in group_caps.items():
+            members = [i for i, sid in enumerate(ids)
+                       if groups.get(sid, "") == g]
+            total = sum(w[i] for i in members)
+            if total > cap + 1e-12:
+                excess = total - cap
+                rooms = [w[i] - lo[i] for i in members]
+                room_total = sum(rooms)
+                if room_total > 1e-12:
+                    take = min(excess, room_total)
+                    for i, room in zip(members, rooms):
+                        if room > 0:
+                            w[i] -= take * (room / room_total)
+        diff = 1.0 - sum(w)
+        if diff > 1e-12:
+            for i, sid in enumerate(ids):
+                if diff <= 1e-12:
+                    break
+                room = hi[i] - w[i]
+                g = groups.get(sid, "")
+                if g in group_caps:
+                    used = sum(w[j] for j, other in enumerate(ids)
+                               if groups.get(other, "") == g)
+                    room = min(room, group_caps[g] - used)
+                if room > 1e-12:
+                    add = min(room, diff)
+                    w[i] += add
+                    diff -= add
+        elif diff < -1e-12:
+            for i in range(len(ids)):
+                if diff >= -1e-12:
+                    break
+                room = w[i] - lo[i]
+                if room > 1e-12:
+                    take = min(room, -diff)
+                    w[i] -= take
+                    diff += take
+        if (abs(1.0 - sum(w)) <= 1e-10
+                and _group_caps_ok(ids, w, groups, group_caps)):
+            break
+    if not _group_caps_ok(ids, w, groups, group_caps):
+        raise ValueError(
+            "max_symbol_weight cannot be met with the selected strategies; "
+            "raise it or add strategies from other symbols")
+    total = sum(w)
+    if total > 0 and abs(total - 1.0) > 1e-12:
+        w = [value / total for value in w]
+    return w
+
+
 def _project_weights(ids: list[str], raw: dict[str, float],
-                     bounds: dict[str, tuple[float, float]]) -> list[float]:
+                     bounds: dict[str, tuple[float, float]],
+                     groups: dict[str, str] | None = None,
+                     group_caps: dict[str, float] | None = None) -> list[float]:
     """Clamp and redistribute weights so they respect bounds and sum to 1."""
     n = len(ids)
     if not n:
@@ -413,16 +625,22 @@ def _project_weights(ids: list[str], raw: dict[str, float],
     total = sum(w)
     if total > 0 and abs(total - 1.0) > 1e-12:
         w = [value / total for value in w]
+    if groups and group_caps:
+        w = _enforce_group_caps(ids, w, lo, hi, groups, group_caps)
     return w
 
 
 def _equal_allowed(ids: list[str],
-                   bounds: dict[str, tuple[float, float]]) -> bool:
+                   bounds: dict[str, tuple[float, float]],
+                   groups: dict[str, str] | None = None,
+                   group_caps: dict[str, float] | None = None) -> bool:
     if not ids:
         return False
     target = 1.0 / len(ids)
-    return all(lo - 1e-9 <= target <= hi + 1e-9
-               for lo, hi in (bounds[sid] for sid in ids))
+    if not all(lo - 1e-9 <= target <= hi + 1e-9
+               for lo, hi in (bounds[sid] for sid in ids)):
+        return False
+    return _group_caps_ok(ids, {sid: target for sid in ids}, groups, group_caps)
 
 
 def _next_shuffled_weights(ids: list[str], w: list[float],
@@ -456,7 +674,7 @@ def _next_shuffled_weights(ids: list[str], w: list[float],
 
 def _correlation_clusters(ids: list[str], corr: pd.DataFrame,
                           threshold: float) -> list[list[str]]:
-    """Group strategies connected by strong absolute monthly correlation."""
+    """Group strategies connected by strong absolute daily correlation."""
     parent = {sid: sid for sid in ids}
 
     def find(x: str) -> str:
@@ -639,6 +857,39 @@ def simulate_prop(returns: pd.Series, balance: float,
 
 
 # ------------------------------------------------------------------- compose
+def _rebalance_cost(ddf: pd.DataFrame, weights: dict[str, float],
+                    cost_bps: float) -> dict[str, float]:
+    """Monthly rebalance turnover from weight drift, and its cost in percent."""
+    bps = max(0.0, float(cost_bps or 0.0))
+    base = {"annual_turnover": 0.0, "annual_cost_pct": 0.0,
+            "monthly_turnover": 0.0, "cost_bps": bps}
+    ids = [sid for sid in weights if sid in ddf.columns]
+    if bps <= 0 or not ids or len(ddf) < 2:
+        return base
+    monthly = ((1.0 + ddf[ids]).groupby(ddf.index.to_period("M")).prod()
+               - 1.0)
+    if len(monthly) < 2:
+        return base
+    target = pd.Series({sid: float(weights[sid]) for sid in ids})
+    turnover = 0.0
+    months = 0
+    for _, row in monthly.iterrows():
+        grown = target * (1.0 + row.reindex(ids).fillna(0.0))
+        total = float(grown.sum())
+        if total <= 0:
+            break
+        turnover += float((grown / total - target).abs().sum() / 2.0)
+        months += 1
+    per_month = turnover / max(1, months)
+    annual = per_month * 12.0
+    return {
+        "annual_turnover": round(annual, 4),
+        "annual_cost_pct": round(annual * bps / 100.0, 4),
+        "monthly_turnover": round(per_month, 4),
+        "cost_bps": bps,
+    }
+
+
 def _build_portfolios(daily: dict[str, pd.Series],
                       monthly: dict[str, pd.Series],
                       info: dict[str, dict[str, Any]], base: float, *,
@@ -654,6 +905,11 @@ def _build_portfolios(daily: dict[str, pd.Series],
                       weight_shuffles: int = 30,
                       exposure: float = 1.0,
                       use_vol_target: bool = False,
+                      max_p95_dd: float = 0.0,
+                      max_symbol_weight: float = 1.0,
+                      cost_bps: float = 0.0,
+                      benchmark_symbol: str = "",
+                      participation_rate: float = 0.01,
                       **_ignored: Any) -> dict[str, Any]:
     """Select low-correlation strategies and compare bounded weight sets."""
     if not daily:
@@ -662,7 +918,11 @@ def _build_portfolios(daily: dict[str, pd.Series],
 
     ids_all = list(daily)
     mdf = pd.concat(monthly, axis=1)
-    corr = mdf.corr(min_periods=min_months)
+    display_corr = mdf.corr(min_periods=min_months)
+    selection_frame = pd.concat(daily, axis=1)
+    min_daily_obs = max(10, min(DAILY_CORR_MIN_OBS,
+                                max(10, len(selection_frame) // 2)))
+    corr = selection_frame.corr(min_periods=min_daily_obs)
 
     def _corr(a: str, b: str) -> float:
         if a in corr.index and b in corr.columns:
@@ -681,7 +941,7 @@ def _build_portfolios(daily: dict[str, pd.Series],
                 return other, c
         return None
 
-    daily_frame = pd.concat(daily, axis=1).fillna(0.0)
+    daily_frame = selection_frame.fillna(0.0)
 
     # Correlation clusters: one leader per cluster first, then fill remaining
     # slots by marginal portfolio benefit (Sharpe + diversification ratio).
@@ -742,7 +1002,7 @@ def _build_portfolios(daily: dict[str, pd.Series],
             continue
         conflict = _conflict(sid, selected)
         if conflict:
-            info[sid]["reason"] = (f"monthly correlation {conflict[1]:.2f} "
+            info[sid]["reason"] = (f"daily correlation {conflict[1]:.2f} "
                                    f"with {conflict[0]}")
         else:
             info[sid]["reason"] = "not selected"
@@ -754,7 +1014,7 @@ def _build_portfolios(daily: dict[str, pd.Series],
             f"Only {len(selected)} strategies selected, need at least {min_strategies}")
 
     ddf = pd.concat({sid: daily[sid] for sid in selected}, axis=1).fillna(0.0)
-    selected_corr = mdf[selected].corr(min_periods=min_months)
+    selected_corr = corr.loc[selected, selected]
     avg_corr = _avg_pair_corr(selected_corr, selected)
 
     bounds = _normalize_bounds(selected, weight_bounds)
@@ -767,6 +1027,34 @@ def _build_portfolios(daily: dict[str, pd.Series],
     except (TypeError, ValueError):
         target_vol = 0.12
     target_shuffles = max(1, min(200, int(weight_shuffles or 30)))
+    try:
+        limit_pct = max(0.0, min(100.0, float(max_p95_dd or 0.0)))
+    except (TypeError, ValueError):
+        limit_pct = 0.0
+    try:
+        limit_cost = max(0.0, min(1000.0, float(cost_bps or 0.0)))
+    except (TypeError, ValueError):
+        limit_cost = 0.0
+    try:
+        limit_symbol = max(0.0, min(1.0, float(
+            1.0 if max_symbol_weight is None else max_symbol_weight)))
+    except (TypeError, ValueError):
+        limit_symbol = 1.0
+    groups = {sid: str(info.get(sid, {}).get("symbol") or "")
+              for sid in ids_all}
+    group_caps = ({sym: limit_symbol for sym in set(groups.values()) if sym}
+                  if 0.0 < limit_symbol < 1.0 - 1e-9 else {})
+    benchmark_series = (_benchmark_series(str(benchmark_symbol), ddf.index)
+                        if str(benchmark_symbol or "").strip() else None)
+    benchmark = {
+        "symbol": str(benchmark_symbol or "").strip().upper(),
+        "valid": benchmark_series is not None,
+        "reason": (None if benchmark_series is not None else
+                   ("no daily bars" if str(benchmark_symbol or "").strip()
+                    else "not set")),
+    }
+    capacity = _capacity_estimate([groups.get(sid, "") for sid in selected],
+                                  participation_rate)
 
     # Fit risk models on the first 70% and keep the last 30% as a holdout.
     split_idx = max(1, int(len(ddf) * 0.7))
@@ -786,23 +1074,70 @@ def _build_portfolios(daily: dict[str, pd.Series],
             if realized > 1e-12:
                 exposure_use = max(0.01, min(MAX_LEVERAGE,
                                            target_vol / realized))
-        rets = base_rets * exposure_use
+        # Cap the risk percentages so the p95 drawdown stays inside the limit:
+        # the trade-shuffle p95 is proportional to exposure, so scale exposure
+        # (weights and risk percentages follow it) until it fits.
+        shuffle: dict[str, Any] | None = None
+        capped = False
+        if limit_pct > 0:
+            for _ in range(5):
+                shuffle = _trade_shuffle(
+                    trades_by_id, selected, weights, exposure_use, base,
+                    strategy_bases, shuffle_rounds, seed)
+                if shuffle["valid"] and float(shuffle["p95"]) > 0:
+                    measure_pct = float(shuffle["p95"])
+                else:
+                    measure_pct = (float(_metrics(
+                        base_rets * exposure_use)["max_dd"]) * 100.0)
+                if measure_pct <= limit_pct:
+                    break
+                if exposure_use <= 0.01 + 1e-9:
+                    break
+                exposure_use = max(
+                    0.01, exposure_use * (limit_pct / measure_pct) * 0.97)
+                capped = True
+                shuffle = None
+            if shuffle is None:
+                shuffle = _trade_shuffle(
+                    trades_by_id, selected, weights, exposure_use, base,
+                    strategy_bases, shuffle_rounds, seed)
+        reb = _rebalance_cost(ddf[selected], weights, limit_cost)
+        daily_cost = (reb["annual_cost_pct"] / 100.0 / TRADING_DAYS
+                      if limit_cost > 0 else 0.0)
+        rets = base_rets * exposure_use - daily_cost
         metrics = _metrics(rets)
         metrics["exposure"] = round(float(exposure_use), 3)
+        if limit_cost > 0:
+            metrics["annual_turnover"] = round(reb["annual_turnover"], 3)
+            metrics["annual_cost_pct"] = round(reb["annual_cost_pct"], 3)
         metrics["trades"] = int(sum(
             (info[sid]["trades"] or 0) for sid in selected))
         metrics["avg_corr"] = round(avg_corr, 3)
         metrics["diversification_ratio"] = round(
             _diversification_ratio(weights, fit_ddf), 3)
+        metrics["p95_limit"] = round(limit_pct, 2)
+        metrics["p95_capped"] = bool(capped)
+        if benchmark_series is not None:
+            bm = alpha_beta(rets.to_numpy(),
+                            benchmark_series.reindex(rets.index).fillna(0.0).to_numpy())
+            if bm["valid"]:
+                metrics["alpha"] = bm["alpha"]
+                metrics["beta"] = bm["beta"]
+                metrics["tracking_error"] = bm["tracking_error"]
+                metrics["information_ratio"] = bm["information_ratio"]
         if use_vol_target:
             metrics["vol_target"] = round(target_vol * 100, 2)
         oos_metrics: dict[str, Any] = {}
         if len(oos_ddf) >= 10:
             oos_base = (oos_ddf[selected] * pd.Series(weights)).sum(axis=1)
-            om = _metrics(oos_base * exposure_use)
+            om = _metrics(oos_base * exposure_use - daily_cost)
             oos_metrics = {k: om[k] for k in (
                 "net_return", "ann_return", "ann_vol", "sharpe", "sortino",
                 "max_dd", "return_dd", "months")}
+        if shuffle is None:
+            shuffle = _trade_shuffle(
+                trades_by_id, selected, weights, exposure_use, base,
+                strategy_bases, shuffle_rounds, seed)
         return {
             "id": entry_id,
             "label": label,
@@ -812,10 +1147,9 @@ def _build_portfolios(daily: dict[str, pd.Series],
             "metrics": metrics,
             "oos_metrics": oos_metrics,
             "equity": _equity_points(rets),
-            "trade_shuffle": _trade_shuffle(
-                trades_by_id, selected, weights, exposure_use, base,
-                strategy_bases, shuffle_rounds, seed),
+            "trade_shuffle": shuffle,
             "prop": simulate_prop(rets, base, prop_rules, seed),
+            "capacity": capacity,
         }
 
     portfolios: list[dict[str, Any]] = []
@@ -835,17 +1169,20 @@ def _build_portfolios(daily: dict[str, pd.Series],
         portfolios.append(_entry(entry_id, label, method, weights, exp))
 
     base_weights = _project_weights(
-        selected, {sid: 1.0 / len(selected) for sid in selected}, bounds)
-    if _equal_allowed(selected, bounds):
+        selected, {sid: 1.0 / len(selected) for sid in selected}, bounds,
+        groups, group_caps)
+    if _equal_allowed(selected, bounds, groups, group_caps):
         add_weights("equal", "Equal weight (baseline)", "equal", base_weights)
 
-    rp = _risk_parity_weights(train_ddf, bounds)
+    rp = _risk_parity_weights(train_ddf, bounds, groups, group_caps)
     add_weights("risk_parity", "Risk parity (bounded)", "risk_parity",
                 [rp.get(sid, 0.0) for sid in selected])
-    mv = _optimize_weights(train_ddf, bounds, "min_variance")
+    mv = _optimize_weights(train_ddf, bounds, "min_variance",
+                           groups, group_caps)
     add_weights("min_variance", "Minimum variance (constrained)", "min_variance",
                 [mv.get(sid, 0.0) for sid in selected])
-    ms = _optimize_weights(train_ddf, bounds, "max_sharpe")
+    ms = _optimize_weights(train_ddf, bounds, "max_sharpe",
+                           groups, group_caps)
     add_weights("max_sharpe", "Maximum Sharpe (constrained)", "max_sharpe",
                 [ms.get(sid, 0.0) for sid in selected])
 
@@ -867,6 +1204,8 @@ def _build_portfolios(daily: dict[str, pd.Series],
                  for i, sid in enumerate(selected))
         if not ok or sum(values) <= 0:
             continue
+        if not _group_caps_ok(selected, values, groups, group_caps):
+            continue
         key = tuple(values)
         if key in seen:
             continue
@@ -877,8 +1216,17 @@ def _build_portfolios(daily: dict[str, pd.Series],
             f"shuffle_{shuffle_count}",
             f"Weight set {shuffle_count}", "shuffle", weights, exp))
 
+    if not portfolios:
+        raise ValueError(
+            "No weight set meets the symbol weight cap; raise it or add "
+            "strategies from other symbols")
     best = max(portfolios, key=lambda p: float(
         (p.get("metrics") or {}).get("sharpe") or -1e9))
+    best_exp = float((best.get("metrics") or {}).get("exposure") or exp)
+    best_rets = ((ddf[selected] * pd.Series(best["weights"])).sum(axis=1)
+                 * best_exp)
+    tail_risk = block_bootstrap_drawdown(
+        best_rets, block_size=10, rounds=400, seed=seed)
     months_index = mdf.index
     return {
         "base_balance": base,
@@ -897,6 +1245,8 @@ def _build_portfolios(daily: dict[str, pd.Series],
         "clusters": [[sid for sid in members if sid in daily]
                      for members in clusters],
         "avg_corr": round(avg_corr, 3),
+        "correlation_basis": "daily",
+        "correlation_min_obs": int(min_daily_obs),
         "correlation": {
             "ids": selected,
             "matrix": [[
@@ -904,11 +1254,36 @@ def _build_portfolios(daily: dict[str, pd.Series],
                 for b in selected
             ] for a in selected],
         },
+        "monthly_correlation": {
+            "ids": selected,
+            "matrix": [[
+                (round(float(display_corr.loc[a, b]), 3)
+                 if (a in display_corr.index and b in display_corr.columns
+                     and np.isfinite(display_corr.loc[a, b])) else None)
+                for b in selected
+            ] for a in selected],
+        },
+        "tail_risk": {
+            "method": "block_bootstrap_drawdown",
+            "basis": "daily_returns",
+            "portfolio_id": best["id"],
+            **tail_risk,
+        },
+        "benchmark": {
+            **benchmark,
+            "portfolio_id": best["id"],
+            "metrics": {k: best["metrics"].get(k) for k in (
+                "alpha", "beta", "tracking_error", "information_ratio")},
+        },
+        "capacity": capacity,
         "portfolios": portfolios,
         "best": best["id"],
         "weight_bounds": {sid: {"min": bounds[sid][0],
                                 "max": bounds[sid][1]} for sid in selected},
         "weight_shuffles": target_shuffles,
+        "max_p95_dd": round(limit_pct, 2),
+        "max_symbol_weight": round(limit_symbol, 4),
+        "cost_bps": round(limit_cost, 2),
         "prop_rules": normalize_prop_rules(prop_rules),
         "shuffle_rounds": max(50, min(20000, int(shuffle_rounds or 2000))),
     }
@@ -922,7 +1297,12 @@ def compose(bank_id: str, strategy_ids: list[str] | None = None,
             weight_bounds: dict[str, Any] | None = None,
             weight_shuffles: int = 30,
             exposure: float = 1.0,
-            use_vol_target: bool = False) -> dict[str, Any]:
+            use_vol_target: bool = False,
+            max_p95_dd: float = 20.0,
+            max_symbol_weight: float = 1.0,
+            cost_bps: float = 0.0,
+            benchmark_symbol: str = "",
+            participation_rate: float = 0.01) -> dict[str, Any]:
     bank = store.get_bank(bank_id)
     if not bank:
         raise ValueError("Strategy bank not found")
@@ -979,6 +1359,9 @@ def compose(bank_id: str, strategy_ids: list[str] | None = None,
         profile_rules=profile_rules,
         weight_bounds=weight_bounds, weight_shuffles=weight_shuffles,
         exposure=exposure, use_vol_target=use_vol_target,
+        max_p95_dd=max_p95_dd, max_symbol_weight=max_symbol_weight,
+        cost_bps=cost_bps, benchmark_symbol=benchmark_symbol,
+        participation_rate=participation_rate,
     )
     out["bank_id"] = bank_id
     out["bank_name"] = bank.get("name")

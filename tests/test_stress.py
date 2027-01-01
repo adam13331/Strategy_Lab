@@ -150,7 +150,7 @@ def test_stage_round_ranges_are_enforced():
     with pytest.raises(ValidationError):
         ShuffleStage(rounds=5001)
     with pytest.raises(ValidationError):
-        MonteCarloStage(rounds=499)
+        MonteCarloStage(rounds=9)
     with pytest.raises(ValidationError):
         MonteCarloStage(rounds=1001)
     with pytest.raises(ValidationError):
@@ -226,11 +226,13 @@ def test_shuffled_drawdowns_shape_and_zero_when_all_wins():
 
 def test_pipeline_runs_all_stages_and_survives_loose_thresholds():
     ctx = make_ctx(2000, phase=0.0)
-    alt = make_ctx(2000, phase=1.7, symbol="EURUSD")
+    # The alternate uses an instrument whose contract fits the synthetic
+    # ~100 price level (EURUSD's 100k contract would wipe the account out).
+    alt = make_ctx(2000, phase=1.7, symbol="XAUUSD")
     spec = make_spec(ctx)
     cfg = loose_config()
     with ThreadPoolExecutor(max_workers=2) as pool:
-        res = run_pipeline(spec, ctx, cfg, alternates=[("EURUSD", alt)],
+        res = run_pipeline(spec, ctx, cfg, alternates=[("XAUUSD", alt)],
                            pool=pool)
     assert res["baseline"]["trades"] > 0
     assert res["survival"] is True, res

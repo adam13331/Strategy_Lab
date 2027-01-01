@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS symbols (
     end_ts TIMESTAMP,
     tz_assumed VARCHAR,
     sha256 VARCHAR,
+    manifest_id VARCHAR,
     imported_at TIMESTAMP,
     quality_json VARCHAR
 );
@@ -135,6 +136,7 @@ CREATE TABLE IF NOT EXISTS strategies (
     metrics_is_json VARCHAR,
     metrics_oos_json VARCHAR,
     robustness_json VARCHAR,
+    provenance_json VARCHAR,
     score DOUBLE,
     correlation_max DOUBLE,
     nearest_id VARCHAR,
@@ -210,6 +212,15 @@ CREATE TABLE IF NOT EXISTS strategy_archives (
     snapshot_json VARCHAR,
     created_at TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS holdout_looks (
+    look_id VARCHAR PRIMARY KEY,
+    run_id VARCHAR,
+    bank_id VARCHAR,
+    strategy_id VARCHAR,
+    purpose VARCHAR,
+    detail_json VARCHAR,
+    created_at TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS banks (
     bank_id VARCHAR PRIMARY KEY,
     name VARCHAR,
@@ -232,6 +243,7 @@ CREATE TABLE IF NOT EXISTS bank_strategies (
     metrics_oos_json VARCHAR,
     metrics_all_json VARCHAR,
     robustness_json VARCHAR,
+    provenance_json VARCHAR,
     score DOUBLE,
     created_at TIMESTAMP,
     PRIMARY KEY (bank_id, strategy_id)
@@ -298,7 +310,7 @@ CREATE TABLE IF NOT EXISTS revalidations (
 """
 
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 7
 
 
 class Store:
@@ -344,7 +356,10 @@ class Store:
                 "ALTER TABLE instruments ADD COLUMN IF NOT EXISTS swap_short_per_lot DOUBLE",
                 "ALTER TABLE instruments ADD COLUMN IF NOT EXISTS swap_triple_day INTEGER",
                 "ALTER TABLE strategies ADD COLUMN IF NOT EXISTS robustness_json VARCHAR",
+                "ALTER TABLE strategies ADD COLUMN IF NOT EXISTS provenance_json VARCHAR",
+                "ALTER TABLE symbols ADD COLUMN IF NOT EXISTS manifest_id VARCHAR",
                 "ALTER TABLE bank_strategies ADD COLUMN IF NOT EXISTS robustness_json VARCHAR",
+                "ALTER TABLE bank_strategies ADD COLUMN IF NOT EXISTS provenance_json VARCHAR",
                 "ALTER TABLE runs ADD COLUMN IF NOT EXISTS config_hash VARCHAR",
                 "ALTER TABLE runs ADD COLUMN IF NOT EXISTS data_fingerprint VARCHAR",
             ):
@@ -377,11 +392,12 @@ class Store:
             self.conn.execute(
                 """INSERT OR REPLACE INTO symbols
                    (symbol, source_file, rows, start_ts, end_ts, tz_assumed,
-                    sha256, imported_at, quality_json)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, now(), ?)""",
+                    sha256, manifest_id, imported_at, quality_json)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, now(), ?)""",
                 [
                     kw["symbol"], kw["source_file"], kw["rows"], kw["start_ts"],
                     kw["end_ts"], kw.get("tz_assumed", "UTC"), kw.get("sha256"),
+                    kw.get("manifest_id"),
                     json.dumps(kw.get("quality", {})),
                 ],
             )
@@ -446,7 +462,8 @@ class Store:
     def symbols(self) -> list[dict[str, Any]]:
         rows = _rows(self._read().execute(
             "SELECT symbol, source_file, rows, start_ts, end_ts, tz_assumed,"
-            " imported_at, quality_json FROM symbols ORDER BY symbol"
+            " sha256, manifest_id, imported_at, quality_json"
+            " FROM symbols ORDER BY symbol"
         ))
         out = []
         for r in rows.to_dict("records"):
@@ -708,15 +725,16 @@ class Store:
                 """INSERT OR REPLACE INTO strategies
                    (strategy_id, run_id, spec_json, spec_hash, symbol, timeframe,
                     direction, metrics_is_json, metrics_oos_json,
-                    robustness_json, score, correlation_max, nearest_id,
-                    trades, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())""",
+                    robustness_json, provenance_json, score, correlation_max,
+                    nearest_id, trades, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())""",
                 [
                     row["strategy_id"], row["run_id"], json.dumps(row["spec"]),
                     row["spec_hash"], row["symbol"], row["timeframe"],
                     row["direction"], json.dumps(row["metrics_is"]),
                     json.dumps(row["metrics_oos"]),
-                    json.dumps(row.get("robustness") or {}), row["score"],
+                    json.dumps(row.get("robustness") or {}),
+                    json.dumps(row.get("provenance") or {}), row["score"],
                     row.get("correlation_max"), row.get("nearest_id"),
                     row["trades"],
                 ],
@@ -760,6 +778,70 @@ class Store:
             out.append(r)
         return out
 
+    # ---------------------------------------------------------------- holdout
+    def record_holdout_look(self, *, purpose: str, run_id: str = "",
+                            bank_id: str = "", strategy_id: str = "",
+                            detail: dict[str, Any] | None = None) -> str:
+        """Write one OOS (holdout) look to the audit ledger."""
+        look_id = "look_" + uuid.uuid4().hex[:12]
+        with self._lock:
+            self.conn.execute(
+                """INSERT INTO holdout_looks
+                   (look_id, run_id, bank_id, strategy_id, purpose,
+                    detail_json, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, now())""",
+                [look_id, run_id or None, bank_id or None,
+                 strategy_id or None, purpose, json.dumps(detail or {})],
+            )
+        return look_id
+
+    def count_holdout_looks(self, *, purpose: str | None = None,
+                            strategy_id: str | None = None,
+                            run_id: str | None = None,
+                            bank_id: str | None = None) -> int:
+        clauses: list[str] = []
+        args: list[Any] = []
+        for column, value in (("purpose", purpose),
+                              ("strategy_id", strategy_id),
+                              ("run_id", run_id), ("bank_id", bank_id)):
+            if value:
+                clauses.append(f"{column} = ?")
+                args.append(value)
+        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        row = self._read().execute(
+            f"SELECT count(*) FROM holdout_looks {where}", args).fetchone()
+        return int(row[0] or 0) if row else 0
+
+    def list_holdout_looks(self, *, purpose: str | None = None,
+                           strategy_id: str | None = None,
+                           run_id: str | None = None,
+                           limit: int = 200) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        args: list[Any] = []
+        for column, value in (("purpose", purpose),
+                              ("strategy_id", strategy_id),
+                              ("run_id", run_id)):
+            if value:
+                clauses.append(f"{column} = ?")
+                args.append(value)
+        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        rows = _rows(self._read().execute(
+            f"""SELECT * FROM holdout_looks {where}
+                ORDER BY created_at DESC LIMIT ?""",
+            args + [max(1, int(limit))]))
+        out: list[dict[str, Any]] = []
+        for r in rows.to_dict("records"):
+            r["detail"] = _json(r.pop("detail_json", None)) or {}
+            r["created_at"] = str(r.get("created_at"))
+            out.append(r)
+        return out
+
+    def holdout_counts(self) -> list[dict[str, Any]]:
+        rows = _rows(self._read().execute(
+            """SELECT purpose, count(*) AS looks FROM holdout_looks
+               GROUP BY purpose ORDER BY looks DESC"""))
+        return [dict(r) for r in rows.to_dict("records")]
+
     def list_strategies(self, run_id: str | None = None, limit: int = 500,
                         offset: int = 0) -> list[dict[str, Any]]:
         where, args = "", []
@@ -769,7 +851,8 @@ class Store:
         rows = _rows(self._read().execute(
             f"""SELECT strategy_id, run_id, spec_hash, symbol, timeframe,
                 direction, metrics_is_json, metrics_oos_json, robustness_json,
-                score, correlation_max, nearest_id, trades, created_at
+                provenance_json, score, correlation_max, nearest_id, trades,
+                created_at
                 FROM strategies {where}
                 ORDER BY score DESC NULLS LAST
                 LIMIT ? OFFSET ?""",
@@ -780,6 +863,7 @@ class Store:
             r["metrics_is"] = _json(r.pop("metrics_is_json"))
             r["metrics_oos"] = _json(r.pop("metrics_oos_json"))
             r["robustness"] = _json(r.pop("robustness_json", None)) or {}
+            r["provenance"] = _json(r.pop("provenance_json", None)) or {}
             r["created_at"] = str(r["created_at"])
             out.append(r)
         return out
@@ -995,15 +1079,16 @@ class Store:
                 """INSERT OR REPLACE INTO bank_strategies
                    (bank_id, strategy_id, source_run_id, spec_json, symbol,
                     timeframe, direction, metrics_is_json, metrics_oos_json,
-                    metrics_all_json, robustness_json, score, bank_group,
-                    created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())""",
+                    metrics_all_json, robustness_json, provenance_json, score,
+                    bank_group, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())""",
                 [bank_id, row["strategy_id"], row["source_run_id"],
                  json.dumps(row["spec"]), row["symbol"], row["timeframe"],
                  row["direction"], json.dumps(row.get("metrics_is", {})),
                  json.dumps(row.get("metrics_oos", {})),
                  json.dumps(row.get("metrics_all", {})),
                  json.dumps(row.get("robustness") or {}),
+                 json.dumps(row.get("provenance") or {}),
                  row.get("score", 0.0), g],
             )
             self.conn.execute(
@@ -1108,7 +1193,7 @@ class Store:
         rows = _rows(self._read().execute(
             """SELECT bank_id, strategy_id, source_run_id, symbol, timeframe,
                direction, metrics_is_json, metrics_oos_json, metrics_all_json,
-               robustness_json, score, bank_group, created_at
+               robustness_json, provenance_json, score, bank_group, created_at
                FROM bank_strategies
                WHERE bank_id = ? ORDER BY score DESC NULLS LAST
                LIMIT ? OFFSET ?""", [bank_id, limit, offset]))
@@ -1118,6 +1203,7 @@ class Store:
             r["metrics_oos"] = _json(r.pop("metrics_oos_json"))
             r["metrics_all"] = _json(r.pop("metrics_all_json"))
             r["robustness"] = _json(r.pop("robustness_json", None)) or {}
+            r["provenance"] = _json(r.pop("provenance_json", None)) or {}
             grp = r.get("bank_group")
             r["group"] = grp
             r["created_at"] = str(r["created_at"])
@@ -1137,6 +1223,7 @@ class Store:
         r["metrics_oos"] = _json(r.pop("metrics_oos_json"))
         r["metrics_all"] = _json(r.pop("metrics_all_json"))
         r["robustness"] = _json(r.pop("robustness_json", None)) or {}
+        r["provenance"] = _json(r.pop("provenance_json", None)) or {}
         grp = r.get("bank_group")
         r["group"] = grp
         r["created_at"] = str(r["created_at"])
@@ -1391,6 +1478,7 @@ class Store:
         r["metrics_is"] = _json(r.pop("metrics_is_json"))
         r["metrics_oos"] = _json(r.pop("metrics_oos_json"))
         r["robustness"] = _json(r.pop("robustness_json", None)) or {}
+        r["provenance"] = _json(r.pop("provenance_json", None)) or {}
         r["created_at"] = str(r["created_at"])
         return r
 

@@ -18,7 +18,48 @@ type ComposeBody = {
   exposure: number;
   prop_rules: PropRules;
   shuffle_rounds: number;
+  max_p95_dd: number;
+  max_symbol_weight: number;
+  cost_bps: number;
+  benchmark_symbol: string;
+  participation_rate: number;
 };
+
+type ComposeSnapshot = {
+  result: Composed | null;
+  composing: boolean;
+  error: string | null;
+};
+
+/* The composed result lives in a module store so leaving the page and coming
+   back keeps the portfolio.  A compose call that is still running when the
+   page unmounts writes its result here, and the next mount shows it. */
+let composeSnapshot: ComposeSnapshot = { result: null, composing: false, error: null };
+const composeListeners = new Set<() => void>();
+function setComposeSnapshot(patch: Partial<ComposeSnapshot>) {
+  composeSnapshot = { ...composeSnapshot, ...patch };
+  composeListeners.forEach((fn) => fn());
+}
+
+type CachedForm = {
+  selected: string[];
+  bounds: Record<string, WeightBound>;
+  exposure: number;
+  useVolTarget: boolean;
+  volTarget: number;
+  maxCorr: number;
+  minStrategies: number;
+  maxStrategies: number;
+  weightShuffles: number;
+  propRules: PropRules;
+  shuffleRounds: number;
+  maxP95Dd: number;
+  maxSymbolWeight: number;
+  costBps: number;
+  benchmarkSymbol: string;
+  participationRate: number;
+};
+let cachedForm: CachedForm | null = null;
 
 const DEFAULT_PROP: PropRules = {
   profit_target_pct: 10,
@@ -34,24 +75,33 @@ const DEFAULT_PROP: PropRules = {
 export function PortfolioPage({ onRunMt5 }: {
   onRunMt5?: (payload: PortfolioRunPayload) => void;
 }) {
+  const cached = cachedForm;
   const [rows, setRows] = useState<PermanentStrategy[]>([]);
   const [rowsLoading, setRowsLoading] = useState(true);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [bounds, setBounds] = useState<Record<string, WeightBound>>({});
-  const [exposure, setExposure] = useState(1);
-  const [useVolTarget, setUseVolTarget] = useState(false);
-  const [volTarget, setVolTarget] = useState(12);
+  const [selected, setSelected] = useState<string[]>(cached?.selected ?? []);
+  const [bounds, setBounds] = useState<Record<string, WeightBound>>(cached?.bounds ?? {});
+  const [exposure, setExposure] = useState(cached?.exposure ?? 1);
+  const [useVolTarget, setUseVolTarget] = useState(cached?.useVolTarget ?? false);
+  const [volTarget, setVolTarget] = useState(cached?.volTarget ?? 12);
 
-  const [maxCorr, setMaxCorr] = useState(0.5);
-  const [minStrategies, setMinStrategies] = useState(1);
-  const [maxStrategies, setMaxStrategies] = useState(12);
-  const [weightShuffles, setWeightShuffles] = useState(30);
-  const [propRules, setPropRules] = useState<PropRules>(DEFAULT_PROP);
-  const [shuffleRounds, setShuffleRounds] = useState(2000);
-  const [composing, setComposing] = useState(false);
-  const [result, setResult] = useState<Composed | null>(null);
+  const [maxCorr, setMaxCorr] = useState(cached?.maxCorr ?? 0.5);
+  const [minStrategies, setMinStrategies] = useState(cached?.minStrategies ?? 1);
+  const [maxStrategies, setMaxStrategies] = useState(cached?.maxStrategies ?? 12);
+  const [weightShuffles, setWeightShuffles] = useState(cached?.weightShuffles ?? 30);
+  const [propRules, setPropRules] = useState<PropRules>(cached?.propRules ?? DEFAULT_PROP);
+  const [shuffleRounds, setShuffleRounds] = useState(cached?.shuffleRounds ?? 2000);
+  const [maxP95Dd, setMaxP95Dd] = useState(cached?.maxP95Dd ?? 20);
+  const [maxSymbolWeight, setMaxSymbolWeight] = useState(
+    cached?.maxSymbolWeight ?? 100);
+  const [costBps, setCostBps] = useState(cached?.costBps ?? 0);
+  const [benchmarkSymbol, setBenchmarkSymbol] = useState(
+    cached?.benchmarkSymbol ?? "");
+  const [participationRate, setParticipationRate] = useState(
+    cached?.participationRate ?? 1);
+  const [composing, setComposing] = useState(composeSnapshot.composing);
+  const [result, setResult] = useState<Composed | null>(composeSnapshot.result);
   const [exporting, setExporting] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(composeSnapshot.error);
 
   async function loadStrategies() {
     setRowsLoading(true);
@@ -67,6 +117,29 @@ export function PortfolioPage({ onRunMt5 }: {
   }
 
   useEffect(() => { loadStrategies(); }, []);
+
+  useEffect(() => {
+    const sync = () => {
+      setResult(composeSnapshot.result);
+      setComposing(composeSnapshot.composing);
+      setError(composeSnapshot.error);
+    };
+    composeListeners.add(sync);
+    sync();
+    return () => { composeListeners.delete(sync); };
+  }, []);
+
+  useEffect(() => {
+    cachedForm = {
+      selected, bounds, exposure, useVolTarget, volTarget, maxCorr,
+      minStrategies, maxStrategies, weightShuffles, propRules,
+      shuffleRounds, maxP95Dd, maxSymbolWeight, costBps,
+      benchmarkSymbol, participationRate,
+    };
+  }, [selected, bounds, exposure, useVolTarget, volTarget, maxCorr,
+      minStrategies, maxStrategies, weightShuffles, propRules,
+      shuffleRounds, maxP95Dd, maxSymbolWeight, costBps,
+      benchmarkSymbol, participationRate]);
 
   function defaultBound(id: string): WeightBound {
     setBounds((cur) => cur[id] ? cur : { ...cur, [id]: { min: 0, max: 100 } });
@@ -95,7 +168,7 @@ export function PortfolioPage({ onRunMt5 }: {
 
   async function compose() {
     if (!selected.length) { setError("Select at least one strategy"); return; }
-    setComposing(true); setError(null); setResult(null);
+    setComposeSnapshot({ composing: true, error: null, result: null });
     try {
       const body: ComposeBody = {
         strategy_ids: selected,
@@ -112,12 +185,18 @@ export function PortfolioPage({ onRunMt5 }: {
         exposure,
         prop_rules: propRules,
         shuffle_rounds: shuffleRounds,
+        max_p95_dd: maxP95Dd,
+        max_symbol_weight: maxSymbolWeight / 100,
+        cost_bps: costBps,
+        benchmark_symbol: benchmarkSymbol.trim(),
+        participation_rate: participationRate / 100,
       };
       const r = await api.post<Composed, ComposeBody>(
         "/api/portfolio/compose-permanent", body);
-      setResult(r);
-    } catch (e) { setError(String(e)); }
-    setComposing(false);
+      setComposeSnapshot({ result: r, composing: false, error: null });
+    } catch (e) {
+      setComposeSnapshot({ composing: false, error: String(e) });
+    }
   }
 
   async function exportEa(p: Portfolio) {
@@ -245,6 +324,14 @@ export function PortfolioPage({ onRunMt5 }: {
         exposure={exposure} setExposure={setExposure}
         useVolTarget={useVolTarget} setUseVolTarget={setUseVolTarget}
         volTarget={volTarget} setVolTarget={setVolTarget}
+        maxP95Dd={maxP95Dd} setMaxP95Dd={setMaxP95Dd}
+        maxSymbolWeight={maxSymbolWeight}
+        setMaxSymbolWeight={setMaxSymbolWeight}
+        costBps={costBps} setCostBps={setCostBps}
+        benchmarkSymbol={benchmarkSymbol}
+        setBenchmarkSymbol={setBenchmarkSymbol}
+        participationRate={participationRate}
+        setParticipationRate={setParticipationRate}
         composing={composing} canCompose={selected.length > 0}
         onCompose={() => { compose(); }} />
 

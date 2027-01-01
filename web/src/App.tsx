@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { api, setUnauthorizedHandler } from "./api";
-import { ErrorBox, Icon } from "./components";
+import { ErrorBoundary, ErrorBox, Icon } from "./components";
 import { LoginPage, type AuthStatus } from "./pages/Login";
 import type { Config, IndicatorDef, RunInfo, SymbolInfo } from "./types";
 import { Overview } from "./pages/Overview";
@@ -209,6 +209,7 @@ export default function App() {
       <main className="main">
         {error && <div className="global-error"><ErrorBox error={error} /></div>}
 
+        <ErrorBoundary key={page}>
         {page === "overview" && (
           <Overview symbols={symbols} runs={runs} go={go} openRun={openRun} />
         )}
@@ -253,6 +254,7 @@ export default function App() {
             onProof={openProof} />
         )}
         {page === "settings" && <SettingsPage key="settings" />}
+        </ErrorBoundary>
       </main>
     </div>
   );

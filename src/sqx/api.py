@@ -613,6 +613,13 @@ def stress_defaults(source_run_id: str = "", strategy_id: str = "") -> dict[str,
 @app.post("/api/stress")
 def create_stress(req: StressRequest) -> dict[str, Any]:
     try:
+        from .holdout import take_look as _holdout_look
+        _holdout_look(
+            "stress", run_id=req.config.source_run_id or "",
+            detail={"strategies": list(req.config.strategy_ids or [])})
+    except Exception:  # noqa: BLE001 - the ledger must not block a stress run
+        pass
+    try:
         return stress_manager.start(req.config, req.name, clear_banks=req.clear_banks)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(400, str(exc)) from exc
@@ -846,6 +853,10 @@ def export_strategy_ea(bank_id: str | None = None, strategy_id: str = "") -> Res
         rec = store.get_strategy(strategy_id)
     if not rec:
         raise HTTPException(404, "Strategy not found")
+    from .provenance import missing as missing_provenance
+    lack = missing_provenance(rec.get("provenance"))
+    if lack:
+        raise HTTPException(409, "Provenance missing: " + ", ".join(lack))
     from .mql5_ea import build_ea
 
     indicator_dir = ""
@@ -1172,6 +1183,10 @@ def export_strategy(strategy_id: str) -> dict[str, Any]:
                 break
     if not rec:
         raise HTTPException(404, "Strategy not found")
+    from .provenance import missing as missing_provenance
+    lack = missing_provenance(rec.get("provenance"))
+    if lack:
+        raise HTTPException(409, "Provenance missing: " + ", ".join(lack))
     return {
         "strategy_id": rec.get("strategy_id", strategy_id),
         "spec": rec.get("spec"),
@@ -1182,6 +1197,7 @@ def export_strategy(strategy_id: str) -> dict[str, Any]:
         "metrics_oos": rec.get("metrics_oos", {}),
         "metrics_all": rec.get("metrics_all", {}),
         "score": rec.get("score", 0.0),
+        "provenance": rec.get("provenance") or {},
     }
 
 
@@ -1201,6 +1217,10 @@ def import_strategy(req: ImportStrategyRequest) -> dict[str, Any]:
     if (bank.get("group") == "hall_of_fame"
             and store.get_bank_strategy(bank_id, sid)):
         raise HTTPException(409, f"Strategy {sid} is already in the Hall of Fame")
+    from .provenance import provenance_for
+    prov = s.get("provenance") or provenance_for(
+        s.get("spec") or {}, symbol=s.get("symbol"),
+        timeframe=s.get("timeframe"))
     store.add_bank_strategy(bank_id, {
         "strategy_id": sid,
         "source_run_id": s.get("source_run_id", "imported"),
@@ -1212,6 +1232,7 @@ def import_strategy(req: ImportStrategyRequest) -> dict[str, Any]:
         "metrics_oos": s.get("metrics_oos", {}),
         "metrics_all": s.get("metrics_all", {}),
         "score": s.get("score", 0.0),
+        "provenance": prov,
         "group": "hall_of_fame" if bank_id.startswith("bank_hof") else None,
     })
     return {"bank_id": bank_id, "strategy_id": sid}
@@ -1522,6 +1543,11 @@ def portfolio_compose_permanent(req: PermanentPortfolioRequest) -> dict[str, Any
             weight_bounds=req.weight_bounds,
             weight_shuffles=req.weight_shuffles,
             use_vol_target=req.use_vol_target,
+            max_p95_dd=max(0.0, min(100.0, req.max_p95_dd)),
+            max_symbol_weight=max(0.0, min(1.0, req.max_symbol_weight)),
+            cost_bps=max(0.0, min(1000.0, req.cost_bps)),
+            benchmark_symbol=req.benchmark_symbol,
+            participation_rate=max(0.0001, min(0.5, req.participation_rate)),
         )
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(400, str(exc)) from exc
@@ -1641,6 +1667,11 @@ def portfolio_compose(req: PortfolioRequest) -> dict[str, Any]:
             weight_bounds=req.weight_bounds,
             weight_shuffles=req.weight_shuffles,
             exposure=min(2.0, max(0.01, req.exposure)),
+            max_p95_dd=max(0.0, min(100.0, req.max_p95_dd)),
+            max_symbol_weight=max(0.0, min(1.0, req.max_symbol_weight)),
+            cost_bps=max(0.0, min(1000.0, req.cost_bps)),
+            benchmark_symbol=req.benchmark_symbol,
+            participation_rate=max(0.0001, min(0.5, req.participation_rate)),
         )
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(400, str(exc)) from exc
@@ -1876,10 +1907,43 @@ def validation_walk_forward(payload: dict[str, Any] | None = None) -> dict[str, 
                               precision=(spec.get("meta") or {}).get("precision"))
     cfg = WalkForwardConfig(**(payload.get("config") or {}))
     seed = int(payload.get("seed", 2026))
+    from .holdout import HoldoutLimitError, take_look
+    try:
+        take_look("walk_forward", strategy_id=sid,
+                  bank_id=payload.get("bank_id") or "",
+                  detail={"seed": seed})
+    except HoldoutLimitError as exc:
+        raise HTTPException(409, str(exc)) from exc
     try:
         report = (matrix(spec, ctx, cfg=cfg, seed=seed)
                   if payload.get("matrix")
                   else walk_forward(spec, ctx, cfg, seed=seed))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    report["strategy_id"] = sid
+    return report
+
+
+@app.post("/api/validation/cpcv")
+def validation_cpcv(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Score one strategy across purged CPCV splits (in-sample only by default)."""
+    from .cpcv import cpcv_report
+    payload = payload or {}
+    sid = payload.get("strategy_id")
+    if not sid:
+        raise HTTPException(400, "strategy_id is required")
+    spec, symbol, timeframe = _validation_target(sid, payload.get("bank_id"))
+    ctx = _validation_context(
+        symbol, timeframe, int(payload.get("oos_pct", 40)),
+        precision=(spec.get("meta") or {}).get("precision"))
+    try:
+        report = cpcv_report(
+            spec, ctx,
+            groups=int(payload.get("groups", 6)),
+            test_groups=int(payload.get("test_groups", 2)),
+            purge_days=int(payload.get("purge_days", 2)),
+            seed=int(payload.get("seed", 2026)),
+            use_holdout=bool(payload.get("use_holdout", False)))
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     report["strategy_id"] = sid
@@ -1907,6 +1971,25 @@ def validation_revalidate(payload: dict[str, Any] | None = None) -> dict[str, An
         return res
     except ValueError as exc:
         raise HTTPException(404, str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - holdout budget refusal
+        from .holdout import HoldoutLimitError
+        if isinstance(exc, HoldoutLimitError):
+            raise HTTPException(409, str(exc)) from exc
+        raise
+
+
+@app.get("/api/holdout/looks")
+def holdout_looks(strategy_id: str | None = None, purpose: str | None = None,
+                  limit: int = 200) -> list[dict[str, Any]]:
+    return store.list_holdout_looks(
+        purpose=purpose, strategy_id=strategy_id,
+        limit=min(1000, max(1, limit)))
+
+
+@app.get("/api/holdout/summary")
+def holdout_summary() -> dict[str, Any]:
+    from .holdout import summary
+    return summary()
 
 
 @app.get("/api/validation/revalidations")

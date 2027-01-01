@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import deque
 import json
 import logging
 import secrets
@@ -25,7 +26,8 @@ from .snapshots import config_hash, data_fingerprint
 from .store import store
 from .strategy import (GenerateConfig, all_exit_conditions, sample_strategy,
                        spec_hash)
-from .validation import evaluate as validate_result, quick_checks
+from .validation import (evaluate as validate_result,
+                         generation_statistical_gate, quick_checks)
 
 LIVE_STATUSES = ("queued", "running", "stopping")
 
@@ -439,6 +441,9 @@ class RunManager:
                 st.accepted = len(accepted_ids)
                 st.funnel["accepted"] = len(accepted_ids)
             pending_attempts: list[tuple] = []
+            rolling_window = max(5, min(500, int(getattr(
+                cfg.acceptance.robustness, "rolling_window", 40) or 40)))
+            rolling_history: deque[dict[int, float]] = deque(maxlen=rolling_window)
             import contextlib
             import queue
             import threading
@@ -705,12 +710,26 @@ class RunManager:
                                 qc = quick_checks(spec, contexts[sym], result,
                                                   cfg.split.quick_checks,
                                                   seed=int(h[:8], 16))
+                                returns = is_daily_returns(
+                                    result["daily_eq"], result["day_ts"],
+                                    result["split_day"])
+                                if returns:
+                                    rolling_history.append(returns)
+                                stat_gate = generation_statistical_gate(
+                                    result, cfg.acceptance.robustness, attempt,
+                                    list(rolling_history))
                                 if not qc["passed"]:
                                     failed = [c["name"] for c in qc["checks"]
                                               if not c.get("passed")]
                                     reason = "quick:" + ",".join(failed)
                                     with st.lock:
                                         st.funnel["quick_fail"] += 1
+                                elif not stat_gate["passed"]:
+                                    reason = "robust:" + str(
+                                        stat_gate.get("reason")
+                                        or "deflated_sharpe")
+                                    with st.lock:
+                                        st.funnel["robust_fail"] += 1
                                 else:
                                     # Robustness testing lives in the stress
                                     # pipeline, not in generation.  Only the
@@ -722,9 +741,6 @@ class RunManager:
                                     # checks are deterministic; correlation is
                                     # one vectorised pass over the accepted
                                     # in-sample returns.
-                                    returns = is_daily_returns(
-                                        result["daily_eq"], result["day_ts"],
-                                        result["split_day"])
                                     div = (tracker.check(
                                         spec, returns,
                                         int(is_m.get("trades") or 0))
@@ -851,6 +867,7 @@ class RunManager:
                             },
                             "score": rec.get("score", 0.0),
                             "robustness": rec.get("robustness") or {},
+                            "provenance": rec.get("provenance") or {},
                             "group": "initial_generation",
                         })
             except Exception:  # noqa: BLE001
@@ -863,6 +880,16 @@ class RunManager:
                 st.finished_at = time.time()
             store.update_run(st.run_id, status=final, finished_at=datetime.now(),
                              stats_json=json.dumps(st.stats()))
+            try:
+                from .holdout import take_look as _holdout_look
+                _holdout_look(
+                    "generation", run_id=st.run_id,
+                    detail={"attempts": st.attempts,
+                            "accepted": len(accepted_ids),
+                            "target": cfg.target_accepted,
+                            "oos_use": "gate"})
+            except Exception:  # noqa: BLE001 - the ledger must not stop a run
+                pass
             _run_event(st.run_id, "info", "finish",
                        f"Finished {final}: {st.accepted} accepted after {st.attempts} attempts")
             try:
@@ -920,6 +947,16 @@ class RunManager:
         eq.to_parquet(rdir / f"{sid}_equity.parquet", index=False)
         pd.DataFrame(result["trades"]).to_parquet(rdir / f"{sid}_trades.parquet", index=False)
         (rdir / f"{sid}_spec.json").write_text(json.dumps(spec, indent=2))
+        from .provenance import provenance_for
+        run_rec = store.get_run(st.run_id) or {}
+        prov = provenance_for(
+            spec, symbol=spec["symbol"], timeframe=spec["timeframe"],
+            seed=st.config.seed,
+            data_snapshot_id=str(run_rec.get("data_fingerprint") or ""),
+            gap_fill=(result.get("fill_mode") == "gap"),
+            extra={"cost_model": result.get("cost_model") or {
+                "version": "1"},
+                "execution_model": result.get("execution_model") or {}})
         store.insert_strategy({
             "strategy_id": sid,
             "run_id": st.run_id,
@@ -933,6 +970,7 @@ class RunManager:
             "score": _score(result["metrics_is"], result["metrics_oos"], spec,
                             st.config.acceptance.complexity_penalty, None),
             "robustness": {"passed": True, "checks": [], "skipped": True},
+            "provenance": prov,
             "correlation_max": corr_max,
             "nearest_id": nearest,
             "trades": len(result["trades"]),

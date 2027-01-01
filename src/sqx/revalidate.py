@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .engine import Context, IndicatorCache, load_context, run_backtest
+from .holdout import HoldoutLimitError, take_look
 from .runtime import load_runtime
 from .store import store
 from .strategy import Acceptance, Session, SplitPlan
@@ -99,6 +100,8 @@ def revalidate_strategy(strategy_id: str, bank_id: str | None = None,
         raise ValueError(f"Unknown strategy: {strategy_id}")
     spec = record.get("spec") or {}
     previous = record.get("metrics_oos") or {}
+    take_look("revalidation", strategy_id=strategy_id, bank_id=bank_id or "",
+              detail={"oos_pct": kwargs.get("oos_pct", 40)})
     result = revalidate_spec(spec, record.get("symbol") or spec.get("symbol"),
                              record.get("timeframe") or spec.get("timeframe"),
                              previous=previous, **kwargs)
@@ -140,10 +143,18 @@ def revalidate_bank(bank_id: str, limit: int | None = None,
         symbol = row.get("symbol") or spec.get("symbol")
         timeframe = row.get("timeframe") or spec.get("timeframe")
         try:
+            take_look("revalidation",
+                      strategy_id=row.get("strategy_id") or "",
+                      bank_id=bank_id,
+                      detail={"oos_pct": spec_kwargs.get("oos_pct", 40)})
             return revalidate_spec(spec, symbol, timeframe,
                                    previous=row.get("metrics_oos") or {},
                                    split=split, ctx=contexts[(symbol, timeframe)],
                                    **spec_kwargs)
+        except HoldoutLimitError as exc:
+            return {"strategy_id": row.get("strategy_id"), "bank_id": bank_id,
+                    "symbol": symbol, "timeframe": timeframe,
+                    "status": "blocked", "accepted": False, "reason": str(exc)}
         except Exception as exc:  # noqa: BLE001 - one bad row must not stop the bank
             return {"strategy_id": row.get("strategy_id"), "bank_id": bank_id,
                     "symbol": symbol, "timeframe": timeframe,

@@ -82,6 +82,7 @@ def build_dossier(strategy_id: str, bank_id: str | None = None
         "metrics_oos": rec.get("metrics_oos") or {},
         "metrics_all": rec.get("metrics_all") or {},
         "robustness": rec.get("robustness") or {},
+        "provenance": rec.get("provenance") or {},
         "spec": spec,
         "created_at": rec.get("created_at"),
     }
@@ -113,6 +114,10 @@ def archive_strategy(strategy_id: str, name: str | None = None,
     gen = dossier["generation"]
     rec, found_bank = _find_strategy(strategy_id, bank_id)
     spec = gen.get("spec") or {}
+    from .provenance import missing as missing_provenance
+    lack = missing_provenance(gen.get("provenance"))
+    if lack:
+        raise ValueError("Provenance missing: " + ", ".join(lack))
     archive_id = "arc_" + uuid.uuid4().hex[:10]
     permanent_bank = store.ensure_hall_of_fame()
     if store.get_bank_strategy(permanent_bank, strategy_id):
@@ -129,6 +134,7 @@ def archive_strategy(strategy_id: str, name: str | None = None,
         "metrics_oos": gen.get("metrics_oos", {}),
         "metrics_all": gen.get("metrics_all", {}),
         "robustness": gen.get("robustness", {}),
+        "provenance": gen.get("provenance", {}),
         "score": gen.get("score", 0.0),
         "group": "hall_of_fame",
     })

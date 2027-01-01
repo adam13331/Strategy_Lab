@@ -76,6 +76,8 @@ export function rejectionLabel(key: string, cfg?: Config): string {
       return `Robustness failed: parameter Sharpe drop over ${rob.max_parameter_sharpe_drop_pct ?? 40}%`;
     case "robust:pbo":
       return `Robustness failed: overfitting PBO over ${rob.max_pbo ?? 0.5}`;
+    case "robust:reality_check_p":
+      return `Robustness failed: reality-check p-value over ${rob.max_reality_check_p ?? 0.1}`;
     case "robust:cost_sharpe_drop_pct":
       return `Robustness failed: stress Sharpe drop over ${rob.max_cost_sharpe_drop_pct ?? 50}%`;
     case "robust:cost_profitable":

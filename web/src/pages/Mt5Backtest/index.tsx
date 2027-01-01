@@ -1,6 +1,6 @@
 import React from "react";
 import { api, dur, pct } from "../../api";
-import { Badge, Empty, ErrorBox, Field, Loading, Num, PageHeader, Section, Seg, Tabs, Toggle } from "../../components";
+import { Badge, Empty, ErrorBoundary, ErrorBox, Field, Loading, Num, PageHeader, Section, Seg, Tabs, Toggle } from "../../components";
 import type { BankInfo, Mt5ResultRow, Mt5Run } from "../../types";
 import { Mt5Detail } from "./Results";
 
@@ -660,8 +660,10 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
               )}
 
               {detailId && runId && (
-                <Mt5Detail runId={runId} strategyId={detailId}
-                  onClose={() => setDetailId(null)} />
+                <ErrorBoundary key={`${runId}:${detailId}`} title="Could not show the details for this strategy.">
+                  <Mt5Detail runId={runId} strategyId={detailId}
+                    onClose={() => setDetailId(null)} />
+                </ErrorBoundary>
               )}
             </Section>
           )}

@@ -175,6 +175,37 @@ def walkforward(strategy_id: str, bank_id: Optional[str] = None,
                    f"oos_net={oos.get('net_return')} eff={w.get('efficiency')}")
 
 
+@app.command("registry-export")
+def registry_export(path: Optional[str] = None,
+                    run_id: Optional[str] = None) -> None:
+    """Export accepted strategies for review."""
+    from .registry import export_registry
+    res = export_registry(path, run_id=run_id)
+    typer.echo(f"exported {res['count']} strategies ({res['runs']} runs) to {res['path']}")
+
+
+@app.command("registry-import")
+def registry_import(path: str) -> None:
+    """Import a registry export back into the store."""
+    from .registry import import_registry
+    res = import_registry(path)
+    typer.echo(f"imported {res['count']}/{res['strategies']} strategies")
+
+
+@app.command("replay")
+def replay(strategy_id: str, bank_id: Optional[str] = None,
+           oos_pct: int = 40) -> None:
+    """Re-run one stored strategy and compare it with the stored metrics."""
+    from .replay import replay_strategy
+    res = replay_strategy(strategy_id, bank_id, oos_pct=oos_pct)
+    status = "match" if res["matched"] else "mismatch"
+    typer.echo(f"{strategy_id}: {status} ({len(res['checks'])} checks)")
+    for check in res["failed"]:
+        typer.echo(f"  {check['segment']}:{check['metric']} "
+                   f"recorded={check['recorded']} replayed={check['replayed']} "
+                   f"diff={check['difference']} tol={check['tolerance']}")
+
+
 @app.command("revalidate")
 def revalidate(bank_id: str, limit: Optional[int] = None,
                oos_pct: int = 40, no_quick_checks: bool = False) -> None:

@@ -172,6 +172,11 @@ class PortfolioRequest(BaseModel):
     weight_bounds: dict[str, Any] = {}
     weight_shuffles: int = 30
     exposure: float = 1.0
+    max_p95_dd: float = 20.0
+    max_symbol_weight: float = 1.0
+    cost_bps: float = 0.0
+    benchmark_symbol: str = ""
+    participation_rate: float = 0.01
 
 
 class ValidateSpecRequest(BaseModel):
@@ -239,6 +244,11 @@ class PermanentPortfolioRequest(BaseModel):
     prop_rules: dict[str, Any] = {}
     shuffle_rounds: int = 2000
     seed: int = 2026
+    max_p95_dd: float = 20.0
+    max_symbol_weight: float = 1.0
+    cost_bps: float = 0.0
+    benchmark_symbol: str = ""
+    participation_rate: float = 0.01
 
 
 class PermanentPortfolioExportRequest(BaseModel):

@@ -8,7 +8,16 @@ export interface Acceptance {
   min_oos_is_sharpe?: number;
   min_oos_is_return_dd?: number;
   min_oos_is_profit_factor?: number;
+  two_oos_windows?: boolean;
+  min_oos_half_return?: number;
   complexity_penalty?: number;
+  robustness?: RobustnessGate;
+  diversification?: Diversification;
+}
+
+export interface ArchiveRequest {
+  name?: string | null;
+  bank_id?: string | null;
 }
 
 export interface BlockRandomizeStage {
@@ -37,6 +46,15 @@ export interface DegradeExecutionStage {
   min_profitable_pct?: number;
 }
 
+export interface Diversification {
+  enabled?: boolean;
+  max_correlation?: number;
+  min_trades?: number;
+  near_duplicate?: boolean;
+  family_cap?: number;
+  family_cap_pct?: number;
+}
+
 export interface EntryOrders {
   types?: ("market" | "limit" | "stop")[];
   max_orders?: number;
@@ -63,21 +81,6 @@ export interface Gates {
   max_drawdown_pct?: number;
   min_profit_factor?: number;
   min_win_rate?: number;
-}
-
-export interface RuleComplexity {
-  min?: number;
-  max?: number;
-}
-
-export interface Rules {
-  entry?: RuleComplexity;
-  exit?: RuleComplexity;
-  entry_long?: RuleComplexity | null;
-  entry_short?: RuleComplexity | null;
-  exit_long?: RuleComplexity | null;
-  exit_short?: RuleComplexity | null;
-  max_shift?: number;
 }
 
 export interface GenerateConfig {
@@ -128,9 +131,26 @@ export interface ImportStrategyRequest {
   strategy: Record<string, unknown>;
 }
 
+export interface IndicatorParityRequest {
+  indicator: string;
+  symbol?: string;
+  timeframe?: string;
+  from_date?: string;
+  to_date?: string;
+  params?: Record<string, unknown>;
+  data_symbol?: string;
+  terminal?: string;
+  csv_path?: string;
+  abs_tol?: number;
+  rel_tol?: number;
+  warmup_bars?: number;
+  model?: number;
+  wait?: number;
+}
+
 export interface IndicatorSetting {
-  weight?: number;
   enabled?: boolean;
+  weight?: number;
   params?: Record<string, ParamRange>;
 }
 
@@ -144,6 +164,10 @@ export interface InstrumentUpdate {
   commission_per_lot?: number | null;
   spread_pips?: number | null;
   slippage_pips?: number | null;
+  swap_long_per_lot?: number | null;
+  swap_short_per_lot?: number | null;
+  swap_triple_day?: number | null;
+  market_hours?: Record<string, unknown> | null;
   quote_currency?: string | null;
   account_currency?: string | null;
   conversion?: string | null;
@@ -163,6 +187,32 @@ export interface MonteCarloStage {
   method?: "block_bootstrap" | "garch";
   block_size?: number;
   min_profitable_pct?: number;
+}
+
+export interface Mt5BacktestRequest {
+  path?: string;
+  bank_id?: string;
+  strategy_ids?: string[];
+  name?: string | null;
+  symbol?: string;
+  data_symbol?: string;
+  model?: number;
+  from_date?: string;
+  to_date?: string;
+  deposit?: number;
+  leverage?: string;
+  lots?: number;
+  use_strategy_sizing?: boolean;
+  spread_pips?: number;
+  slippage_pips?: number;
+  commission_per_lot?: number;
+  server_offset_hours?: number;
+  tolerances?: Record<string, number>;
+  timeout_sec?: number;
+  launch?: boolean;
+  login?: string;
+  password?: string;
+  server?: string;
 }
 
 export interface Mt5BuildRequest {
@@ -194,9 +244,11 @@ export interface Mt5PortfolioRequest {
   strategy_ids?: string[];
   max_corr?: number;
   vol_target?: number;
+  use_vol_target?: boolean;
   min_months?: number;
   min_strategies?: number;
   max_strategies?: number;
+  profile_rules?: Record<string, unknown>;
 }
 
 export interface Mt5TesterRequest {
@@ -224,11 +276,11 @@ export interface OptimizeBody {
 }
 
 export interface ParamRange {
-  mode?: "random" | "fixed";
-  value?: number | null;
   min: number;
   max: number;
   step?: number;
+  mode?: "random" | "fixed";
+  value?: number | null;
 }
 
 export interface ParameterStage {
@@ -239,6 +291,36 @@ export interface ParameterStage {
   max_sharpe_drop_pct?: number;
   max_profit_factor_drop_pct?: number;
   min_profitable_pct?: number;
+}
+
+export interface PermanentPortfolioExportRequest {
+  strategy_ids?: string[];
+  weights?: Record<string, number>;
+  exposure?: number;
+  path?: string;
+}
+
+export interface PermanentPortfolioRequest {
+  strategy_ids?: string[];
+  max_corr?: number;
+  vol_target?: number;
+  min_months?: number;
+  min_strategies?: number;
+  max_strategies?: number;
+  profile_rules?: Record<string, unknown>;
+  weights?: Record<string, number>;
+  weight_bounds?: Record<string, unknown>;
+  weight_shuffles?: number;
+  exposure?: number;
+  use_vol_target?: boolean;
+  prop_rules?: Record<string, unknown>;
+  shuffle_rounds?: number;
+  seed?: number;
+  max_p95_dd?: number;
+  max_symbol_weight?: number;
+  cost_bps?: number;
+  benchmark_symbol?: string;
+  participation_rate?: number;
 }
 
 export interface Policy {
@@ -255,6 +337,33 @@ export interface Policy {
   atr_mult_step?: number;
 }
 
+export interface PortfolioBacktestRequest {
+  strategy_ids?: string[];
+  weights?: Record<string, number>;
+  exposure?: number;
+  label?: string;
+  path?: string;
+  symbol?: string;
+  data_symbol?: string;
+  model?: number;
+  from_date?: string;
+  to_date?: string;
+  deposit?: number;
+  leverage?: string;
+  lots?: number;
+  use_strategy_sizing?: boolean;
+  spread_pips?: number;
+  slippage_pips?: number;
+  commission_per_lot?: number;
+  server_offset_hours?: number;
+  tolerances?: Record<string, number>;
+  timeout_sec?: number;
+  launch?: boolean;
+  login?: string;
+  password?: string;
+  server?: string;
+}
+
 export interface PortfolioExportRequest {
   bank_id?: string;
   strategy_ids?: string[];
@@ -266,9 +375,19 @@ export interface PortfolioRequest {
   strategy_ids?: string[];
   max_corr?: number;
   vol_target?: number;
+  use_vol_target?: boolean;
   min_months?: number;
   min_strategies?: number;
   max_strategies?: number;
+  profile_rules?: Record<string, unknown>;
+  weight_bounds?: Record<string, unknown>;
+  weight_shuffles?: number;
+  exposure?: number;
+  max_p95_dd?: number;
+  max_symbol_weight?: number;
+  cost_bps?: number;
+  benchmark_symbol?: string;
+  participation_rate?: number;
 }
 
 export interface PriceCostStage {
@@ -323,15 +442,101 @@ export interface RetestRequest {
   name?: string | null;
 }
 
+export interface RetesterRunRequest {
+  strategy_id: string;
+  bank_id?: string;
+  symbol?: string;
+  timeframe?: string;
+  params?: Record<string, number>;
+  sizing?: string;
+  fixed_lot?: number | null;
+  risk_percent?: number | null;
+  lot_per_10k?: number | null;
+  fixed_risk_money?: number | null;
+  balance?: number | null;
+  leverage?: number | null;
+  spread_pips?: number | null;
+  slippage_pips?: number | null;
+  commission_per_lot?: number | null;
+  oos_pct?: number;
+  shuffle_rounds?: number;
+  target_dd_pct?: number;
+  seed?: number;
+}
+
+export interface RetesterSaveRequest {
+  strategy_id: string;
+  bank_id?: string;
+  symbol?: string;
+  timeframe?: string;
+  params?: Record<string, number>;
+  sizing?: string;
+  fixed_lot?: number | null;
+  risk_percent?: number | null;
+  lot_per_10k?: number | null;
+  fixed_risk_money?: number | null;
+  balance?: number | null;
+  leverage?: number | null;
+  spread_pips?: number | null;
+  slippage_pips?: number | null;
+  commission_per_lot?: number | null;
+  oos_pct?: number;
+  name: string;
+}
+
 export interface Risk {
-  sizing?: "fixed_lot" | "risk_percent";
+  sizing?: "fixed_lot" | "risk_percent" | "lot_per_10k" | "fixed_risk";
   fixed_lot?: number;
   risk_percent?: number;
+  lot_per_10k?: number;
+  fixed_risk_money?: number;
   leverage?: number;
   balance?: number;
   spread_pips?: number;
   commission_per_lot?: number;
   slippage_pips?: number;
+}
+
+export interface RobustnessGate {
+  enabled?: boolean;
+  walk_forward?: boolean;
+  wf_is_days?: number;
+  wf_oos_days?: number;
+  wf_candidates?: number;
+  wf_jitter_pct?: number;
+  min_wf_efficiency?: number;
+  min_wf_profitable_pct?: number;
+  stress?: boolean;
+  parameter_rounds?: number;
+  parameter_perturb_pct?: number;
+  max_parameter_sharpe_drop_pct?: number;
+  min_parameter_profitable_pct?: number;
+  cost_multiplier?: number;
+  max_cost_sharpe_drop_pct?: number;
+  shuffle_rounds?: number;
+  max_shuffle_p95_dd_multiple?: number;
+  overfitting?: boolean;
+  min_deflated_sharpe?: number;
+  max_pbo?: number;
+  max_reality_check_p?: number;
+  rc_bootstrap?: number;
+  rolling_window?: number;
+  rolling_min_candidates?: number;
+}
+
+export interface RuleComplexity {
+  min?: number;
+  max?: number;
+}
+
+export interface Rules {
+  entry?: RuleComplexity;
+  exit?: RuleComplexity;
+  entry_long?: RuleComplexity | null;
+  entry_short?: RuleComplexity | null;
+  exit_long?: RuleComplexity | null;
+  exit_short?: RuleComplexity | null;
+  max_shift?: number;
 }
 
 export interface RunRequest {
@@ -353,6 +558,13 @@ export interface SettingsRequest {
   workers?: number;
   clear_cache_after_run?: boolean;
   rust_only?: boolean;
+  notify_enabled?: boolean;
+  notify_telegram_token?: string;
+  notify_telegram_chat_id?: string;
+  notify_generation?: boolean;
+  notify_accept?: boolean;
+  notify_stress?: boolean;
+  notify_mt5?: boolean;
 }
 
 export interface ShuffleStage {
@@ -396,6 +608,7 @@ export interface StressConfig {
   bank_name?: string | null;
   seed?: number;
   strategy_ids?: string[] | null;
+  adaptive_rounds?: boolean;
   parameter?: ParameterStage;
   price_cost?: PriceCostStage;
   shuffle?: ShuffleStage;

@@ -4,9 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
+from .settings import DATA_DIR
 from .store import store
+
+MANIFEST_DIR = DATA_DIR / "manifests"
 
 
 def config_hash(config: dict[str, Any]) -> str:
@@ -24,6 +29,7 @@ def data_fingerprint(config: dict[str, Any]) -> str:
         rec = store.symbol(sym) or {}
         parts["symbols"].append({
             "symbol": sym,
+            "manifest_id": rec.get("manifest_id"),
             "sha256": rec.get("sha256"),
             "rows": rec.get("rows"),
             "end_ts": str(rec.get("end_ts")),
@@ -52,3 +58,56 @@ def data_fingerprint(config: dict[str, Any]) -> str:
     raw = json.dumps(parts, sort_keys=True, separators=(",", ":"),
                      default=str)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def write_data_manifest(
+    symbol: str,
+    source_file: str,
+    sha256: str,
+    rows: int,
+    start: Any,
+    end: Any,
+    quality: dict[str, Any] | None = None,
+    *,
+    directory: Path | None = None,
+) -> dict[str, Any]:
+    """Write one immutable manifest for an imported dataset.
+
+    The manifest id is derived from the source hash, row counts and dates, so
+    an identical import produces the same id.
+    """
+    core = {
+        "symbol": str(symbol).upper(),
+        "source_file": str(source_file),
+        "sha256": str(sha256),
+        "rows": int(rows),
+        "start": str(start),
+        "end": str(end),
+        "quality": quality or {},
+    }
+    raw = json.dumps(core, sort_keys=True, separators=(",", ":"), default=str)
+    manifest_id = "ds_" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
+    record = {
+        "manifest_id": manifest_id,
+        **core,
+        "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    folder = Path(directory) if directory is not None else MANIFEST_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{manifest_id}.json"
+    if not path.exists():
+        path.write_text(json.dumps(record, indent=2, default=str))
+    return record
+
+
+def get_data_manifest(
+    manifest_id: str, *, directory: Path | None = None,
+) -> dict[str, Any] | None:
+    folder = Path(directory) if directory is not None else MANIFEST_DIR
+    path = folder / f"{manifest_id}.json"
+    if not path.is_file():
+        return None
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None

@@ -204,11 +204,23 @@ def oos_quality(metrics: dict[str, Any] | None) -> tuple[float, dict[str, float]
     return weighted / total, parts
 
 
+def seed_multiplier(seed_report: dict[str, Any] | None) -> float:
+    """Score multiplier from a seed-robustness report (1.0 when absent)."""
+    if not seed_report or seed_report.get("skipped"):
+        return 1.0
+    spread = clamp01(seed_report.get("spread"))
+    mult = 1.0 - 0.5 * spread
+    if not seed_report.get("passed", True):
+        mult *= 0.5
+    return mult
+
+
 def score_strategy(is_metrics: dict[str, Any] | None,
                    oos_metrics: dict[str, Any] | None,
                    spec: dict[str, Any] | None = None,
                    complexity_penalty: float = 0.02,
-                   robustness: dict[str, Any] | None = None) -> float:
+                   robustness: dict[str, Any] | None = None,
+                   seed_report: dict[str, Any] | None = None) -> float:
     """Total promotion score (0..100) from the out-of-sample metrics.
 
     - The score uses OOS Sharpe, profit factor, return / max drawdown and the
@@ -221,7 +233,7 @@ def score_strategy(is_metrics: dict[str, Any] | None,
     oos_q, _ = oos_quality(oos_metrics)
     base = 100.0 * oos_q
     robust = robustness_score(robustness)
-    score = base * (0.5 + 0.5 * robust)
+    score = base * (0.5 + 0.5 * robust) * seed_multiplier(seed_report)
     extra_rules = max(0, _rule_count(spec) - 1) if spec is not None else 0
     score -= float(complexity_penalty) * 100.0 * extra_rules
     return round(max(0.0, score), 4)
@@ -231,7 +243,8 @@ def score_breakdown(is_metrics: dict[str, Any] | None,
                     oos_metrics: dict[str, Any] | None,
                     spec: dict[str, Any] | None = None,
                     complexity_penalty: float = 0.02,
-                    robustness: dict[str, Any] | None = None) -> dict[str, Any]:
+                    robustness: dict[str, Any] | None = None,
+                    seed_report: dict[str, Any] | None = None) -> dict[str, Any]:
     """Human-readable parts behind ``score_strategy``."""
     is_q, is_parts = segment_quality(is_metrics)
     oos_q, oos_parts = oos_quality(oos_metrics)
@@ -244,11 +257,15 @@ def score_breakdown(is_metrics: dict[str, Any] | None,
         "oos_quality": round(oos_q, 4),
         "base": round(base, 4),
         "robustness": round(robust, 4),
+        "seed_spread": (round(float(seed_report.get("spread") or 0.0), 4)
+                        if seed_report and not seed_report.get("skipped")
+                        else 0.0),
+        "seed_multiplier": round(seed_multiplier(seed_report), 4),
         "complexity_penalty": round(pen, 4),
         "is_parts": is_parts,
         "oos_parts": oos_parts,
         "score": score_strategy(is_metrics, oos_metrics, spec,
-                                complexity_penalty, robustness),
+                                complexity_penalty, robustness, seed_report),
     }
 
 

@@ -776,20 +776,35 @@ export function DataTable<T>({ columns, rows, rowKey, loading, loadingText, empt
 }
 
 /* ------------------------------------------------------------------ monthly heatmap */
+function parseMonth(ts: string): { year: number; month: number } | null {
+  const text = String(ts ?? "");
+  const m = text.match(/^(\d{4})-(\d{1,2})/);
+  if (m) {
+    const year = Number(m[1]);
+    const month = Number(m[2]);
+    if (year > 1900 && month >= 1 && month <= 12) return { year, month };
+  }
+  const d = new Date(text);
+  if (Number.isNaN(d.getTime())) return null;
+  return { year: d.getFullYear(), month: d.getMonth() + 1 };
+}
+
 export function MonthlyHeatmap({ equity, label }: {
   equity: { ts: string; value?: number; equity?: number }[];
   label?: string;
 }) {
   const data = React.useMemo(() => {
-    const pts = (equity || []).map((e) => ({
-      ts: new Date(String(e.ts)),
-      v: Number(e.value ?? e.equity ?? 0),
-    })).filter((p) => !Number.isNaN(p.ts.getTime()));
-    pts.sort((a, b) => a.ts.getTime() - b.ts.getTime());
+    const pts = (Array.isArray(equity) ? equity : []).map((e) => {
+      const month = parseMonth(e?.ts);
+      const raw = e?.value ?? e?.equity;
+      const v = Number(raw);
+      return month && Number.isFinite(v) ? { year: month.year, month: month.month, v } : null;
+    }).filter((p): p is { year: number; month: number; v: number } => p !== null);
+    pts.sort((a, b) => (a.year - b.year) || (a.month - b.month));
     // last value per month
     const monthEnd: Record<string, number> = {};
     for (const p of pts) {
-      const key = `${p.ts.getFullYear()}-${String(p.ts.getMonth() + 1).padStart(2, "0")}`;
+      const key = `${p.year}-${String(p.month).padStart(2, "0")}`;
       monthEnd[key] = p.v;
     }
     const keys = Object.keys(monthEnd).sort();
@@ -809,7 +824,21 @@ export function MonthlyHeatmap({ equity, label }: {
       const m = Number(k.slice(5, 7)) - 1;
       grid[y][m] = rets[k] ?? null;
     }
-    return { grid, years: [...years].sort() };
+    // compound the displayed monthly returns for each year
+    const yearGrowth: Record<string, number | null> = {};
+    for (const y of years) {
+      let growth = 1;
+      let any = false;
+      for (let mi = 0; mi < 12; mi++) {
+        const v = grid[y][mi];
+        if (v !== null && v !== undefined) {
+          growth *= 1 + v / 100;
+          any = true;
+        }
+      }
+      yearGrowth[y] = any ? (growth - 1) * 100 : null;
+    }
+    return { grid, years: [...years].sort(), yearGrowth };
   }, [equity]);
 
   const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
@@ -821,13 +850,16 @@ export function MonthlyHeatmap({ equity, label }: {
     return v >= 0 ? `rgba(90, 170, 120, ${alpha})` : `rgba(200, 90, 90, ${alpha})`;
   }
 
+  const cell = (v: number | null) => v === null
+    ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`;
+
   if (!data.years.length) return <div className="empty-chart">No monthly data</div>;
   return (
     <div style={{ overflowX: "auto" }}>
       {label && <div className="small muted" style={{ marginBottom: 6 }}>{label}</div>}
       <table className="table" style={{ fontSize: 11 }}>
         <thead>
-          <tr><th>Year</th>{months.map((m) => <th key={m}>{m}</th>)}</tr>
+          <tr><th>Year</th>{months.map((m) => <th key={m}>{m}</th>)}<th>Year %</th></tr>
         </thead>
         <tbody>
           {data.years.map((y) => (
@@ -837,14 +869,43 @@ export function MonthlyHeatmap({ equity, label }: {
                 const v = data.grid[y][mi];
                 return (
                   <td key={mi} style={{ background: color(v), textAlign: "center" }} className="mono">
-                    {v === null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`}
+                    {cell(v)}
                   </td>
                 );
               })}
+              <td style={{ background: color(data.yearGrowth[y]), textAlign: "center", fontWeight: 600 }} className="mono">
+                {cell(data.yearGrowth[y])}
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
     </div>
   );
+}
+
+/* Shows a readable message when a screen throws during render, so the app
+   does not go blank and the user can retry or move to another page. */
+export class ErrorBoundary extends React.Component<
+  { children: React.ReactNode; title?: string },
+  { error: Error | null }
+> {
+  constructor(props: { children: React.ReactNode; title?: string }) {
+    super(props);
+    this.state = { error: null };
+  }
+  static getDerivedStateFromError(error: Error) { return { error }; }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="callout">
+          <b>{this.props.title || "Something went wrong on this screen."}</b>{" "}
+          <span className="muted mono">{String(this.state.error?.message || this.state.error)}</span>
+          <button className="btn small" style={{ marginLeft: 12 }}
+            onClick={() => this.setState({ error: null })}>Try again</button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
 }

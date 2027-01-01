@@ -27,6 +27,24 @@ const fmtNum = (v: any, digits = 2) =>
     ? "—" : Number(v).toLocaleString(undefined, {
         minimumFractionDigits: digits, maximumFractionDigits: digits });
 
+const safePct = (v: any, digits = 2) => {
+  if (v === null || v === undefined || v === "") return "—";
+  const n = Number(v);
+  return Number.isFinite(n) ? pct(n, digits) : "—";
+};
+
+const safeTime = (ts: any) => {
+  const n = Number(ts);
+  if (!Number.isFinite(n) || n <= 0) return "—";
+  const d = new Date(n * 1000);
+  return Number.isNaN(d.getTime()) ? "—" : d.toISOString().slice(0, 16).replace("T", " ");
+};
+
+const listOf = (v: any): any[] => (Array.isArray(v) ? v : []);
+const textOf = (v: any) =>
+  v === null || v === undefined ? "—"
+    : typeof v === "object" ? JSON.stringify(v) : String(v);
+
 export function Mt5Detail({ runId, strategyId, onClose }: {
   runId: string; strategyId: string; onClose: () => void;
 }) {
@@ -42,7 +60,11 @@ export function Mt5Detail({ runId, strategyId, onClose }: {
     setLifecycle(null);
     setArchive(null);
     api.get<Mt5DetailType>(`/api/mt5/backtest/${runId}/strategy/${strategyId}`)
-      .then((d) => { if (alive) setDetail(d); })
+      .then((d) => {
+        if (!alive) return;
+        if (d) setDetail(d);
+        else setError("No result for that strategy yet");
+      })
       .catch((e) => { if (alive) setError(String(e)); });
     api.get<any>(`/api/strategies/${encodeURIComponent(strategyId)}/lifecycle`)
       .then((d) => { if (alive) setLifecycle(d); })
@@ -65,16 +87,30 @@ export function Mt5Detail({ runId, strategyId, onClose }: {
   if (error) return <ErrorBox error={error} />;
   if (!detail) return <Loading what="Loading parity detail" />;
 
-  const parity = detail.parity || {};
-  const summary = detail.summary || {};
-  const counts = parity.counts || {};
-  const metrics: any[] = Object.values(summary.metrics || {});
-  const equity: { ts: string; py: number; mt5: number }[] = summary.equity || [];
-  const mismatches: any[] = parity.mismatches || [];
-  const rules = detail.rules;
-  const portfolio = (summary as any).portfolio as
-    | { label?: string; strategies?: string[]; weights?: Record<string, number>; exposure?: number }
-    | undefined;
+  const parity = (detail.parity && typeof detail.parity === "object") ? detail.parity : {};
+  const summary = (detail.summary && typeof detail.summary === "object") ? detail.summary : {};
+  const counts = (parity.counts && typeof parity.counts === "object") ? parity.counts : {};
+  const metrics: any[] = summary.metrics && typeof summary.metrics === "object"
+    ? Object.values(summary.metrics).filter((m: any) => m && typeof m === "object")
+    : [];
+  const equity: { ts: string; py: number; mt5: number }[] = listOf(summary.equity);
+  const mismatches: any[] = listOf(parity.mismatches)
+    .filter((m: any) => m && typeof m === "object");
+  const rules = (detail.rules && typeof detail.rules === "object") ? detail.rules : null;
+  const longRules = listOf(rules?.long);
+  const shortRules = listOf(rules?.short);
+  const exitRules = listOf(rules?.exits);
+  const exitLongRules = listOf(rules?.exits_long);
+  const exitShortRules = listOf(rules?.exits_short);
+  const stressRows = listOf(lifecycle?.stress);
+  const archiveObj = (archive && typeof archive === "object") ? archive : null;
+  const rawPortfolio = (summary as any).portfolio;
+  const portfolio = (rawPortfolio && typeof rawPortfolio === "object")
+    ? rawPortfolio as
+      { label?: string; strategies?: string[]; weights?: Record<string, number>; exposure?: number }
+    : undefined;
+  const portfolioWeights = (portfolio?.weights && typeof portfolio.weights === "object")
+    ? Object.entries(portfolio.weights) : [];
 
   return (
     <div style={{ marginTop: 22 }}>
@@ -89,7 +125,7 @@ export function Mt5Detail({ runId, strategyId, onClose }: {
           {detail.verdict && (
             <Badge tone={detail.verdict === "pass" ? "good" : "bad"}>{detail.verdict}</Badge>
           )}
-          <Badge tone="accent">similarity {pct(detail.similarity ?? null, 1)}</Badge>
+          <Badge tone="accent">similarity {safePct(detail.similarity, 1)}</Badge>
           <button className="btn small" onClick={saveRecord} disabled={archiving}>
             {archiving ? "Saving…" : "Save permanent record"}
           </button>
@@ -97,11 +133,11 @@ export function Mt5Detail({ runId, strategyId, onClose }: {
         </div>
       </div>
 
-      {archive && (
+      {archiveObj && (
         <div className="callout">
-          Saved <span className="mono">{archive.archive_id}</span> permanently
+          Saved <span className="mono">{String(archiveObj.archive_id ?? "")}</span> permanently
           {" "}and added to the Hall of Fame bank
-          {" "}<span className="mono">{archive.bank_id}</span>.
+          {" "}<span className="mono">{String(archiveObj.bank_id ?? "")}</span>.
         </div>
       )}
       {detail.error && <ErrorBox error={detail.error} />}
@@ -111,9 +147,9 @@ export function Mt5Detail({ runId, strategyId, onClose }: {
         <Section title="Portfolio composition"
           subtitle={`One multi-strategy EA with exposure ${fmt(portfolio.exposure ?? 1, 2)}×.`}>
           <div className="chips">
-            {Object.entries(portfolio.weights || {}).map(([sid, w]) => (
+            {portfolioWeights.map(([sid, w]) => (
               <Badge key={sid} tone="neutral">
-                {sid.slice(-8)} · {pct((w || 0) * 100, 1)}
+                {String(sid).slice(-8)} · {safePct((Number(w) || 0) * 100, 1)}
               </Badge>
             ))}
           </div>
@@ -125,34 +161,34 @@ export function Mt5Detail({ runId, strategyId, onClose }: {
         {rules ? (
           <>
             <div className="rules">
-              {rules.long?.length > 0 && (
+              {longRules.length > 0 && (
                 <div><span className="rule-side long">LONG</span>
-                  <ul>{rules.long.map((x, i) => <li key={i}>{x}</li>)}</ul></div>
+                  <ul>{longRules.map((x, i) => <li key={i}>{textOf(x)}</li>)}</ul></div>
               )}
-              {rules.short?.length > 0 && (
+              {shortRules.length > 0 && (
                 <div><span className="rule-side short">SHORT</span>
-                  <ul>{rules.short.map((x, i) => <li key={i}>{x}</li>)}</ul></div>
+                  <ul>{shortRules.map((x, i) => <li key={i}>{textOf(x)}</li>)}</ul></div>
               )}
-              {rules.exits?.length > 0 && (
+              {exitRules.length > 0 && (
                 <div><span className="rule-side exit">EXIT</span>
-                  <ul>{rules.exits.map((x, i) => <li key={i}>{x}</li>)}</ul></div>
+                  <ul>{exitRules.map((x, i) => <li key={i}>{textOf(x)}</li>)}</ul></div>
               )}
-              {rules.exits_long?.length > 0 && (
+              {exitLongRules.length > 0 && (
                 <div><span className="rule-side long">LONG EXIT</span>
-                  <ul>{rules.exits_long.map((x, i) => <li key={i}>{x}</li>)}</ul></div>
+                  <ul>{exitLongRules.map((x, i) => <li key={i}>{textOf(x)}</li>)}</ul></div>
               )}
-              {rules.exits_short?.length > 0 && (
+              {exitShortRules.length > 0 && (
                 <div><span className="rule-side short">SHORT EXIT</span>
-                  <ul>{rules.exits_short.map((x, i) => <li key={i}>{x}</li>)}</ul></div>
+                  <ul>{exitShortRules.map((x, i) => <li key={i}>{textOf(x)}</li>)}</ul></div>
               )}
             </div>
             <div className="exit-summary">
-              <div><span>{rules.stop_loss}</span></div>
-              <div><span>{rules.take_profit}</span></div>
-              <div><span>{rules.trailing}</span></div>
-              <div><span>Opposite signal: {rules.opposite_signal}</span></div>
-              <div><span>Entry orders: {rules.orders}</span></div>
-              <div><span>Max bars: {rules.max_bars}</span></div>
+              <div><span>{textOf(rules.stop_loss)}</span></div>
+              <div><span>{textOf(rules.take_profit)}</span></div>
+              <div><span>{textOf(rules.trailing)}</span></div>
+              <div><span>Opposite signal: {textOf(rules.opposite_signal)}</span></div>
+              <div><span>Entry orders: {textOf(rules.orders)}</span></div>
+              <div><span>Max bars: {textOf(rules.max_bars)}</span></div>
             </div>
           </>
         ) : (
@@ -169,7 +205,7 @@ export function Mt5Detail({ runId, strategyId, onClose }: {
         <div className="stat"><span className="stat-label">Extra in MT5</span>
           <span className="stat-value">{counts.extra_in_mt5 ?? "—"}</span></div>
         <div className="stat"><span className="stat-label">Equity correlation</span>
-          <span className="stat-value">{pct(summary.equity_correlation ?? null, 1)}</span></div>
+          <span className="stat-value">{safePct(summary.equity_correlation, 1)}</span></div>
       </div>
 
       {lifecycle && (
@@ -188,17 +224,17 @@ export function Mt5Detail({ runId, strategyId, onClose }: {
             <div className="stat"><span className="stat-label">MT5 checks</span>
               <span className="stat-value">{lifecycle.mt5?.length ?? 0}</span></div>
           </div>
-          {!!(lifecycle.stress || []).length && (
+          {stressRows.length > 0 && (
             <div className="table-wrap" style={{ marginTop: 12 }}>
               <table className="table">
                 <thead><tr><th>Stress run</th><th>Status</th><th className="num">Survived</th><th className="num">Pass rate</th></tr></thead>
                 <tbody>
-                  {lifecycle.stress.map((s: any) => (
-                    <tr key={s.stress_id + s.strategy_id}>
-                      <td className="mono">{s.stress_name || s.stress_id}</td>
-                      <td>{s.stress_status || "—"}</td>
-                      <td className="num">{s.survival ? "yes" : "no"}</td>
-                      <td className="num">{pct((s.pass_rate ?? 0) * 100, 1)}</td>
+                  {stressRows.map((s: any, i: number) => (
+                    <tr key={String(s?.stress_id ?? i) + String(s?.strategy_id ?? "")}>
+                      <td className="mono">{textOf(s?.stress_name || s?.stress_id)}</td>
+                      <td>{textOf(s?.stress_status)}</td>
+                      <td className="num">{s?.survival ? "yes" : "no"}</td>
+                      <td className="num">{safePct((Number(s?.pass_rate) || 0) * 100, 1)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -231,8 +267,7 @@ export function Mt5Detail({ runId, strategyId, onClose }: {
                   <td className="num">{fmtNum(m.py)}</td>
                   <td className="num">{fmtNum(m.mt5)}</td>
                   <td className="num">
-                    {m.similarity === null || m.similarity === undefined
-                      ? "—" : pct(m.similarity, 1)}
+                    {safePct(m.similarity, 1)}
                   </td>
                 </tr>
               ))}
@@ -256,7 +291,7 @@ export function Mt5Detail({ runId, strategyId, onClose }: {
             <tbody>
               {mismatches.map((m, i) => (
                 <tr key={i}>
-                  <td className="mono">{new Date(m.entry_ts * 1000).toISOString().slice(0, 16).replace("T", " ")}</td>
+                  <td className="mono">{safeTime(m.entry_ts)}</td>
                   <td>{m.side}</td>
                   <td className="num">{m.entry_dt_sec}</td>
                   <td className="num">{m.exit_dt_sec}</td>

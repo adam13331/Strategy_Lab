@@ -39,6 +39,16 @@ export type Portfolio = {
   equity: { ts: string; equity: number }[];
   trade_shuffle?: TradeShuffle;
   prop?: PropResult;
+  capacity?: Capacity;
+};
+
+export type Capacity = {
+  valid: boolean;
+  participation_rate?: number;
+  limited_by?: string | null;
+  capacity_volume?: number;
+  capacity_notional?: number;
+  reason?: string | null;
 };
 
 export type PropRules = {
@@ -79,6 +89,18 @@ export type Composed = {
   use_vol_target?: boolean;
   covariance_shrinkage?: number;
   oos_start?: string | null;
+  max_p95_dd?: number;
+  max_symbol_weight?: number;
+  cost_bps?: number;
+  correlation_basis?: string;
+  benchmark?: {
+    symbol: string;
+    valid: boolean;
+    reason?: string | null;
+    portfolio_id?: string;
+    metrics?: Record<string, number | null>;
+  };
+  capacity?: Capacity;
 };
 
 export const METRICS: { key: string; label: string; pct?: boolean; digits?: number }[] = [
