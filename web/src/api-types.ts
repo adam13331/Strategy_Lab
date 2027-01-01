@@ -345,6 +345,8 @@ export interface PortfolioBacktestRequest {
   path?: string;
   symbol?: string;
   data_symbol?: string;
+  symbol_map?: Record<string, string>;
+  data_symbol_map?: Record<string, string>;
   model?: number;
   from_date?: string;
   to_date?: string;

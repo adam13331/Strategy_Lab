@@ -16,6 +16,8 @@ type Settings = {
   spread_pips: number; commission_per_lot: number;
   entry_time_sec: number; price_pips: number; match_window_sec: number;
   threshold: number; timeout_sec: number;
+  symbol_map: Record<string, string>;
+  data_symbol_map: Record<string, string>;
 };
 
 const DEFAULTS: Settings = {
@@ -25,12 +27,13 @@ const DEFAULTS: Settings = {
   commission_per_lot: 0,
   entry_time_sec: 60, price_pips: 2, match_window_sec: 300,
   threshold: 0.95, timeout_sec: 1800,
+  symbol_map: {}, data_symbol_map: {},
 };
 
 type Pick = { strategy_id: string; symbol: string; timeframe: string; label?: string };
 type PortfolioRun = {
   strategy_ids: string[]; weights: Record<string, number>;
-  exposure: number; label: string; symbol?: string;
+  exposure: number; label: string; symbol?: string; symbols?: string[];
 };
 
 export function Mt5BacktestPage(props: {
@@ -168,7 +171,8 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
     setCurrent(null);
     setDetailId(null);
     setPicked([]);
-    if (initialPortfolio.symbol) set({ symbol: initialPortfolio.symbol });
+    set({ symbol: initialPortfolio.symbol || "", symbol_map: {},
+          data_symbol_map: {} });
   }, [initialPortfolio]);
 
   // A selection sent over from the stress pipeline replaces the current one.
@@ -266,6 +270,8 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
             weights: portfolio.weights,
             exposure: portfolio.exposure,
             label: portfolio.label,
+            symbol_map: settings.symbol_map,
+            data_symbol_map: settings.data_symbol_map,
           })
         : await api.post<Mt5Run>("/api/mt5/backtest", {
             ...common,
@@ -331,6 +337,12 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
   const canResume = !!current && !live
     && ["stopped", "failed", "interrupted"].includes(current.status)
     && total > done;
+  const portfolioSymbols = React.useMemo(() => {
+    if (!portfolio) return [] as string[];
+    const list = portfolio.symbols?.length
+      ? portfolio.symbols : [portfolio.symbol || ""];
+    return Array.from(new Set(list.filter(Boolean)));
+  }, [portfolio]);
 
   return (
     <div className="page-body">
@@ -390,7 +402,7 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
         <>
           {!hideSetup && portfolio && (
           <Section title="1 · Portfolio"
-            subtitle="The composed portfolio from the Portfolio page. One multi-strategy EA runs in MT5 on one chart symbol.">
+            subtitle="The composed portfolio from the Portfolio page. One multi-strategy EA runs in MT5, and each strategy trades its own symbol.">
             <div className="callout" style={{ marginBottom: 12 }}>
               <b>{portfolio.label}</b> · {portfolio.strategy_ids.length} strategies
               {" "}· exposure {settings.use_strategy_sizing ? portfolio.exposure : `${portfolio.exposure} · fixed lot`}
@@ -402,6 +414,45 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
                 <Badge key={sid} tone="neutral">{sid.slice(-8)} · {(w * 100).toFixed(1)}%</Badge>
               ))}
             </div>
+          </Section>
+          )}
+
+          {!hideSetup && portfolio && (
+          <Section title="1b · Portfolio symbols"
+            subtitle="Each strategy uses its own symbol. Set the broker symbol for each one below; the EA adds them to Market Watch when it starts. Empty = same name as the portfolio symbol.">
+            <div className="form-grid">
+              {portfolioSymbols.map((sym) => (
+                <React.Fragment key={sym}>
+                  <Field label={`${sym} · MT5 tester symbol`}
+                    hint="Broker symbol in MT5. Type a suffix such as .TICK if needed.">
+                    <input value={settings.symbol_map[sym] ?? ""}
+                      placeholder={sym}
+                      onChange={(e) => set({
+                        symbol_map: { ...settings.symbol_map, [sym]: e.target.value },
+                      })} />
+                  </Field>
+                  <Field label={`${sym} · Lab data symbol`}
+                    hint="Dataset symbol for our reference engine. Empty = same symbol.">
+                    <select value={settings.data_symbol_map[sym] ?? ""}
+                      onChange={(e) => set({
+                        data_symbol_map: { ...settings.data_symbol_map, [sym]: e.target.value },
+                      })}>
+                      <option value="">Auto ({sym})</option>
+                      {labSymbols.map((s) => <option key={s} value={s}>{s}</option>)}
+                      {settings.data_symbol_map[sym]
+                        && !labSymbols.includes(settings.data_symbol_map[sym]) && (
+                        <option value={settings.data_symbol_map[sym]}>
+                          {settings.data_symbol_map[sym]}
+                        </option>
+                      )}
+                    </select>
+                  </Field>
+                </React.Fragment>
+              ))}
+            </div>
+            {!portfolioSymbols.length && (
+              <div className="callout">This portfolio has no symbols yet.</div>
+            )}
           </Section>
           )}
 
@@ -490,10 +541,14 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
                   <button className="btn small" onClick={checkFolder}>Check</button>
                 </div>
               </Field>
-              <Field label="MT5 tester symbol" hint="Broker symbol in the MT5 tester. Empty = the strategy's own symbol.">
+              <Field label={portfolio ? "MT5 chart symbol" : "MT5 tester symbol"}
+                hint={portfolio
+                  ? "Chart symbol for the tester window. Empty = the first portfolio symbol. Each strategy uses its own symbol above."
+                  : "Broker symbol in the MT5 tester. Empty = the strategy's own symbol."}>
                 <input value={settings.symbol} onChange={(e) => set({ symbol: e.target.value })}
                   placeholder="e.g. NAS100.TICK" />
               </Field>
+              {!portfolio && (
               <Field label="Lab data symbol" hint="Dataset symbol for our engine. Empty = the strategy's own symbol, so a different tester name can still be compared.">
                 <select value={settings.data_symbol}
                   onChange={(e) => set({ data_symbol: e.target.value })}>
@@ -504,6 +559,7 @@ export function Mt5BacktestPanel({ goBanks, initialStrategyId, initialStrategyId
                   )}
                 </select>
               </Field>
+              )}
               <Field label="Model">
                 <select value={settings.model} onChange={(e) => set({ model: Number(e.target.value) })}>
                   <option value={1}>1 minute OHLC</option>

@@ -17,6 +17,7 @@ export type Trailing = {
   atr_period_min: number; atr_period_max: number; atr_period_step: number;
   atr_mult_min: number; atr_mult_max: number; atr_mult_step: number;
 };
+import type { RobustnessGate } from "./api-types";
 export type EntryOrders = {
   types: ("market" | "limit" | "stop")[];
   max_orders: number;
@@ -75,6 +76,7 @@ export type Config = {
     two_oos_windows?: boolean; min_oos_half_return?: number;
     complexity_penalty?: number;
     diversification?: Diversification;
+    robustness?: RobustnessGate;
   };
   split: SplitPlan;
   precision?: string;

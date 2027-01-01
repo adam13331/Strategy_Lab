@@ -348,8 +348,8 @@ def cscv_pbo(returns_matrix: Any, blocks: int = 8) -> float:
     edges = np.linspace(0, mat.shape[0], s + 1, dtype=int)
     parts = [mat[edges[i]:edges[i + 1]] for i in range(s)]
     combos = list(itertools.combinations(range(s), s // 2))
-    if len(combos) > 500:
-        combos = combos[:500]
+    if len(combos) > 100:
+        combos = combos[:100]
     overfit = 0
     total = 0
     for combo in combos:

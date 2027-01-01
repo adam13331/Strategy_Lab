@@ -222,9 +222,14 @@ export function PortfolioPage({ onRunMt5 }: {
       }
       const blob = await r.blob();
       const url = URL.createObjectURL(blob);
+      const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+      let suffix = "";
+      for (let i = 0; i < 16; i += 1) {
+        suffix += alphabet[Math.floor(Math.random() * alphabet.length)];
+      }
       const a = document.createElement("a");
       a.href = url;
-      a.download = `SQX_portfolio_${p.id}.mq5`;
+      a.download = `portfolio_${suffix}.mq5`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -236,12 +241,16 @@ export function PortfolioPage({ onRunMt5 }: {
   function runInMt5(p: Portfolio) {
     if (!result || !onRunMt5) return;
     const first = result.strategies.find((s) => s.strategy_id === result.selected[0]);
+    const symbols = Array.from(new Set(result.selected
+      .map((sid) => result.strategies.find((s) => s.strategy_id === sid)?.symbol || "")
+      .filter(Boolean)));
     onRunMt5({
       strategy_ids: result.selected,
       weights: p.weights,
       exposure: p.metrics.exposure ?? 1,
       label: p.label,
-      symbol: first?.symbol || "",
+      symbol: first?.symbol || symbols[0] || "",
+      symbols,
     });
   }
 
@@ -254,7 +263,7 @@ export function PortfolioPage({ onRunMt5 }: {
             Build low-correlation portfolios from strategies in permanent storage.
             Set a minimum and maximum weight for each strategy, then compare
             shuffled weight sets, trade-shuffle drawdown and prop-firm pass rates.
-            Export one single-symbol, multi-strategy Expert Advisor or test it in
+            Export one multi-symbol, multi-strategy Expert Advisor or test it in
             the MT5 Backtester.
           </p>
         </div>

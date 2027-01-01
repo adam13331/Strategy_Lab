@@ -200,3 +200,75 @@ def test_journal_is_found_in_the_shared_wine_common_folder(tmp_path):
     found = find_journal(mql5, "XAUUSD_M30_1")
     assert found is not None and found.name == name
     assert found.parent == common
+
+
+# ------------------------------------------------------ multi-symbol portfolios
+def test_portfolio_ea_uses_each_strategy_symbol():
+    a = {**_spec(), "symbol": "EURUSD"}
+    b = {**_spec(), "symbol": "XAUUSD"}
+    code = build_portfolio_ea([a, b], ["a", "b"],
+                              weights={"a": 0.5, "b": 0.5})
+    assert 's0_InpSymbol    = "EURUSD"' in code
+    assert 's1_InpSymbol    = "XAUUSD"' in code
+    assert "SymbolSelect(s0_SYM(), true)" in code
+    assert "SymbolSelect(s1_SYM(), true)" in code
+    # Single-strategy export still defaults to the chart symbol.
+    single = build_ea(a, "a")
+    assert 'InpSymbol    = ""' in single
+
+
+def test_portfolio_symbol_plan_maps_each_symbol():
+    tester, data, chart = bt._portfolio_symbol_plan(
+        ["EURUSD", "XAUUSD"],
+        {"symbol_map": {"XAUUSD": "XAUUSD.TICK"},
+         "data_symbol_map": {"EURUSD": "EURUSD.LAB"},
+         "symbol": ""})
+    assert tester == ["EURUSD", "XAUUSD.TICK"]
+    assert data == ["EURUSD.LAB", "XAUUSD"]
+    assert chart == "EURUSD"
+
+    tester, data, chart = bt._portfolio_symbol_plan(
+        ["EURUSD"], {"symbol": "EURUSD.TICK", "data_symbol": "EURUSD"})
+    assert tester == ["EURUSD.TICK"]
+    assert data == ["EURUSD"]
+    assert chart == "EURUSD.TICK"
+
+
+def test_load_trade_journal_keeps_symbol(tmp_path):
+    from sqx.parity import load_trade_journal
+    journal = tmp_path / "trades.csv"
+    journal.write_text(
+        "position_id;entry_epoch;exit_epoch;side;entry_price;exit_price;lots;"
+        "commission;swap;profit;reason;symbol;magic\n"
+        "1;100;200;long;1.1;1.2;0.1;0;0;10;1;XAUUSD.TICK;123\n")
+    df = load_trade_journal(journal)
+    assert list(df["symbol"]) == ["XAUUSD.TICK"]
+
+
+def test_portfolio_stem_is_short_random_name():
+    import re
+    from sqx.mt5.compile import portfolio_stem
+    one = portfolio_stem(["very_long_strategy_id_a", "very_long_strategy_id_b"])
+    two = portfolio_stem(["very_long_strategy_id_a", "very_long_strategy_id_b"])
+    assert re.fullmatch(r"portfolio_[a-z0-9]{16}", one)
+    assert one.startswith("portfolio_")
+    assert len(one) <= 26
+    assert one != two
+
+
+def test_compare_trades_does_not_match_different_symbols():
+    from sqx.parity import compare_trades
+    py = pd.DataFrame([{
+        "entry_ts": 100, "exit_ts": 200, "side": "long",
+        "entry": 1.1, "exit": 1.2, "symbol": "EURUSD",
+    }])
+    mt5 = pd.DataFrame([{
+        "entry_ts": 100, "exit_ts": 200, "side": "long",
+        "entry": 1.1, "exit": 1.2, "symbol": "XAUUSD",
+    }])
+    out = compare_trades(py, mt5, pip_size=0.0001)
+    assert out["counts"]["matched"] == 0
+    assert out["passed"] is False
+    same = compare_trades(py, mt5.assign(symbol="EURUSD.TICK"), pip_size=0.0001)
+    assert same["counts"]["matched"] == 1
+    assert same["passed"] is True

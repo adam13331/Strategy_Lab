@@ -1,6 +1,7 @@
 import React from "react";
 import { Field, Num, Section, Toggle } from "../components";
 import type { Config, Diversification, Gates, QuickChecks, SplitPlan } from "../types";
+import type { RobustnessGate } from "../api-types";
 
 const ROWS: { key: keyof Gates; label: string; hint: string; step: number }[] = [
   { key: "min_trades", label: "Minimum trades", hint: "Closed trades in the segment", step: 1 },
@@ -26,6 +27,11 @@ const DEFAULT_QC: QuickChecks = DEFAULT_SPLIT.quick_checks;
 const DEFAULT_DIV: Diversification = {
   enabled: true, max_correlation: 0.90, min_trades: 20,
   near_duplicate: true, family_cap: 0, family_cap_pct: 0,
+};
+const DEFAULT_ROB: RobustnessGate = {
+  enabled: true, overfitting: true, min_deflated_sharpe: 0.5,
+  max_pbo: 0.5, max_reality_check_p: 0.1, rc_bootstrap: 100,
+  rolling_window: 40, rolling_min_candidates: 20,
 };
 
 function GateEditor({ title, subtitle, gates, onChange }: {
@@ -54,6 +60,7 @@ export function AcceptancePanel({ config, setConfig }: {
 }) {
   const split = config.split ?? DEFAULT_SPLIT;
   const qc: QuickChecks = split.quick_checks ?? DEFAULT_QC;
+  const rob: RobustnessGate = (config.acceptance?.robustness ?? DEFAULT_ROB) as RobustnessGate;
   const upd = (fn: (c: Config) => void) => {
     const c = structuredClone(config); fn(c); setConfig(c);
   };
@@ -68,6 +75,10 @@ export function AcceptancePanel({ config, setConfig }: {
   const setQc = (patch: Partial<QuickChecks>) => upd((c) => {
     const base = c.split ?? DEFAULT_SPLIT;
     c.split = { ...base, quick_checks: { ...(base.quick_checks ?? DEFAULT_QC), ...patch } };
+  });
+  const setRob = (patch: Partial<RobustnessGate>) => upd((c) => {
+    c.acceptance.robustness = {
+      ...(c.acceptance.robustness ?? DEFAULT_ROB), ...patch };
   });
 
   return (
@@ -202,6 +213,41 @@ export function AcceptancePanel({ config, setConfig }: {
           <Field label="Max net drop">
             <Num value={qc.skip_max_net_drop_pct} min={0} max={100} step={5} suffix="%"
               onChange={(v) => setQc({ skip_max_net_drop_pct: v })} />
+          </Field>
+        </div>
+      </Section>
+
+      <Section title="Robustness" subtitle="Statistical checks on the candidate family. Turn off to speed up generation."
+        right={<Toggle value={rob.enabled ?? true} onChange={(v) => setRob({ enabled: v })}
+          label={(rob.enabled ?? true) ? "On" : "Off"} />}>
+        <div className="form-grid">
+          <Field label="Overfitting" hint="Deflated Sharpe, PBO and Reality Check on recent candidates.">
+            <Toggle value={rob.overfitting ?? true} onChange={(v) => setRob({ overfitting: v })}
+              label={(rob.overfitting ?? true) ? "On" : "Off"} />
+          </Field>
+          <Field label="Min deflated Sharpe" hint="Probability the Sharpe survives trial count.">
+            <Num value={rob.min_deflated_sharpe ?? 0.5} min={0} max={1} step={0.05}
+              onChange={(v) => setRob({ min_deflated_sharpe: v })} />
+          </Field>
+          <Field label="Max PBO" hint="Probability of backtest overfitting.">
+            <Num value={rob.max_pbo ?? 0.5} min={0} max={1} step={0.05}
+              onChange={(v) => setRob({ max_pbo: v })} />
+          </Field>
+          <Field label="Max Reality Check p" hint="White's Reality Check p-value.">
+            <Num value={rob.max_reality_check_p ?? 0.1} min={0} max={1} step={0.05}
+              onChange={(v) => setRob({ max_reality_check_p: v })} />
+          </Field>
+          <Field label="RC bootstrap rounds" hint="Lower is faster.">
+            <Num value={rob.rc_bootstrap ?? 100} min={50} max={5000} step={50}
+              onChange={(v) => setRob({ rc_bootstrap: v })} />
+          </Field>
+          <Field label="Rolling window" hint="Recent candidates kept for PBO / Reality Check.">
+            <Num value={rob.rolling_window ?? 40} min={5} max={500} step={5}
+              onChange={(v) => setRob({ rolling_window: v })} />
+          </Field>
+          <Field label="Rolling min candidates" hint="Candidates needed before rolling checks run.">
+            <Num value={rob.rolling_min_candidates ?? 20} min={3} max={500} step={1}
+              onChange={(v) => setRob({ rolling_min_candidates: v })} />
           </Field>
         </div>
       </Section>

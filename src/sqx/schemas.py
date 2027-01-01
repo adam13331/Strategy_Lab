@@ -268,6 +268,8 @@ class PortfolioBacktestRequest(BaseModel):
     path: str = ""
     symbol: str = ""
     data_symbol: str = ""
+    symbol_map: dict[str, str] = {}
+    data_symbol_map: dict[str, str] = {}
     model: int = 1
     from_date: str = ""
     to_date: str = ""

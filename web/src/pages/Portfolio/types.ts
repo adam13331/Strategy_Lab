@@ -68,6 +68,7 @@ export type PortfolioRunPayload = {
   exposure: number;
   label: string;
   symbol?: string;
+  symbols?: string[];
 };
 
 export type Composed = {

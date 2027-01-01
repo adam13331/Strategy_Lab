@@ -96,13 +96,17 @@ def _file_stem(strategy_id: str) -> str:
 
 
 def portfolio_stem(strategy_ids: list[str]) -> str:
-    base = "_".join(_file_stem(sid) for sid in (strategy_ids or [])[:3])
-    if not base:
-        base = "portfolio"
-    import hashlib
-    key = ",".join(str(s) for s in (strategy_ids or []))
-    short = hashlib.sha1(key.encode("utf-8")).hexdigest()[:8]
-    return f"SQX_portfolio_{base}_{short}"
+    """Short random portfolio name: ``portfolio_<lowercase letters and digits>``.
+
+    The previous name listed the first strategy ids and a hash, which made very
+    long EA and report file names.  ``strategy_ids`` is kept in the signature
+    for existing callers.
+    """
+    import secrets
+    import string
+    alphabet = string.ascii_lowercase + string.digits
+    suffix = "".join(secrets.choice(alphabet) for _ in range(16))
+    return f"portfolio_{suffix}"
 
 
 def journal_name(strategy_id: str) -> str:

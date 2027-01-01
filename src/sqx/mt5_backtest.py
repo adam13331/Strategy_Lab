@@ -63,6 +63,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "strategy_ids": [],
     "symbol": "",
     "data_symbol": "",          # lab dataset symbol; empty = strategy symbol
+    "symbol_map": {},             # portfolio symbol -> MT5 tester symbol
+    "data_symbol_map": {},        # portfolio symbol -> lab data symbol
     "model": 1,                     # 1 = 1 minute OHLC
     "from_date": "",
     "to_date": "",
@@ -239,6 +241,63 @@ def resolve_data_symbol(symbol: str, timeframe: str,
         f"{wanted} {tf} before running the comparison.")
 
 
+def _portfolio_symbol_plan(symbols: list[str],
+                           settings: dict[str, Any]
+                           ) -> tuple[list[str], list[str], str]:
+    """Per-strategy MT5 tester symbol, lab data symbol and chart symbol.
+
+    ``symbol_map`` maps each portfolio symbol to the broker symbol in MT5, and
+    ``data_symbol_map`` maps it to the lab dataset symbol.  A missing map entry
+    means the same symbol.  The old single ``symbol`` / ``data_symbol`` fields
+    still apply when the portfolio has one symbol.
+    """
+    def _lookup(raw: Any, key: str) -> str:
+        if not isinstance(raw, dict) or not key:
+            return ""
+        value = raw.get(key)
+        if value is None or str(value).strip() == "":
+            for name, candidate in raw.items():
+                if str(name).strip().upper() == key.upper():
+                    value = candidate
+                    break
+        return str(value or "").strip()
+
+    raw_map = settings.get("symbol_map")
+    raw_data = settings.get("data_symbol_map")
+    unique = sorted({str(s).strip() for s in symbols if str(s).strip()})
+    single = len(unique) == 1
+    global_symbol = str(settings.get("symbol") or "").strip()
+    global_data = str(settings.get("data_symbol") or "").strip()
+    tester_symbols: list[str] = []
+    data_choices: list[str] = []
+    for sym in symbols:
+        base = str(sym or "").strip()
+        tester = _lookup(raw_map, base)
+        if not tester and single and global_symbol:
+            tester = global_symbol
+        tester_symbols.append(tester or base)
+        choice = _lookup(raw_data, base)
+        if not choice and single and global_data:
+            choice = global_data
+        data_choices.append(choice or base)
+    first_tester = next((s for s in tester_symbols if s), "")
+    chart = global_symbol or first_tester
+    return tester_symbols, data_choices, chart
+
+
+def _remap_trade_symbols(df: pd.DataFrame,
+                         pairs: list[tuple[str, str]]) -> pd.DataFrame:
+    """Map MT5 tester symbols to lab symbols before parity matching."""
+    if df.empty or "symbol" not in df.columns:
+        return df
+    mapping = {base_symbol(t): base_symbol(d) for t, d in pairs if t and d}
+    out = df.copy()
+    out["symbol"] = out["symbol"].map(
+        lambda value: mapping.get(base_symbol(str(value or "")),
+                                  base_symbol(str(value or ""))))
+    return out
+
+
 def artifact_dir(mt5_run_id: str, strategy_id: str) -> Path:
     p = DATA_DIR / "mt5" / mt5_run_id / _file_stem(strategy_id)
     p.mkdir(parents=True, exist_ok=True)
@@ -314,9 +373,10 @@ def _reference_run(spec: dict[str, Any], symbol: str, timeframe: str,
             "lots": float(risk.get("fixed_lot") or 0.1),
             "profit": float(t["pnl"]),
             "reason": int(t["reason"]),
+            "symbol": symbol,
         })
     frame = pd.DataFrame(rows, columns=["entry_ts", "exit_ts", "side", "entry",
-                                        "exit", "lots", "profit", "reason"])
+                                        "exit", "lots", "profit", "reason", "symbol"])
     return {"trades": frame, "instrument": _instrument(symbol),
             "metrics": res["metrics_all"],
             "start_ts": int(ctx.start_ts), "end_ts": int(ctx.end_ts)}
@@ -838,6 +898,7 @@ class Mt5Backtest:
             mt5_trades["entry_ts"] = mt5_trades["entry_ts"] - offset * 3600
             mt5_trades["exit_ts"] = mt5_trades["exit_ts"] - offset * 3600
         mt5_trades = _window(mt5_trades, settings) if not mt5_trades.empty else mt5_trades
+        mt5_trades = _remap_trade_symbols(mt5_trades, [(tester_symbol, symbol)])
 
         tol = {**DEFAULT_SETTINGS["tolerances"], **(settings.get("tolerances") or {})}
         if mt5_trades.empty:
@@ -962,13 +1023,22 @@ class Mt5Backtest:
             specs.append(spec)
             tfs.append(tf)
             symbols.append(str(rec.get("symbol") or spec.get("symbol") or ""))
-        first_symbol = next((s for s in symbols if s), "")
-        tester_symbol = (settings.get("symbol") or first_symbol).strip()
+        tester_symbols, data_choices, tester_symbol = _portfolio_symbol_plan(
+            symbols, settings)
+        missing_symbols = [archive_ids[i] for i, s in enumerate(tester_symbols)
+                           if not s]
+        if missing_symbols:
+            raise ValueError(
+                "Enter the MT5 tester symbol for: " + ", ".join(missing_symbols))
         if not tester_symbol:
             raise ValueError("Enter the MT5 chart symbol for the portfolio")
-        data_choice = (settings.get("data_symbol") or first_symbol
-                       or tester_symbol).strip()
-        data_symbols = [resolve_data_symbol(data_choice, tf) for tf in tfs]
+        data_symbols = [resolve_data_symbol(choice, tf)
+                        for choice, tf in zip(data_choices, tfs)]
+        symbol_pairs = list(zip(tester_symbols, data_symbols))
+        pip_sizes = {}
+        for data_symbol in data_symbols:
+            item = _instrument(data_symbol)
+            pip_sizes[data_symbol] = float(item.get("pip_size") or 0.0001)
 
         chk = check_terminal(settings.get("path") or prefs.terminal_path())
         if not chk["mql5"]["ok"]:
@@ -1034,7 +1104,9 @@ class Mt5Backtest:
         source.write_text(build_portfolio_ea(
             specs, archive_ids,
             indicator_dir=chk["indicators"].get("folder") or "",
-            weights=weights, exposure=exposure))
+            weights=weights, exposure=exposure,
+            symbols={sid: tester_symbols[i]
+                     for i, sid in enumerate(archive_ids)}))
         ex5 = source.with_suffix(".ex5")
         compiled = {"compiled": bool(ex5.exists()), "log": "", "error": None}
         if (not ex5.exists()) or source.stat().st_mtime > ex5.stat().st_mtime:
@@ -1073,6 +1145,7 @@ class Mt5Backtest:
         for i, sid in enumerate(archive_ids):
             factor = max(0.0, float(weights.get(sid, 0.0)) * exposure)
             lines_set += [
+                f"s{i}_InpSymbol={tester_symbols[i]}",
                 f"s{i}_InpTimeframe={TF_ENUM_VALUE[tfs[i]]}",
                 f"s{i}_InpServerOffsetHours={offset}",
                 f"s{i}_InpTradesFile={journal_name(module_keys[i])}",
@@ -1178,6 +1251,7 @@ class Mt5Backtest:
             mt5_trades["entry_ts"] = mt5_trades["entry_ts"] - offset * 3600
             mt5_trades["exit_ts"] = mt5_trades["exit_ts"] - offset * 3600
         if not mt5_trades.empty:
+            mt5_trades = _remap_trade_symbols(mt5_trades, symbol_pairs)
             mt5_trades = _window(mt5_trades, settings).sort_values(
                 ["entry_ts", "exit_ts"]).reset_index(drop=True)
 
@@ -1186,6 +1260,10 @@ class Mt5Backtest:
             "weights": {sid: round(weights[sid], 6) for sid in archive_ids},
             "exposure": round(exposure, 3),
             "use_strategy_sizing": use_strategy_sizing,
+            "symbols": tester_symbols,
+            "data_symbols": data_symbols,
+            "symbol_map": {str(symbols[i] or tester_symbols[i]): tester_symbols[i]
+                           for i in range(len(archive_ids))},
         }
         tol = {**DEFAULT_SETTINGS["tolerances"], **(settings.get("tolerances") or {})}
         if mt5_trades.empty:
@@ -1222,6 +1300,7 @@ class Mt5Backtest:
                 time_tolerance_sec=int(tol["entry_time_sec"]),
                 price_tolerance_pips=float(tol["price_pips"]),
                 match_window_sec=int(tol["match_window_sec"]),
+                pip_sizes=pip_sizes,
             )
             parity["message"] = None
             verdict, score = _verdict(parity, summary, float(tol["threshold"]))
@@ -1263,6 +1342,8 @@ class Mt5Backtest:
             "strategy_id": strategy_id,
             "symbol": tester_symbol,
             "data_symbol": data_symbols[0],
+            "symbols": tester_symbols,
+            "data_symbols": data_symbols,
             "tester_symbol": tester_symbol,
             "timeframe": "MULTI",
             "status": "done" if error is None else "failed",

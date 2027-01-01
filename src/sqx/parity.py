@@ -109,10 +109,11 @@ def load_trade_journal(path: str | Path) -> pd.DataFrame:
                 "swap": swap,
                 "profit": profit if profit is not None else 0.0,
                 "reason": reason,
+                "symbol": str(raw.get("symbol", "") or "").strip(),
             })
     df = pd.DataFrame(rows, columns=["position_id", "entry_ts", "exit_ts",
                                      "side", "entry", "exit", "lots", "commission",
-                                     "swap", "profit", "reason"])
+                                     "swap", "profit", "reason", "symbol"])
     df = df.sort_values(["entry_ts", "exit_ts"]).reset_index(drop=True)
     return df
 
@@ -233,12 +234,37 @@ def _side_sign(side: str) -> int:
     return 1 if side == "long" else -1
 
 
-def _summarise(df: pd.DataFrame, pip_size: float) -> dict[str, Any]:
+def _symbol_key(value: Any) -> str:
+    """Base symbol key, so ``EURUSD.TICK`` and ``EURUSD`` match."""
+    text = str(value or "").strip().upper()
+    for sep in (".", "#"):
+        if sep in text:
+            text = text.split(sep, 1)[0]
+    return text
+
+
+def _row_pip(symbol: Any, pip_size: float,
+             pip_sizes: dict[str, float] | None) -> float:
+    if pip_sizes:
+        key = _symbol_key(symbol)
+        for name, value in pip_sizes.items():
+            if _symbol_key(name) == key and value > 0:
+                return float(value)
+    return float(pip_size)
+
+
+def _summarise(df: pd.DataFrame, pip_size: float,
+               pip_sizes: dict[str, float] | None = None) -> dict[str, Any]:
     if df.empty:
         return {"trades": 0, "long": 0, "short": 0, "wins": 0,
                 "win_rate": 0.0, "pips": 0.0, "avg_pips": 0.0}
     sign = df["side"].map(_side_sign).astype(float)
-    pips = (df["exit"] - df["entry"]) * sign / pip_size
+    if pip_sizes and "symbol" in df.columns:
+        pip_row = df["symbol"].map(
+            lambda s: _row_pip(s, pip_size, pip_sizes)).astype(float)
+    else:
+        pip_row = float(pip_size)
+    pips = (df["exit"] - df["entry"]) * sign / pip_row
     return {
         "trades": int(len(df)),
         "long": int((df["side"] == "long").sum()),
@@ -253,7 +279,8 @@ def _summarise(df: pd.DataFrame, pip_size: float) -> dict[str, Any]:
 def compare_trades(py: pd.DataFrame, mt5: pd.DataFrame, pip_size: float,
                    time_tolerance_sec: int = 0,
                    price_tolerance_pips: float = 2.0,
-                   match_window_sec: int = 300) -> dict[str, Any]:
+                   match_window_sec: int = 300,
+                   pip_sizes: dict[str, float] | None = None) -> dict[str, Any]:
     """Align two sorted trade frames and report structural differences.
 
     Pass 1 matches same-side trades whose entry times are within
@@ -277,6 +304,17 @@ def compare_trades(py: pd.DataFrame, mt5: pd.DataFrame, pip_size: float,
     mt5_t = mt5["entry_ts"].to_numpy(dtype="int64")
     py_side = py["side"].astype(str).to_numpy()
     mt5_side = mt5["side"].astype(str).to_numpy()
+    has_symbols = ("symbol" in py.columns and "symbol" in mt5.columns
+                   and bool(py["symbol"].astype(str).str.strip().any())
+                   and bool(mt5["symbol"].astype(str).str.strip().any()))
+    py_sym = (py["symbol"].map(_symbol_key).to_numpy()
+              if "symbol" in py.columns else np.full(len(py), ""))
+    mt5_sym = (mt5["symbol"].map(_symbol_key).to_numpy()
+               if "symbol" in mt5.columns else np.full(len(mt5), ""))
+
+    def _same_symbol(i: int, j: int) -> bool:
+        return (not has_symbols) or py_sym[i] == mt5_sym[j]
+
     used_py = np.zeros(len(py), dtype=bool)
     used_mt5 = np.zeros(len(mt5), dtype=bool)
 
@@ -291,13 +329,16 @@ def compare_trades(py: pd.DataFrame, mt5: pd.DataFrame, pip_size: float,
         a = py_recs[i]
         b = mt5_recs[j]
         if abs(dt) <= tol:
-            if py_side[i] == mt5_side[j]:
-                matched.append({"py": a, "mt5": b, "entry_dt": dt})
+            if _same_symbol(i, j):
+                if py_side[i] == mt5_side[j]:
+                    matched.append({"py": a, "mt5": b, "entry_dt": dt})
+                else:
+                    side_flips.append({"py": a, "mt5": b, "entry_dt": dt})
+                used_py[i] = used_mt5[j] = True
+                i += 1
+                j += 1
             else:
-                side_flips.append({"py": a, "mt5": b, "entry_dt": dt})
-            used_py[i] = used_mt5[j] = True
-            i += 1
-            j += 1
+                i += 1
         elif dt < -tol:
             j += 1
         else:
@@ -315,6 +356,8 @@ def compare_trades(py: pd.DataFrame, mt5: pd.DataFrame, pip_size: float,
         cand = np.arange(lo, hi) if hi > lo else np.empty(0, dtype=np.int64)
         if len(cand):
             cand = cand[(mt5_side[cand] == py_side[pi]) & ~used_mt5[cand]]
+            if has_symbols:
+                cand = cand[mt5_sym[cand] == py_sym[pi]]
         if len(cand):
             best = int(cand[np.argmin(np.abs(mt5_t[cand] - t))])
             used_py[pi] = used_mt5[best] = True
@@ -339,8 +382,9 @@ def compare_trades(py: pd.DataFrame, mt5: pd.DataFrame, pip_size: float,
         b = m["mt5"]
         edt = int(b["entry_ts"]) - int(a["entry_ts"])
         xdt = int(b["exit_ts"]) - int(a["exit_ts"])
-        ep = (float(b["entry"]) - float(a["entry"])) / pip_size
-        xp = (float(b["exit"]) - float(a["exit"])) / pip_size
+        pip_match = _row_pip(a.get("symbol"), pip_size, pip_sizes)
+        ep = (float(b["entry"]) - float(a["entry"])) / pip_match
+        xp = (float(b["exit"]) - float(a["exit"])) / pip_match
         entry_dt.append(edt)
         exit_dt.append(xdt)
         entry_pips.append(ep)
@@ -404,8 +448,8 @@ def compare_trades(py: pd.DataFrame, mt5: pd.DataFrame, pip_size: float,
             },
         },
         "summary": {
-            "python": _summarise(py, pip_size),
-            "mt5": _summarise(mt5, pip_size),
+            "python": _summarise(py, pip_size, pip_sizes),
+            "mt5": _summarise(mt5, pip_size, pip_sizes),
         },
         "missing_in_mt5": missing_py[:20],
         "extra_in_mt5": extra_mt5[:20],

@@ -231,11 +231,15 @@ def _magic(strategy_id: str) -> int:
 
 
 def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
-             indicator_dir: str = "", group_prefix: str = "") -> str:
+             indicator_dir: str = "", group_prefix: str = "",
+             default_symbol: str = "") -> str:
     """Render an EA. ``indicator_dir`` is the folder under MQL5/Indicators
-    that holds the exported SQX indicators (empty when they sit in the root)."""
+    that holds the exported SQX indicators (empty when they sit in the root).
+    ``default_symbol`` sets the default ``InpSymbol``; empty keeps the chart
+    symbol, which is what single-strategy exports use."""
     spec = sanitize_spec(spec)
     plan_symbol = spec.get("symbol", "") or ""
+    symbol_default = _mql5_string(str(default_symbol or "").strip())
     plan_tf = spec.get("timeframe", "H1") or "H1"
     direction = spec.get("direction", "both") or "both"
     entry = spec.get("entry", {}) or {}
@@ -523,7 +527,7 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
         add(f"input group {_mql5_string(group_prefix + name)}")
 
     group("General")
-    add('input string          InpSymbol    = "";              // Symbol (empty = chart symbol)')
+    add(f'input string          InpSymbol    = {symbol_default};              // Symbol (empty = chart symbol)')
     add(f"input ENUM_TIMEFRAMES InpTimeframe = {tf_const};  // Signal timeframe (generated on {plan_tf})")
     add("input int             InpServerOffsetHours = 0;      // Broker time minus data time (hours)")
     add(f"input int             InpMagic     = {_magic(strategy_id)};  // Magic number")
@@ -1088,12 +1092,14 @@ def build_ea(spec: dict[str, Any], strategy_id: str = "sqx_strategy",
 
 
 def _module_code(spec: dict[str, Any], strategy_id: str, index: int,
-                 indicator_dir: str = "", group_prefix: str = "") -> str:
+                 indicator_dir: str = "", group_prefix: str = "",
+                 default_symbol: str = "") -> str:
     """Render one strategy as a namespaced module (prefixed identifiers,
     suffixed OnInit/OnTick/...) so several of them can be combined into a
     single master Expert Advisor."""
     code = build_ea(spec, strategy_id, indicator_dir=indicator_dir,
-                    group_prefix=group_prefix)
+                    group_prefix=group_prefix,
+                    default_symbol=default_symbol)
     # The master header defines these once.  A copy per module makes the
     # compiler reject duplicate #property/enum declarations.
     filtered: list[str] = []
@@ -1148,12 +1154,14 @@ def build_portfolio_ea(specs: list[dict[str, Any]],
                        strategy_ids: list[str],
                        indicator_dir: str = "",
                        weights: dict[str, float] | None = None,
-                       exposure: float = 1.0) -> str:
-    """Combine several strategy specs into one chart-symbol master EA.
+                       exposure: float = 1.0,
+                       symbols: dict[str, str] | None = None) -> str:
+    """Combine several strategy specs into one multi-symbol master EA.
 
-    Each strategy keeps its own inputs, indicators, magic number and
-    timeframe.  ``InpSymbol`` is empty in every module, so attaching the EA
-    to one chart makes all strategies trade that single chart symbol.  When
+    Each strategy keeps its own inputs, indicators, magic number, timeframe and
+    symbol.  The default ``InpSymbol`` comes from the strategy spec (or the
+    optional ``symbols`` map keyed by strategy id), so one EA can trade a
+    portfolio across several symbols; empty means the chart symbol.  When
     ``weights`` is given, each module's position sizing is scaled by its
     portfolio weight times ``exposure``.
     """
@@ -1164,9 +1172,12 @@ def build_portfolio_ea(specs: list[dict[str, Any]],
         if weights is not None:
             factor *= float(weights.get(sid, 0.0))
             spec = _scale_portfolio_spec(spec or {}, factor)
+        default_symbol = str((symbols or {}).get(sid) or
+                             (spec or {}).get("symbol") or "").strip()
         modules.append(_module_code(
             spec or {}, sid, i, indicator_dir,
-            group_prefix=f"Strategy {i + 1} [{sid}] - "))
+            group_prefix=f"Strategy {i + 1} [{sid}] - ",
+            default_symbol=default_symbol))
 
     L: list[str] = []
     L.append("//+------------------------------------------------------------------+")
@@ -1184,6 +1195,9 @@ def build_portfolio_ea(specs: list[dict[str, Any]],
     L.append("int OnInit()")
     L.append("{")
     for i in range(len(items)):
+        # Make sure every module symbol is available in Market Watch.
+        L.append(f"   if(!SymbolSelect(s{i}_SYM(), true))")
+        L.append(f"      Print(\"SQX: cannot add symbol \", s{i}_SYM(), \" to Market Watch\");")
         L.append(f"   if(s{i}_OnInit() != INIT_SUCCEEDED) return INIT_FAILED;")
     L.append("   return INIT_SUCCEEDED;")
     L.append("}")

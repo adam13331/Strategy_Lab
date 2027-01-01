@@ -4,5 +4,12 @@
   "workers": 0,
   "clear_cache_after_run": true,
   "rust_only": true,
-  "terminal_path": "C:\\Program Files\\MetaTrader 5"
+  "terminal_path": "C:\\Program Files\\MetaTrader 5",
+  "notify_enabled": false,
+  "notify_telegram_token": "",
+  "notify_telegram_chat_id": "",
+  "notify_generation": true,
+  "notify_accept": false,
+  "notify_stress": true,
+  "notify_mt5": true
 }

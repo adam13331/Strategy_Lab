@@ -1561,17 +1561,18 @@ def portfolio_backtest(req: PortfolioBacktestRequest) -> dict[str, Any]:
         raise HTTPException(400, "Select at least one archived strategy")
     if not req.weights:
         raise HTTPException(400, "Portfolio weights are missing")
+    from .mt5.compile import portfolio_stem
+    name = portfolio_stem(req.strategy_ids)
     settings = req.model_dump()
     settings["strategy_ids"] = ["portfolio"]
     settings["portfolio"] = {
         "strategy_ids": req.strategy_ids,
         "weights": req.weights,
         "exposure": req.exposure,
-        "label": req.label or "Portfolio MT5 test",
+        "label": name,
     }
     try:
-        return mt5_manager.start(
-            settings, req.label or "Portfolio MT5 test")
+        return mt5_manager.start(settings, name)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(400, str(exc)) from exc
 

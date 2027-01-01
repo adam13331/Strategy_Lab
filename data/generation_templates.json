@@ -2,7 +2,7 @@
   "templates": [
     {
       "name": "nas100 m30",
-      "saved_at": "2026-12-31T14:47:36+01:00",
+      "saved_at": "2027-01-01T17:56:51+01:00",
       "config": {
         "symbols": [
           "NAS100.TICK"
@@ -56,7 +56,7 @@
           "expiry_bars_step": 1
         },
         "trailing": {
-          "mode": "none",
+          "mode": "use",
           "atr_period_min": 7,
           "atr_period_max": 21,
           "atr_period_step": 2,
@@ -995,7 +995,7 @@
         },
         "risk": {
           "sizing": "fixed_lot",
-          "fixed_lot": 0.1,
+          "fixed_lot": 1.0,
           "risk_percent": 1.0,
           "lot_per_10k": 0.1,
           "fixed_risk_money": 100.0,
@@ -1051,10 +1051,14 @@
             "max_shuffle_p95_dd_multiple": 2.0,
             "overfitting": true,
             "min_deflated_sharpe": 0.5,
-            "max_pbo": 0.5
+            "max_pbo": 0.5,
+            "max_reality_check_p": 0.1,
+            "rc_bootstrap": 500,
+            "rolling_window": 40,
+            "rolling_min_candidates": 20
           },
           "diversification": {
-            "enabled": false,
+            "enabled": true,
             "max_correlation": 0.3,
             "min_trades": 50,
             "near_duplicate": true,
@@ -1066,7 +1070,7 @@
           "purge_days": 2,
           "quick_checks": {
             "enabled": false,
-            "start_bar": true,
+            "start_bar": false,
             "start_bar_offsets": 2,
             "start_bar_min_shift_pct": 10.0,
             "max_sharpe_drop_pct": 40.0,

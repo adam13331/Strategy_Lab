@@ -164,7 +164,7 @@ export function PortfolioResults({ result, onExport, exporting, onBacktest }: {
               )}
               {onExport && (
                 <button className="btn small" disabled={exporting === selected.id}
-                  title="Download one chart-symbol multi-strategy MQ5 Expert Advisor with these weights"
+                  title="Download one multi-symbol multi-strategy MQ5 Expert Advisor with these weights"
                   onClick={() => onExport(selected)}>
                   {exporting === selected.id ? "Exporting…" : "Export MQ5"}
                 </button>
@@ -305,7 +305,7 @@ export function PortfolioResults({ result, onExport, exporting, onBacktest }: {
                 </tbody>
               </table>
               <p className="muted small" style={{ marginTop: 10 }}>
-                Export builds one chart-symbol multi-strategy EA with these weights.
+                Export builds one multi-symbol multi-strategy EA with these weights. Each strategy uses its own symbol.
                 Test in MT5 Backtester runs the same portfolio EA in MetaTrader 5 and
                 compares it trade by trade with the combined SQX engine.
               </p>

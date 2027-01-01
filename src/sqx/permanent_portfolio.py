@@ -2,7 +2,7 @@
 
 An archive holds a frozen spec plus its equity and trade files.  This module
 lists archived strategies for the Portfolio page, composes portfolios from
-their stored curves, and builds one chart-symbol multi-strategy EA for the
+their stored curves, and builds one multi-symbol multi-strategy EA for the
 chosen weights.
 """
 
